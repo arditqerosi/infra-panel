@@ -1,9 +1,11 @@
 mod commands;
 mod db;
 mod models;
+mod session;
 mod ssh;
 
 use commands::*;
+use session::create_session_manager;
 use tauri::Manager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -26,14 +28,21 @@ pub fn run() {
                 app_handle.manage(pool);
             });
 
+            // Initialize session manager for persistent SSH connections
+            app.manage(create_session_manager());
+
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             list_servers,
             get_server,
             create_server,
+            update_server,
             delete_server,
             test_server_connection,
+            connect_server,
+            disconnect_server,
+            execute_command,
             list_projects,
             get_project,
             create_project,

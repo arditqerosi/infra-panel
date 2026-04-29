@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import type { CreateServer, Server } from "../types";
+import type { AuthType, CreateServer, Server } from "@/types";
+import { Button } from "@/components/Button";
 
 interface Props {
   onServerAdded: (server: Server) => void;
@@ -15,8 +16,14 @@ export function AddServerForm({ onServerAdded, onCancel }: Props) {
     host: "",
     port: 22,
     username: "root",
+    auth_type: "key",
     ssh_private_key: "",
+    password: "",
   });
+
+  const setAuthType = (auth_type: AuthType) => {
+    setForm({ ...form, auth_type });
+  };
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -92,25 +99,55 @@ export function AddServerForm({ onServerAdded, onCancel }: Props) {
 
       <div>
         <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-          SSH Private Key
+          Authentication Method
         </label>
-        <textarea
-          value={form.ssh_private_key}
-          onChange={(e) =>
-            setForm({ ...form, ssh_private_key: e.target.value })
-          }
-          placeholder={"-----BEGIN OPENSSH PRIVATE KEY-----\n...\n-----END OPENSSH PRIVATE KEY-----"}
-          required
-          rows={8}
-          className="w-full px-4 py-3 rounded-xl glass-input text-gray-800 dark:text-white font-mono text-sm placeholder-gray-400 resize-none"
-        />
-        <p className="mt-2 text-xs text-gray-500 dark:text-gray-400 flex items-center gap-1">
-          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-          </svg>
-          Usually found at ~/.ssh/id_rsa or ~/.ssh/id_ed25519
-        </p>
+        <div className="flex gap-2">
+          <Button variant="ghost" active={form.auth_type === "key"} onClick={() => setAuthType("key")} className="flex-1">
+            SSH Key
+          </Button>
+          <Button variant="ghost" active={form.auth_type === "password"} onClick={() => setAuthType("password")} className="flex-1">
+            Password
+          </Button>
+        </div>
       </div>
+
+      {form.auth_type === "key" ? (
+        <div>
+          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+            SSH Private Key
+          </label>
+          <textarea
+            value={form.ssh_private_key}
+            onChange={(e) =>
+              setForm({ ...form, ssh_private_key: e.target.value })
+            }
+            placeholder={"-----BEGIN OPENSSH PRIVATE KEY-----\n...\n-----END OPENSSH PRIVATE KEY-----"}
+            required
+            rows={8}
+            className="w-full px-4 py-3 rounded-xl glass-input text-gray-800 dark:text-white font-mono text-sm placeholder-gray-400 resize-none"
+          />
+          <p className="mt-2 text-xs text-gray-500 dark:text-gray-400 flex items-center gap-1">
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+            Usually found at ~/.ssh/id_rsa or ~/.ssh/id_ed25519
+          </p>
+        </div>
+      ) : (
+        <div>
+          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+            Password
+          </label>
+          <input
+            type="password"
+            value={form.password}
+            onChange={(e) => setForm({ ...form, password: e.target.value })}
+            placeholder="Enter server password"
+            required
+            className="w-full px-4 py-3 rounded-xl glass-input text-gray-800 dark:text-white placeholder-gray-400"
+          />
+        </div>
+      )}
 
       {error && (
         <div className="p-4 rounded-xl status-error">
@@ -124,27 +161,12 @@ export function AddServerForm({ onServerAdded, onCancel }: Props) {
       )}
 
       <div className="flex gap-3 pt-4">
-        <button
-          type="submit"
-          disabled={loading}
-          className="flex-1 px-6 py-3 rounded-xl btn-primary text-sm disabled:cursor-not-allowed"
-        >
-          {loading ? (
-            <span className="flex items-center justify-center gap-2">
-              <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-              Adding Server...
-            </span>
-          ) : (
-            "Add Server"
-          )}
-        </button>
-        <button
-          type="button"
-          onClick={onCancel}
-          className="px-6 py-3 rounded-xl btn-secondary text-gray-700 dark:text-gray-200"
-        >
+        <Button type="submit" loading={loading} className="flex-1 px-6 py-3">
+          {loading ? "Adding Server..." : "Add Server"}
+        </Button>
+        <Button type="button" variant="secondary" onClick={onCancel} className="px-6 py-3">
           Cancel
-        </button>
+        </Button>
       </div>
     </form>
   );

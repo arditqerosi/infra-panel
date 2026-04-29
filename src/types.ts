@@ -1,9 +1,12 @@
+export type AuthType = "key" | "password";
+
 export interface Server {
   id: string;
   name: string;
   host: string;
   port: number;
   username: string;
+  auth_type: AuthType;
   created_at: string;
 }
 
@@ -12,7 +15,9 @@ export interface CreateServer {
   host: string;
   port?: number;
   username: string;
-  ssh_private_key: string;
+  auth_type: AuthType;
+  ssh_private_key?: string;
+  password?: string;
 }
 
 export interface Project {

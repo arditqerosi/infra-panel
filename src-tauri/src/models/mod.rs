@@ -1,6 +1,20 @@
 use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub enum AuthType {
+    #[serde(rename = "key")]
+    Key,
+    #[serde(rename = "password")]
+    Password,
+}
+
+impl Default for AuthType {
+    fn default() -> Self {
+        Self::Key
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
 pub struct Server {
     pub id: String,
@@ -8,8 +22,11 @@ pub struct Server {
     pub host: String,
     pub port: i32,
     pub username: String,
+    pub auth_type: String,
     #[serde(skip_serializing)]
-    pub ssh_key_encrypted: Vec<u8>,
+    pub ssh_key_encrypted: Option<Vec<u8>>,
+    #[serde(skip_serializing)]
+    pub password_encrypted: Option<Vec<u8>>,
     pub created_at: String,
 }
 
@@ -19,7 +36,21 @@ pub struct CreateServer {
     pub host: String,
     pub port: Option<i32>,
     pub username: String,
-    pub ssh_private_key: String,
+    pub auth_type: AuthType,
+    pub ssh_private_key: Option<String>,
+    pub password: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpdateServer {
+    pub id: String,
+    pub name: String,
+    pub host: String,
+    pub port: i32,
+    pub username: String,
+    pub auth_type: AuthType,
+    pub ssh_private_key: Option<String>,
+    pub password: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow)]

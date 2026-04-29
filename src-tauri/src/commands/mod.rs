@@ -1,6 +1,7 @@
 use crate::db::DbPool;
-use crate::models::{CreateProject, CreateServer, Deployment, Project, Server};
-use crate::ssh::SshConnection;
+use crate::models::{AuthType, CreateProject, CreateServer, Deployment, Project, Server, UpdateServer};
+use crate::session::SessionManager;
+use crate::ssh::{SshConnection, SshSession};
 use chrono::Utc;
 use tauri::State;
 use uuid::Uuid;
@@ -36,13 +37,30 @@ pub async fn create_server(pool: State<'_, DbPool>, data: CreateServer) -> CmdRe
     let now = Utc::now().to_rfc3339();
     let port = data.port.unwrap_or(22);
 
-    // TODO: Encrypt the SSH key before storing
-    let ssh_key_encrypted = data.ssh_private_key.as_bytes().to_vec();
+    let auth_type_str = match data.auth_type {
+        AuthType::Key => "key",
+        AuthType::Password => "password",
+    };
+
+    // TODO: Encrypt credentials before storing
+    let ssh_key_encrypted = data.ssh_private_key.map(|k| k.as_bytes().to_vec());
+    let password_encrypted = data.password.map(|p| p.as_bytes().to_vec());
+
+    // Validate auth data
+    match data.auth_type {
+        AuthType::Key if ssh_key_encrypted.is_none() => {
+            return Err("SSH private key is required for key authentication".to_string());
+        }
+        AuthType::Password if password_encrypted.is_none() => {
+            return Err("Password is required for password authentication".to_string());
+        }
+        _ => {}
+    }
 
     sqlx::query(
         r#"
-        INSERT INTO servers (id, name, host, port, username, ssh_key_encrypted, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO servers (id, name, host, port, username, auth_type, ssh_key_encrypted, password_encrypted, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         "#,
     )
     .bind(&id)
@@ -50,7 +68,9 @@ pub async fn create_server(pool: State<'_, DbPool>, data: CreateServer) -> CmdRe
     .bind(&data.host)
     .bind(port)
     .bind(&data.username)
+    .bind(auth_type_str)
     .bind(&ssh_key_encrypted)
+    .bind(&password_encrypted)
     .bind(&now)
     .execute(pool.inner())
     .await
@@ -62,7 +82,9 @@ pub async fn create_server(pool: State<'_, DbPool>, data: CreateServer) -> CmdRe
         host: data.host,
         port,
         username: data.username,
+        auth_type: auth_type_str.to_string(),
         ssh_key_encrypted,
+        password_encrypted,
         created_at: now,
     })
 }
@@ -78,6 +100,78 @@ pub async fn delete_server(pool: State<'_, DbPool>, id: String) -> CmdResult<()>
 }
 
 #[tauri::command]
+pub async fn update_server(pool: State<'_, DbPool>, data: UpdateServer) -> CmdResult<Server> {
+    let existing = sqlx::query_as::<_, Server>("SELECT * FROM servers WHERE id = ?")
+        .bind(&data.id)
+        .fetch_optional(pool.inner())
+        .await
+        .map_err(map_err)?
+        .ok_or_else(|| "Server not found".to_string())?;
+
+    let auth_type_str = match data.auth_type {
+        AuthType::Key => "key",
+        AuthType::Password => "password",
+    };
+
+    let ssh_key_encrypted = if let Some(ref key) = data.ssh_private_key {
+        if !key.is_empty() {
+            Some(key.as_bytes().to_vec())
+        } else {
+            existing.ssh_key_encrypted
+        }
+    } else {
+        existing.ssh_key_encrypted
+    };
+
+    let password_encrypted = if let Some(ref pwd) = data.password {
+        if !pwd.is_empty() {
+            Some(pwd.as_bytes().to_vec())
+        } else {
+            existing.password_encrypted
+        }
+    } else {
+        existing.password_encrypted
+    };
+
+    match data.auth_type {
+        AuthType::Key if ssh_key_encrypted.is_none() => {
+            return Err("SSH private key is required for key authentication".to_string());
+        }
+        AuthType::Password if password_encrypted.is_none() => {
+            return Err("Password is required for password authentication".to_string());
+        }
+        _ => {}
+    }
+
+    sqlx::query(
+        "UPDATE servers SET name = ?, host = ?, port = ?, username = ?, auth_type = ?, ssh_key_encrypted = ?, password_encrypted = ? WHERE id = ?",
+    )
+    .bind(&data.name)
+    .bind(&data.host)
+    .bind(data.port)
+    .bind(&data.username)
+    .bind(auth_type_str)
+    .bind(&ssh_key_encrypted)
+    .bind(&password_encrypted)
+    .bind(&data.id)
+    .execute(pool.inner())
+    .await
+    .map_err(map_err)?;
+
+    Ok(Server {
+        id: data.id,
+        name: data.name,
+        host: data.host,
+        port: data.port,
+        username: data.username,
+        auth_type: auth_type_str.to_string(),
+        ssh_key_encrypted,
+        password_encrypted,
+        created_at: existing.created_at,
+    })
+}
+
+#[tauri::command]
 pub async fn test_server_connection(pool: State<'_, DbPool>, id: String) -> CmdResult<String> {
     let server = sqlx::query_as::<_, Server>("SELECT * FROM servers WHERE id = ?")
         .bind(&id)
@@ -86,16 +180,166 @@ pub async fn test_server_connection(pool: State<'_, DbPool>, id: String) -> CmdR
         .map_err(map_err)?
         .ok_or_else(|| "Server not found".to_string())?;
 
-    // TODO: Decrypt the SSH key
-    let ssh_key = String::from_utf8(server.ssh_key_encrypted).map_err(map_err)?;
-
-    let conn = SshConnection::connect(&server.host, server.port as u16, &server.username, &ssh_key)
-        .await
-        .map_err(map_err)?;
+    let conn = match server.auth_type.as_str() {
+        "password" => {
+            let password = server
+                .password_encrypted
+                .ok_or("Password not found")?;
+            let password = String::from_utf8(password).map_err(map_err)?;
+            SshConnection::connect_with_password(
+                &server.host,
+                server.port as u16,
+                &server.username,
+                &password,
+            )
+            .await
+            .map_err(map_err)?
+        }
+        _ => {
+            let ssh_key = server
+                .ssh_key_encrypted
+                .ok_or("SSH key not found")?;
+            let ssh_key = String::from_utf8(ssh_key).map_err(map_err)?;
+            SshConnection::connect_with_key(
+                &server.host,
+                server.port as u16,
+                &server.username,
+                &ssh_key,
+            )
+            .await
+            .map_err(map_err)?
+        }
+    };
 
     let result = conn.test_connection().await.map_err(map_err)?;
 
     Ok(result)
+}
+
+#[tauri::command]
+pub async fn connect_server(
+    pool: State<'_, DbPool>,
+    sessions: State<'_, SessionManager>,
+    server_id: String,
+) -> CmdResult<String> {
+    let server = sqlx::query_as::<_, Server>("SELECT * FROM servers WHERE id = ?")
+        .bind(&server_id)
+        .fetch_optional(pool.inner())
+        .await
+        .map_err(map_err)?
+        .ok_or_else(|| "Server not found".to_string())?;
+
+    let mut session = match server.auth_type.as_str() {
+        "password" => {
+            let password = server
+                .password_encrypted
+                .ok_or("Password not found")?;
+            let password = String::from_utf8(password).map_err(map_err)?;
+            SshSession::connect_with_password(
+                &server.host,
+                server.port as u16,
+                &server.username,
+                &password,
+            )
+            .await
+            .map_err(map_err)?
+        }
+        _ => {
+            let ssh_key = server
+                .ssh_key_encrypted
+                .ok_or("SSH key not found")?;
+            let ssh_key = String::from_utf8(ssh_key).map_err(map_err)?;
+            SshSession::connect_with_key(
+                &server.host,
+                server.port as u16,
+                &server.username,
+                &ssh_key,
+            )
+            .await
+            .map_err(map_err)?
+        }
+    };
+
+    // Start interactive shell
+    session.start_shell().await.map_err(map_err)?;
+
+    let mut sessions = sessions.lock().await;
+    sessions.insert(server_id.clone(), session);
+
+    Ok(format!("Connected to {}", server.name))
+}
+
+#[tauri::command]
+pub async fn disconnect_server(
+    sessions: State<'_, SessionManager>,
+    server_id: String,
+) -> CmdResult<String> {
+    let mut sessions = sessions.lock().await;
+    if sessions.remove(&server_id).is_some() {
+        Ok("Disconnected".to_string())
+    } else {
+        Ok("No active session".to_string())
+    }
+}
+
+#[tauri::command]
+pub async fn execute_command(
+    pool: State<'_, DbPool>,
+    sessions: State<'_, SessionManager>,
+    server_id: String,
+    command: String,
+) -> CmdResult<String> {
+    let mut sessions = sessions.lock().await;
+
+    if let Some(session) = sessions.get_mut(&server_id) {
+        let output = session.send_command(&command).await.map_err(map_err)?;
+        return Ok(output);
+    }
+
+    drop(sessions);
+
+    // Fallback: create temporary connection if not connected
+    let server = sqlx::query_as::<_, Server>("SELECT * FROM servers WHERE id = ?")
+        .bind(&server_id)
+        .fetch_optional(pool.inner())
+        .await
+        .map_err(map_err)?
+        .ok_or_else(|| "Server not found. Use 'connect' first.".to_string())?;
+
+    let conn = match server.auth_type.as_str() {
+        "password" => {
+            let password = server
+                .password_encrypted
+                .ok_or("Password not found")?;
+            let password = String::from_utf8(password).map_err(map_err)?;
+            SshConnection::connect_with_password(
+                &server.host,
+                server.port as u16,
+                &server.username,
+                &password,
+            )
+            .await
+            .map_err(map_err)?
+        }
+        _ => {
+            let ssh_key = server
+                .ssh_key_encrypted
+                .ok_or("SSH key not found")?;
+            let ssh_key = String::from_utf8(ssh_key).map_err(map_err)?;
+            SshConnection::connect_with_key(
+                &server.host,
+                server.port as u16,
+                &server.username,
+                &ssh_key,
+            )
+            .await
+            .map_err(map_err)?
+        }
+    };
+
+    let cmd = format!("export TERM=xterm && {}", command);
+    let output = conn.execute(&cmd).await.map_err(map_err)?;
+    Ok(output)
 }
 
 // ============ Projects ============
@@ -217,12 +461,36 @@ pub async fn trigger_deploy(pool: State<'_, DbPool>, project_id: String) -> CmdR
     .await
     .map_err(map_err)?;
 
-    // TODO: Decrypt SSH key
-    let ssh_key = String::from_utf8(server.ssh_key_encrypted).map_err(map_err)?;
-
-    let conn = SshConnection::connect(&server.host, server.port as u16, &server.username, &ssh_key)
-        .await
-        .map_err(map_err)?;
+    let conn = match server.auth_type.as_str() {
+        "password" => {
+            let password = server
+                .password_encrypted
+                .ok_or("Password not found")?;
+            let password = String::from_utf8(password).map_err(map_err)?;
+            SshConnection::connect_with_password(
+                &server.host,
+                server.port as u16,
+                &server.username,
+                &password,
+            )
+            .await
+            .map_err(map_err)?
+        }
+        _ => {
+            let ssh_key = server
+                .ssh_key_encrypted
+                .ok_or("SSH key not found")?;
+            let ssh_key = String::from_utf8(ssh_key).map_err(map_err)?;
+            SshConnection::connect_with_key(
+                &server.host,
+                server.port as u16,
+                &server.username,
+                &ssh_key,
+            )
+            .await
+            .map_err(map_err)?
+        }
+    };
 
     // Build deploy script
     let deploy_script = build_deploy_script(&project);

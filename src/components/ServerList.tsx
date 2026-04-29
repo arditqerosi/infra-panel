@@ -1,20 +1,52 @@
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import type { Server } from "../types";
+import type { Server } from "@/types";
+import { ConfirmModal } from "@/components/ConfirmModal";
+import { Card } from "@/components/Card";
+import { Button } from "@/components/Button";
+import { ServerIcon } from "@/components/ServerIcon";
+
+type ConnectionStatus = "success" | "failed" | "pending" | "unknown";
 
 interface Props {
   servers: Server[];
   onRefresh: () => void;
   onSelectServer: (server: Server) => void;
+  onEditServer?: (server: Server) => void;
 }
 
-export function ServerList({ servers, onRefresh, onSelectServer }: Props) {
+const TestIcon = (
+  <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" />
+  </svg>
+);
+
+const EditIcon = (
+  <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
+  </svg>
+);
+
+const TrashIcon = (
+  <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+  </svg>
+);
+
+export function ServerList({ servers, onRefresh, onSelectServer, onEditServer }: Props) {
   const [testing, setTesting] = useState<string | null>(null);
   const [testResult, setTestResult] = useState<{
     id: string;
     success: boolean;
     message: string;
   } | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Server | null>(null);
+  const [statusMap, setStatusMap] = useState<Record<string, ConnectionStatus>>({});
+
+  function getStatus(serverId: string): ConnectionStatus {
+    if (testing === serverId) return "pending";
+    return statusMap[serverId] || "unknown";
+  }
 
   async function testConnection(server: Server) {
     setTesting(server.id);
@@ -24,30 +56,34 @@ export function ServerList({ servers, onRefresh, onSelectServer }: Props) {
         id: server.id,
       });
       setTestResult({ id: server.id, success: true, message: result });
+      setStatusMap((prev) => ({ ...prev, [server.id]: "success" }));
     } catch (e) {
       setTestResult({
         id: server.id,
         success: false,
         message: String(e),
       });
+      setStatusMap((prev) => ({ ...prev, [server.id]: "failed" }));
     } finally {
       setTesting(null);
     }
   }
 
-  async function deleteServer(id: string) {
-    if (!confirm("Delete this server?")) return;
+  async function confirmDelete() {
+    if (!deleteTarget) return;
     try {
-      await invoke("delete_server", { id });
+      await invoke("delete_server", { id: deleteTarget.id });
       onRefresh();
     } catch (e) {
       alert(`Failed to delete: ${e}`);
+    } finally {
+      setDeleteTarget(null);
     }
   }
 
   if (servers.length === 0) {
     return (
-      <div className="glass-card rounded-2xl p-12 text-center">
+      <Card className="p-12 text-center">
         <div className="w-16 h-16 mx-auto mb-4 rounded-2xl bg-gradient-to-br from-indigo-500/20 to-purple-500/20 flex items-center justify-center">
           <svg
             className="w-8 h-8 text-indigo-500 dark:text-indigo-400"
@@ -69,34 +105,20 @@ export function ServerList({ servers, onRefresh, onSelectServer }: Props) {
         <p className="text-gray-500 dark:text-gray-400">
           Add your first server to get started
         </p>
-      </div>
+      </Card>
     );
   }
 
   return (
     <div className="space-y-4">
       {servers.map((server) => (
-        <div key={server.id} className="glass-card rounded-2xl p-5">
+        <Card key={server.id} className="p-5">
           <div className="flex items-center justify-between">
             <div
               className="cursor-pointer flex-1 flex items-center gap-4"
               onClick={() => onSelectServer(server)}
             >
-              <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-emerald-400 to-cyan-500 flex items-center justify-center shadow-lg">
-                <svg
-                  className="w-6 h-6 text-white"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M5 12h14M5 12a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v4a2 2 0 01-2 2M5 12a2 2 0 00-2 2v4a2 2 0 002 2h14a2 2 0 002-2v-4a2 2 0 00-2-2"
-                  />
-                </svg>
-              </div>
+              <ServerIcon status={getStatus(server.id)} />
               <div>
                 <h3 className="font-semibold text-gray-800 dark:text-white">
                   {server.name}
@@ -106,27 +128,42 @@ export function ServerList({ servers, onRefresh, onSelectServer }: Props) {
                 </p>
               </div>
             </div>
-            <div className="flex gap-2">
-              <button
-                onClick={() => testConnection(server)}
-                disabled={testing === server.id}
-                className="px-4 py-2 text-sm rounded-xl btn-secondary text-gray-700 dark:text-gray-200 disabled:opacity-50"
-              >
-                {testing === server.id ? (
-                  <span className="flex items-center gap-2">
-                    <span className="w-4 h-4 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin" />
-                    Testing
-                  </span>
-                ) : (
-                  "Test"
-                )}
-              </button>
-              <button
-                onClick={() => deleteServer(server.id)}
-                className="px-4 py-2 text-sm rounded-xl btn-danger"
-              >
-                Delete
-              </button>
+            <div className="flex items-center gap-2">
+              <Button
+                variant="secondary"
+                size="icon"
+                icon={TestIcon}
+                loading={testing === server.id}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  testConnection(server);
+                }}
+                title="Test connection"
+              />
+
+              {onEditServer && (
+                <Button
+                  variant="secondary"
+                  size="icon"
+                  icon={EditIcon}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onEditServer(server);
+                  }}
+                  title="Edit server"
+                />
+              )}
+
+              <Button
+                variant="danger"
+                size="icon"
+                icon={TrashIcon}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setDeleteTarget(server);
+                }}
+                title="Delete server"
+              />
             </div>
           </div>
           {testResult?.id === server.id && (
@@ -137,11 +174,7 @@ export function ServerList({ servers, onRefresh, onSelectServer }: Props) {
             >
               <div className="flex items-center gap-2 mb-2">
                 {testResult.success ? (
-                  <svg
-                    className="w-5 h-5"
-                    fill="currentColor"
-                    viewBox="0 0 20 20"
-                  >
+                  <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
                     <path
                       fillRule="evenodd"
                       d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z"
@@ -149,11 +182,7 @@ export function ServerList({ servers, onRefresh, onSelectServer }: Props) {
                     />
                   </svg>
                 ) : (
-                  <svg
-                    className="w-5 h-5"
-                    fill="currentColor"
-                    viewBox="0 0 20 20"
-                  >
+                  <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
                     <path
                       fillRule="evenodd"
                       d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z"
@@ -170,8 +199,18 @@ export function ServerList({ servers, onRefresh, onSelectServer }: Props) {
               </pre>
             </div>
           )}
-        </div>
+        </Card>
       ))}
+
+      <ConfirmModal
+        open={deleteTarget !== null}
+        title="Delete Server"
+        message={`Are you sure you want to delete "${deleteTarget?.name}"? This will also delete all associated projects and deployments.`}
+        confirmText="Delete"
+        onConfirm={confirmDelete}
+        onCancel={() => setDeleteTarget(null)}
+        danger
+      />
     </div>
   );
 }
