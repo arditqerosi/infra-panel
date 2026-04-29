@@ -1,7 +1,7 @@
 import { ButtonHTMLAttributes, ReactNode } from "react";
 
 type Variant = "primary" | "secondary" | "danger" | "ghost";
-type Size = "sm" | "md" | "lg" | "icon";
+type Size = "sm" | "md" | "lg" | "icon" | "dot";
 
 interface Props extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: Variant;
@@ -26,6 +26,7 @@ const sizeClasses: Record<Size, string> = {
   md: "px-4 py-2 text-sm",
   lg: "px-6 py-3 text-sm",
   icon: "p-2",
+  dot: "w-3 h-3 p-0",
 };
 
 export function Button({
@@ -40,8 +41,8 @@ export function Button({
   type = "button",
   ...props
 }: Props) {
-  const baseClasses = "rounded-xl font-medium transition-all disabled:opacity-50 disabled:cursor-not-allowed";
-  const variantClass = active ? activeClasses : variantClasses[variant];
+  const baseClasses = `${size === "dot" ? "rounded-full" : "rounded-xl"} font-medium transition-all disabled:opacity-50 disabled:cursor-not-allowed`;
+  const variantClass = size === "dot" ? "" : (active ? activeClasses : variantClasses[variant]);
   const sizeClass = sizeClasses[size];
 
   return (

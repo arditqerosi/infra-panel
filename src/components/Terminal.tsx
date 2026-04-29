@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { Button } from "@/components/Button";
 
 interface Props {
   serverId: string;
@@ -108,16 +109,17 @@ export function Terminal({ serverId }: Props) {
           <div className="flex gap-1.5">
             <span className="w-3 h-3 rounded-full bg-red-500" />
             <span className="w-3 h-3 rounded-full bg-yellow-500" />
-            <button
+            <Button
+              size="dot"
               onClick={() => !connected && !connecting && connect()}
               disabled={connected || connecting}
-              className={`w-3 h-3 rounded-full transition-colors ${
+              className={
                 connected
                   ? "bg-green-500"
                   : connecting
                     ? "bg-yellow-500 animate-pulse"
-                    : "bg-gray-500 hover:bg-green-500/50 cursor-pointer"
-              }`}
+                    : "bg-gray-500 hover:bg-green-500/50"
+              }
               title={connected ? "Connected" : connecting ? "Connecting..." : "Click to reconnect"}
             />
           </div>

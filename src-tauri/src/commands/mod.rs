@@ -1,9 +1,9 @@
 use crate::db::DbPool;
 use crate::models::{AuthType, CreateProject, CreateServer, Deployment, Project, Server, UpdateServer};
-use crate::session::SessionManager;
+use crate::session::{PtySessionManager, SessionManager};
 use crate::ssh::{SshConnection, SshSession};
 use chrono::Utc;
-use tauri::State;
+use tauri::{AppHandle, Emitter, State};
 use uuid::Uuid;
 
 type CmdResult<T> = Result<T, String>;
@@ -546,4 +546,128 @@ docker-compose -f {} up -d --build"#,
     }
 
     script
+}
+
+// ============ PTY Terminal ============
+
+#[tauri::command]
+pub async fn start_pty(
+    app: AppHandle,
+    pool: State<'_, DbPool>,
+    pty_sessions: State<'_, PtySessionManager>,
+    server_id: String,
+    cols: u32,
+    rows: u32,
+) -> CmdResult<()> {
+    // Close existing session first to stop any running reader task
+    {
+        let mut sessions = pty_sessions.lock().await;
+        sessions.remove(&server_id);
+    }
+
+    let server = sqlx::query_as::<_, Server>("SELECT * FROM servers WHERE id = ?")
+        .bind(&server_id)
+        .fetch_optional(pool.inner())
+        .await
+        .map_err(map_err)?
+        .ok_or("Server not found")?;
+
+    let session = match server.auth_type.as_str() {
+        "password" => {
+            let password = server.password_encrypted.ok_or("Password not found")?;
+            let password = String::from_utf8(password).map_err(map_err)?;
+            SshSession::connect_with_password(&server.host, server.port as u16, &server.username, &password)
+                .await
+                .map_err(map_err)?
+        }
+        _ => {
+            let ssh_key = server.ssh_key_encrypted.ok_or("SSH key not found")?;
+            let ssh_key = String::from_utf8(ssh_key).map_err(map_err)?;
+            SshSession::connect_with_key(&server.host, server.port as u16, &server.username, &ssh_key)
+                .await
+                .map_err(map_err)?
+        }
+    };
+
+    let pty = session.start_pty_shell(cols, rows).await.map_err(map_err)?;
+    
+    {
+        let mut sessions = pty_sessions.lock().await;
+        sessions.insert(server_id.clone(), pty);
+    }
+
+    // Spawn output reader task
+    let pty_sessions_clone = pty_sessions.inner().clone();
+    let server_id_clone = server_id.clone();
+    
+    tokio::spawn(async move {
+        let mut buf = [0u8; 4096];
+        loop {
+            let data = {
+                let mut sessions = pty_sessions_clone.lock().await;
+                if let Some(pty) = sessions.get_mut(&server_id_clone) {
+                    match tokio::time::timeout(
+                        tokio::time::Duration::from_millis(100),
+                        pty.read(&mut buf),
+                    )
+                    .await
+                    {
+                        Ok(Ok(0)) => None,
+                        Ok(Ok(n)) => Some(buf[..n].to_vec()),
+                        Ok(Err(_)) => None,
+                        Err(_) => Some(vec![]), // timeout, continue
+                    }
+                } else {
+                    break;
+                }
+            };
+
+            match data {
+                Some(bytes) if !bytes.is_empty() => {
+                    let _ = app.emit(&format!("pty-output-{}", server_id_clone), bytes);
+                }
+                Some(_) => continue, // timeout with empty
+                None => break,
+            }
+        }
+    });
+
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn write_pty(
+    pty_sessions: State<'_, PtySessionManager>,
+    server_id: String,
+    data: Vec<u8>,
+) -> CmdResult<()> {
+    let mut sessions = pty_sessions.lock().await;
+    if let Some(pty) = sessions.get_mut(&server_id) {
+        pty.write(&data).await.map_err(map_err)?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn resize_pty(
+    pty_sessions: State<'_, PtySessionManager>,
+    server_id: String,
+    cols: u32,
+    rows: u32,
+) -> CmdResult<()> {
+    let mut sessions = pty_sessions.lock().await;
+    if let Some(pty) = sessions.get_mut(&server_id) {
+        pty.resize(cols, rows).await.map_err(map_err)?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn close_pty(
+    pty_sessions: State<'_, PtySessionManager>,
+    server_id: String,
+) -> CmdResult<()> {
+    let mut sessions = pty_sessions.lock().await;
+    sessions.remove(&server_id);
+    Ok(())
 }

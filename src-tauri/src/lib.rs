@@ -5,7 +5,7 @@ mod session;
 mod ssh;
 
 use commands::*;
-use session::create_session_manager;
+use session::{create_pty_session_manager, create_session_manager};
 use tauri::Manager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -28,8 +28,9 @@ pub fn run() {
                 app_handle.manage(pool);
             });
 
-            // Initialize session manager for persistent SSH connections
+            // Initialize session managers
             app.manage(create_session_manager());
+            app.manage(create_pty_session_manager());
 
             Ok(())
         })
@@ -49,6 +50,10 @@ pub fn run() {
             delete_project,
             list_deployments,
             trigger_deploy,
+            start_pty,
+            write_pty,
+            resize_pty,
+            close_pty,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

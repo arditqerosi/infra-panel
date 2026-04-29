@@ -6,4 +6,5 @@ export { ServerList } from "@/components/ServerList";
 export { Spinner } from "@/components/Spinner";
 export { StatusDot } from "@/components/StatusDot";
 export { Terminal } from "@/components/Terminal";
+export { InteractiveTerminal } from "@/components/InteractiveTerminal";
 export { AddServerForm } from "@/components/AddServerForm";

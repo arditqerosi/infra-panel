@@ -48,6 +48,29 @@ pub struct SshSession {
     channel: Option<AsyncChannel<TokioTcpStream>>,
 }
 
+pub struct PtySession {
+    pub channel: AsyncChannel<TokioTcpStream>,
+}
+
+impl PtySession {
+    pub async fn write(&mut self, data: &[u8]) -> Result<()> {
+        self.channel.write_all(data).await?;
+        self.channel.flush().await?;
+        Ok(())
+    }
+
+    pub async fn read(&mut self, buf: &mut [u8]) -> Result<usize> {
+        Ok(self.channel.read(buf).await?)
+    }
+
+    pub async fn resize(&mut self, cols: u32, rows: u32) -> Result<()> {
+        self.channel
+            .request_pty_size(cols, rows, None, None)
+            .await?;
+        Ok(())
+    }
+}
+
 impl SshSession {
     pub async fn connect_with_key(
         host: &str,
@@ -225,6 +248,15 @@ impl SshSession {
 
     pub async fn test_connection(&self) -> Result<String> {
         self.execute("echo 'Connection successful' && uname -a").await
+    }
+
+    pub async fn start_pty_shell(&self, cols: u32, rows: u32) -> Result<PtySession> {
+        let mut channel = self.session.channel_session().await?;
+        channel
+            .request_pty("xterm-256color", None, Some((cols, rows, 0, 0)))
+            .await?;
+        channel.shell().await?;
+        Ok(PtySession { channel })
     }
 }
 

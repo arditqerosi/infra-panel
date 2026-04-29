@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { invoke } from "@tauri-apps/api/core";
 import type { Server } from "@/types";
-import { Button, Card, Spinner, Terminal } from "@/components";
+import { Button, Card, Spinner, InteractiveTerminal } from "@/components";
 
 export function ServerDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -89,7 +89,7 @@ export function ServerDetailPage() {
       </Card>
 
       <h3 className="text-lg font-semibold text-gray-800 dark:text-white mt-8 mb-4">Terminal</h3>
-      <Terminal serverId={id!} />
+      <InteractiveTerminal serverId={id!} />
     </div>
   );
 }
