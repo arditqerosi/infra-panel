@@ -1,5 +1,5 @@
 import { Routes, Route, Navigate } from "react-router-dom";
-import { ServersPage, AddServerPage, ServerDetailPage, EditServerPage } from "@/pages";
+import { ServersPage, AddServerPage, ServerDetailPage, EditServerPage, EditProjectPage } from "@/pages";
 
 export function Routers() {
   return (
@@ -9,6 +9,7 @@ export function Routers() {
       <Route path="/servers/add" element={<AddServerPage />} />
       <Route path="/servers/:id" element={<ServerDetailPage />} />
       <Route path="/servers/:id/edit" element={<EditServerPage />} />
+      <Route path="/servers/:id/projects/:projectId/edit" element={<EditProjectPage />} />
     </Routes>
   );
 }

@@ -1,0 +1,71 @@
+# CLAUDE.md
+
+Guidance for Claude Code when working in this repo.
+
+## Build & Development Commands
+
+```bash
+# Development (starts both Vite frontend and Tauri backend)
+npm run tauri dev
+
+# Build for production
+npm run tauri build
+
+# Type check frontend
+npx tsc --noEmit
+
+# Rust check only (faster than full build)
+cd src-tauri && cargo check
+
+# Run single Rust test
+cd src-tauri && cargo test <test_name>
+```
+
+## Architecture
+
+Tauri v2 desktop app. Manages servers + Docker deployments via SSH.
+
+### Frontend (React + TypeScript)
+
+- `src/pages/` — Route-level components (ServersPage, ServerDetailPage, EditServerPage, AddServerPage)
+- `src/components/` — Reusable UI (Button, Card, Terminal, ServerList, ConfirmModal)
+- `src/layouts/MainLayout.tsx` — App shell + nav
+- `src/routes/routes.tsx` — React Router config
+- `src/types.ts` — Shared TS types (must mirror Rust models)
+- Path alias `@/` maps to `src/`
+
+### Backend (Rust)
+
+- `src-tauri/src/lib.rs` — Tauri setup, command registration, state management
+- `src-tauri/src/commands/mod.rs` — All Tauri invoke handlers
+- `src-tauri/src/models/mod.rs` — Data structures (Server, Project, Deployment)
+- `src-tauri/src/db/mod.rs` — SQLite via sqlx, migrations
+- `src-tauri/src/ssh/mod.rs` — SSH connections via async-ssh2-lite
+- `src-tauri/src/session/mod.rs` — Persistent SSH session manager
+
+### Data Flow
+
+Frontend calls Rust via `invoke()`. DB = SQLite in app data dir. Credentials encrypted with `age` before storage.
+
+### Key Entities
+
+- **Server** — SSH connection config (host, port, username, key/password auth)
+- **Project** — Deployment config tied to server (repo, branch, compose file, hooks)
+- **Deployment** — Execution record with status + logs
+
+## Conventions
+
+- Frontend imports use `@/` alias, not relative paths
+- Button handles all variants (size, ghost, icon props)
+- Rust models use `#[derive(Serialize, Deserialize, FromRow)]`
+- Commands return `Result<T, String>` for Tauri error handling
+- Auth types: `"key"` or `"password"` (lowercase JSON, enum Rust)
+
+## Memory reference
+
+- Need context → use claudemem plugin for project history
+- Read files only when no claudemem reference found
+
+## Rules
+
+- Don't keep large context in memory compact conversations often

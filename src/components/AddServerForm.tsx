@@ -18,6 +18,7 @@ export function AddServerForm({ onServerAdded, onCancel }: Props) {
     username: "root",
     auth_type: "key",
     ssh_private_key: "",
+    key_passphrase: "",
     password: "",
   });
 
@@ -132,6 +133,18 @@ export function AddServerForm({ onServerAdded, onCancel }: Props) {
             </svg>
             Usually found at ~/.ssh/id_rsa or ~/.ssh/id_ed25519
           </p>
+          <div className="mt-3">
+            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+              Key Passphrase <span className="text-gray-400">(if encrypted)</span>
+            </label>
+            <input
+              type="password"
+              value={form.key_passphrase}
+              onChange={(e) => setForm({ ...form, key_passphrase: e.target.value })}
+              placeholder="Leave empty if key has no passphrase"
+              className="w-full px-4 py-3 rounded-xl glass-input text-gray-800 dark:text-white placeholder-gray-400"
+            />
+          </div>
         </div>
       ) : (
         <div>

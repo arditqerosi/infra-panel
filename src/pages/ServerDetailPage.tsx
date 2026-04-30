@@ -1,21 +1,36 @@
 import { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { invoke } from "@tauri-apps/api/core";
-import type { Server } from "@/types";
-import { Button, Card, Spinner, InteractiveTerminal } from "@/components";
+import type { Server, Project } from "@/types";
+import {
+  Button,
+  Card,
+  Spinner,
+  InteractiveTerminal,
+  ProjectList,
+  AddProjectForm,
+  DiscoverProjectsModal,
+} from "@/components";
 
 export function ServerDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const [server, setServer] = useState<Server | null>(null);
   const [loading, setLoading] = useState(true);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [showAddForm, setShowAddForm] = useState(false);
+  const [showDiscover, setShowDiscover] = useState(false);
 
   useEffect(() => {
     async function load() {
       if (!id) return;
       try {
-        const data = await invoke<Server | null>("get_server", { id });
-        setServer(data);
+        const [serverData, projectsData] = await Promise.all([
+          invoke<Server | null>("get_server", { id }),
+          invoke<Project[]>("list_server_projects", { serverId: id }),
+        ]);
+        setServer(serverData);
+        setProjects(projectsData);
       } catch (e) {
         console.error("Failed to load server:", e);
       } finally {
@@ -24,6 +39,19 @@ export function ServerDetailPage() {
     }
     load();
   }, [id]);
+
+  function handleProjectAdded(project: Project) {
+    setProjects((prev) => [...prev, project]);
+    setShowAddForm(false);
+  }
+
+  function handleProjectDeleted(projectId: string) {
+    setProjects((prev) => prev.filter((p) => p.id !== projectId));
+  }
+
+  function handleProjectImported(project: Project) {
+    setProjects((prev) => [...prev, project]);
+  }
 
   if (loading) {
     return (
@@ -80,13 +108,64 @@ export function ServerDetailPage() {
         </div>
       </Card>
 
-      <h3 className="text-lg font-semibold text-gray-800 dark:text-white mt-8 mb-4">Projects</h3>
-      <Card className="p-8 text-center">
-        <p className="text-gray-500 dark:text-gray-400 mb-4">No projects yet</p>
-        <Button onClick={() => navigate(`/servers/${id}/projects/add`)}>
-          + Add Project
-        </Button>
-      </Card>
+      <div className="flex items-center justify-between mt-8 mb-4">
+        <h3 className="text-lg font-semibold text-gray-800 dark:text-white">Projects</h3>
+        <div className="flex gap-2">
+          <Button variant="secondary" size="sm" onClick={() => setShowDiscover(true)}>
+            <span className="flex items-center gap-1.5">
+              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+              </svg>
+              Discover
+            </span>
+          </Button>
+          <Button size="sm" onClick={() => setShowAddForm(true)}>
+            + Add Project
+          </Button>
+        </div>
+      </div>
+
+      {showAddForm && (
+        <Card className="p-5 mb-4">
+          <AddProjectForm
+            serverId={id!}
+            onProjectAdded={handleProjectAdded}
+            onCancel={() => setShowAddForm(false)}
+          />
+        </Card>
+      )}
+
+      {projects.length === 0 && !showAddForm ? (
+        <Card className="p-8 text-center">
+          <p className="text-gray-500 dark:text-gray-400 mb-4">No projects yet</p>
+          <div className="flex gap-3 justify-center">
+            <Button variant="secondary" onClick={() => setShowDiscover(true)}>
+              <span className="flex items-center gap-1.5">
+                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                </svg>
+                Discover Existing
+              </span>
+            </Button>
+            <Button onClick={() => setShowAddForm(true)}>
+              + Add Project
+            </Button>
+          </div>
+        </Card>
+      ) : (
+        <ProjectList
+          projects={projects}
+          onDelete={handleProjectDeleted}
+          onDeploy={() => {}}
+        />
+      )}
+
+      <DiscoverProjectsModal
+        open={showDiscover}
+        serverId={id!}
+        onImport={handleProjectImported}
+        onClose={() => setShowDiscover(false)}
+      />
 
       <h3 className="text-lg font-semibold text-gray-800 dark:text-white mt-8 mb-4">Terminal</h3>
       <InteractiveTerminal serverId={id!} />

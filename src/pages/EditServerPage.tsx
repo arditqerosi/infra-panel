@@ -17,6 +17,7 @@ export function EditServerPage() {
     username: "",
     auth_type: "key" as AuthType,
     ssh_private_key: "",
+    key_passphrase: "",
     password: "",
   });
 
@@ -33,6 +34,7 @@ export function EditServerPage() {
             username: server.username,
             auth_type: server.auth_type,
             ssh_private_key: "",
+            key_passphrase: "",
             password: "",
           });
         }
@@ -59,6 +61,7 @@ export function EditServerPage() {
           username: form.username,
           auth_type: form.auth_type,
           ssh_private_key: form.ssh_private_key || null,
+          key_passphrase: form.key_passphrase || null,
           password: form.password || null,
         },
       });
@@ -168,6 +171,20 @@ export function EditServerPage() {
                 rows={6}
                 className="w-full px-4 py-3 rounded-xl glass-input text-gray-800 dark:text-white font-mono text-sm resize-none"
               />
+              {form.ssh_private_key && (
+                <div className="mt-3">
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                    Key Passphrase <span className="text-gray-400">(if encrypted)</span>
+                  </label>
+                  <input
+                    type="password"
+                    value={form.key_passphrase}
+                    onChange={(e) => setForm({ ...form, key_passphrase: e.target.value })}
+                    placeholder="Leave empty if key has no passphrase"
+                    className="w-full px-4 py-3 rounded-xl glass-input text-gray-800 dark:text-white placeholder-gray-400"
+                  />
+                </div>
+              )}
             </div>
           ) : (
             <div>

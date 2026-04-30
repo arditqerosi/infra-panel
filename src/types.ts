@@ -17,6 +17,7 @@ export interface CreateServer {
   username: string;
   auth_type: AuthType;
   ssh_private_key?: string;
+  key_passphrase?: string;
   password?: string;
 }
 
@@ -24,25 +25,44 @@ export interface Project {
   id: string;
   server_id: string;
   name: string;
-  repo_url: string;
+  repo_url?: string;
   branch: string;
   deploy_path: string;
   compose_file: string;
   pre_deploy?: string;
   post_deploy?: string;
   auto_deploy: boolean;
+  discovered: boolean;
   created_at: string;
 }
 
 export interface CreateProject {
   server_id: string;
   name: string;
-  repo_url: string;
+  repo_url?: string;
   branch?: string;
   deploy_path: string;
   compose_file?: string;
   pre_deploy?: string;
   post_deploy?: string;
+}
+
+export interface UpdateProject {
+  id: string;
+  name: string;
+  repo_url?: string;
+  branch?: string;
+  deploy_path: string;
+  compose_file?: string;
+  pre_deploy?: string;
+  post_deploy?: string;
+}
+
+export interface DiscoveredProject {
+  name: string;
+  deploy_path: string;
+  compose_file: string;
+  services: string[];
 }
 
 export interface Deployment {

@@ -1,7 +1,10 @@
 use anyhow::{anyhow, Result};
-use async_ssh2_lite::{AsyncChannel, AsyncSession, TokioTcpStream};
-use std::net::ToSocketAddrs;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use async_trait::async_trait;
+use russh::client;
+use russh::keys::key::PrivateKeyWithHashAlg;
+use russh::{Channel, ChannelMsg};
+use std::sync::Arc;
+use std::time::Duration;
 
 const START_MARKER: &str = "<<<CMD_START_7x9k>>>";
 const END_MARKER: &str = "<<<CMD_END_7x9k>>>";
@@ -12,7 +15,6 @@ fn strip_ansi_codes(s: &str) -> String {
 
     while let Some(c) = chars.next() {
         if c == '\x1b' {
-            // Skip escape sequence
             if chars.peek() == Some(&'[') {
                 chars.next();
                 while let Some(&next) = chars.peek() {
@@ -23,7 +25,7 @@ fn strip_ansi_codes(s: &str) -> String {
                 }
             }
         } else if c == '\r' {
-            // Skip carriage return
+            // skip
         } else {
             result.push(c);
         }
@@ -39,36 +41,79 @@ fn extract_between_markers(output: &str) -> String {
             return after_start[..end_idx].trim().to_string();
         }
     }
-    // Fallback: return cleaned output
     strip_ansi_codes(output).trim().to_string()
 }
 
-pub struct SshSession {
-    session: AsyncSession<TokioTcpStream>,
-    channel: Option<AsyncChannel<TokioTcpStream>>,
+struct SshHandler;
+
+#[async_trait]
+impl client::Handler for SshHandler {
+    type Error = russh::Error;
+
+    async fn check_server_key(
+        &mut self,
+        _server_public_key: &ssh_key::PublicKey,
+    ) -> std::result::Result<bool, Self::Error> {
+        Ok(true)
+    }
 }
 
 pub struct PtySession {
-    pub channel: AsyncChannel<TokioTcpStream>,
+    channel: Channel<client::Msg>,
 }
 
 impl PtySession {
     pub async fn write(&mut self, data: &[u8]) -> Result<()> {
-        self.channel.write_all(data).await?;
-        self.channel.flush().await?;
+        self.channel.data(data).await?;
         Ok(())
     }
 
     pub async fn read(&mut self, buf: &mut [u8]) -> Result<usize> {
-        Ok(self.channel.read(buf).await?)
+        let msg = tokio::time::timeout(
+            Duration::from_millis(10),
+            self.channel.wait(),
+        )
+        .await;
+
+        match msg {
+            Ok(Some(ChannelMsg::Data { ref data })) => {
+                let len = data.len().min(buf.len());
+                buf[..len].copy_from_slice(&data[..len]);
+                Ok(len)
+            }
+            Ok(Some(_)) => Ok(0),
+            Ok(None) => Err(anyhow!("Channel closed")),
+            Err(_) => Ok(0),
+        }
     }
 
     pub async fn resize(&mut self, cols: u32, rows: u32) -> Result<()> {
         self.channel
-            .request_pty_size(cols, rows, None, None)
+            .window_change(cols, rows, 0, 0)
             .await?;
         Ok(())
     }
+}
+
+pub struct SshSession {
+    handle: client::Handle<SshHandler>,
+    shell_channel: Option<Channel<client::Msg>>,
+}
+
+async fn connect_handle(
+    host: &str,
+    port: u16,
+) -> Result<client::Handle<SshHandler>> {
+    let config = client::Config {
+        inactivity_timeout: Some(Duration::from_secs(30)),
+        ..<_>::default()
+    };
+
+    let config = Arc::new(config);
+    let handler = SshHandler;
+
+    let session = client::connect(config, (host, port), handler).await?;
+    Ok(session)
 }
 
 impl SshSession {
@@ -78,26 +123,25 @@ impl SshSession {
         username: &str,
         private_key_pem: &str,
     ) -> Result<Self> {
-        let addr = format!("{}:{}", host, port)
-            .to_socket_addrs()?
-            .next()
-            .ok_or_else(|| anyhow!("Could not resolve address"))?;
+        let key_pair = russh_keys::decode_secret_key(private_key_pem, None)?;
 
-        let stream = TokioTcpStream::connect(addr).await?;
-        let mut session = AsyncSession::new(stream, None)?;
+        let mut handle = connect_handle(host, port).await?;
 
-        session.handshake().await?;
-        session
-            .userauth_pubkey_memory(username, None, private_key_pem, None)
+        let auth_res = handle
+            .authenticate_publickey(
+                username,
+                PrivateKeyWithHashAlg::new(Arc::new(key_pair), None)
+                    .map_err(|e| anyhow!("{}", e))?,
+            )
             .await?;
 
-        if !session.authenticated() {
+        if !auth_res {
             return Err(anyhow!("Authentication failed"));
         }
 
         Ok(Self {
-            session,
-            channel: None,
+            handle,
+            shell_channel: None,
         })
     }
 
@@ -107,108 +151,90 @@ impl SshSession {
         username: &str,
         password: &str,
     ) -> Result<Self> {
-        let addr = format!("{}:{}", host, port)
-            .to_socket_addrs()?
-            .next()
-            .ok_or_else(|| anyhow!("Could not resolve address"))?;
+        let mut handle = connect_handle(host, port).await?;
 
-        let stream = TokioTcpStream::connect(addr).await?;
-        let mut session = AsyncSession::new(stream, None)?;
+        let auth_res = handle.authenticate_password(username, password).await?;
 
-        session.handshake().await?;
-        session.userauth_password(username, password).await?;
-
-        if !session.authenticated() {
+        if !auth_res {
             return Err(anyhow!("Authentication failed"));
         }
 
         Ok(Self {
-            session,
-            channel: None,
+            handle,
+            shell_channel: None,
         })
     }
 
     pub async fn start_shell(&mut self) -> Result<()> {
-        let mut channel = self.session.channel_session().await?;
-        channel.request_pty("dumb", None, None).await?;
-        channel.shell().await?;
+        let mut channel = self.handle.channel_open_session().await?;
+
+        channel
+            .request_pty(false, "dumb", 0, 0, 0, 0, &[])
+            .await?;
+        channel.request_shell(false).await?;
 
         // Initialize shell for clean output
         let init_cmd = "stty -echo; export PS1=''; export TERM=dumb\n";
-        channel.write_all(init_cmd.as_bytes()).await?;
-        channel.flush().await?;
+        channel.data(init_cmd.as_bytes()).await?;
 
         // Wait for init to complete and drain output
-        tokio::time::sleep(tokio::time::Duration::from_millis(300)).await;
-        let mut buf = [0u8; 4096];
+        tokio::time::sleep(Duration::from_millis(300)).await;
         loop {
-            tokio::select! {
-                result = channel.read(&mut buf) => {
-                    match result {
-                        Ok(0) => break,
-                        Ok(_) => continue,
-                        Err(_) => break,
-                    }
-                }
-                _ = tokio::time::sleep(tokio::time::Duration::from_millis(100)) => {
-                    break;
-                }
+            match tokio::time::timeout(Duration::from_millis(100), channel.wait()).await {
+                Ok(Some(ChannelMsg::Data { .. })) => continue,
+                _ => break,
             }
         }
 
-        self.channel = Some(channel);
+        self.shell_channel = Some(channel);
         Ok(())
     }
 
     pub async fn execute(&self, command: &str) -> Result<String> {
-        let mut channel = self.session.channel_session().await?;
-        channel.exec(command).await?;
+        let mut channel = self.handle.channel_open_session().await?;
+        channel.exec(true, command).await?;
 
         let mut output = Vec::new();
-        let mut buf = [0u8; 4096];
 
         loop {
-            match channel.read(&mut buf).await {
-                Ok(0) => break,
-                Ok(n) => {
-                    output.extend_from_slice(&buf[..n]);
+            let Some(msg) = channel.wait().await else {
+                break;
+            };
+            match msg {
+                ChannelMsg::Data { ref data } => {
+                    output.extend_from_slice(data);
                 }
-                Err(e) => return Err(e.into()),
+                ChannelMsg::ExitStatus { exit_status } => {
+                    if exit_status != 0 {
+                        let output_str = String::from_utf8_lossy(&output);
+                        if !output_str.is_empty() {
+                            return Err(anyhow!("{}", output_str.trim()));
+                        }
+                        return Err(anyhow!("Command exited with status {}", exit_status));
+                    }
+                }
+                _ => {}
             }
-        }
-
-        channel.wait_close().await?;
-        let exit_status = channel.exit_status()?;
-
-        if exit_status != 0 {
-            let mut stderr = Vec::new();
-            let mut stderr_stream = channel.stderr();
-            stderr_stream.read_to_end(&mut stderr).await?;
-            if !stderr.is_empty() {
-                return Err(anyhow!("{}", String::from_utf8_lossy(&stderr).trim()));
-            }
-            return Err(anyhow!("Command exited with status {}", exit_status));
         }
 
         Ok(strip_ansi_codes(&String::from_utf8_lossy(&output)))
     }
 
     pub async fn send_command(&mut self, command: &str) -> Result<String> {
-        let channel = self.channel.as_mut().ok_or_else(|| anyhow!("No shell session"))?;
+        let channel = self
+            .shell_channel
+            .as_mut()
+            .ok_or_else(|| anyhow!("No shell session"))?;
 
-        // Wrap command with markers
         let wrapped_cmd = format!(
             "echo '{}'; {}; echo '{}'\n",
             START_MARKER, command, END_MARKER
         );
 
-        channel.write_all(wrapped_cmd.as_bytes()).await?;
-        channel.flush().await?;
+        channel.data(wrapped_cmd.as_bytes()).await?;
 
-        // Read output until we see end marker
         let mut output = Vec::new();
-        let mut buf = [0u8; 4096];
-        let timeout = tokio::time::Duration::from_secs(30);
+        let timeout = Duration::from_secs(30);
         let start = tokio::time::Instant::now();
 
         loop {
@@ -216,22 +242,17 @@ impl SshSession {
                 return Err(anyhow!("Command timed out"));
             }
 
-            tokio::select! {
-                result = channel.read(&mut buf) => {
-                    match result {
-                        Ok(0) => break,
-                        Ok(n) => {
-                            output.extend_from_slice(&buf[..n]);
-                            let output_str = String::from_utf8_lossy(&output);
-                            if output_str.contains(END_MARKER) {
-                                break;
-                            }
-                        }
-                        Err(e) => return Err(e.into()),
+            match tokio::time::timeout(Duration::from_millis(50), channel.wait()).await {
+                Ok(Some(ChannelMsg::Data { ref data })) => {
+                    output.extend_from_slice(data);
+                    let output_str = String::from_utf8_lossy(&output);
+                    if output_str.contains(END_MARKER) {
+                        break;
                     }
                 }
-                _ = tokio::time::sleep(tokio::time::Duration::from_millis(50)) => {
-                    // Check if we have the end marker
+                Ok(Some(_)) => continue,
+                Ok(None) => break,
+                Err(_) => {
                     let output_str = String::from_utf8_lossy(&output);
                     if output_str.contains(END_MARKER) {
                         break;
@@ -247,20 +268,21 @@ impl SshSession {
     }
 
     pub async fn test_connection(&self) -> Result<String> {
-        self.execute("echo 'Connection successful' && uname -a").await
+        self.execute("echo 'Connection successful' && uname -a")
+            .await
     }
 
     pub async fn start_pty_shell(&self, cols: u32, rows: u32) -> Result<PtySession> {
-        let mut channel = self.session.channel_session().await?;
+        let channel = self.handle.channel_open_session().await?;
         channel
-            .request_pty("xterm-256color", None, Some((cols, rows, 0, 0)))
+            .request_pty(false, "xterm-256color", cols, rows, 0, 0, &[])
             .await?;
-        channel.shell().await?;
+        channel.request_shell(false).await?;
         Ok(PtySession { channel })
     }
+
 }
 
-// Keep old SshConnection for backwards compatibility with deploy
 pub struct SshConnection {
     session: SshSession,
 }
@@ -282,7 +304,8 @@ impl SshConnection {
         username: &str,
         password: &str,
     ) -> Result<Self> {
-        let session = SshSession::connect_with_password(host, port, username, password).await?;
+        let session =
+            SshSession::connect_with_password(host, port, username, password).await?;
         Ok(Self { session })
     }
 
