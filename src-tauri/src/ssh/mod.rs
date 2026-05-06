@@ -105,7 +105,7 @@ async fn connect_handle(
     port: u16,
 ) -> Result<client::Handle<SshHandler>> {
     let config = client::Config {
-        inactivity_timeout: Some(Duration::from_secs(30)),
+        inactivity_timeout: Some(Duration::from_secs(300)),
         ..<_>::default()
     };
 

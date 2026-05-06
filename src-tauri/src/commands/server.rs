@@ -291,8 +291,13 @@ pub async fn execute_command(
     let mut sessions = sessions.lock().await;
 
     if let Some(session) = sessions.get_mut(&server_id) {
-        let output = session.send_command(&command).await.map_err(map_err)?;
-        return Ok(output);
+        match session.send_command(&command).await {
+            Ok(output) => return Ok(output),
+            Err(_) => {
+                // Session stale — evict so we fall through to fresh connection
+                sessions.remove(&server_id);
+            }
+        }
     }
 
     drop(sessions);
