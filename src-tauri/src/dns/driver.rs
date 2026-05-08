@@ -1,0 +1,35 @@
+use async_trait::async_trait;
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct Domain {
+    pub name: String,
+    pub status: String,
+    pub expires: Option<String>,
+    pub renew_auto: Option<bool>,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct DnsRecord {
+    pub record_type: String,
+    pub name: String,
+    pub data: String,
+    pub ttl: Option<u32>,
+    pub priority: Option<u32>,
+}
+
+#[async_trait]
+pub trait DnsDriver: Send + Sync {
+    async fn list_domains(&self) -> Result<Vec<Domain>, String>;
+    async fn list_records(&self, domain: &str) -> Result<Vec<DnsRecord>, String>;
+    async fn add_record(&self, domain: &str, record: DnsRecord) -> Result<(), String>;
+    async fn update_record(
+        &self,
+        domain: &str,
+        record_type: &str,
+        name: &str,
+        record: DnsRecord,
+    ) -> Result<(), String>;
+    async fn delete_record(&self, domain: &str, record_type: &str, name: &str)
+        -> Result<(), String>;
+}

@@ -65,6 +65,37 @@ export interface DiscoveredProject {
   services: string[];
 }
 
+export interface DnsProvider {
+  id: string;
+  name: string;
+  provider: string;
+  api_key: string;
+  api_secret: string;
+  created_at: string;
+}
+
+export interface CreateDnsProvider {
+  name: string;
+  provider: string;
+  api_key: string;
+  api_secret: string;
+}
+
+export interface Domain {
+  name: string;
+  status: string;
+  expires?: string;
+  renew_auto?: boolean;
+}
+
+export interface DnsRecord {
+  record_type: string;
+  name: string;
+  data: string;
+  ttl?: number;
+  priority?: number;
+}
+
 export interface Deployment {
   id: string;
   project_id: string;

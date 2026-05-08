@@ -1,0 +1,17 @@
+use crate::dns::driver::DnsDriver;
+use crate::dns::providers::godaddy::GoDaddyDriver;
+use crate::models::DnsProvider;
+
+pub struct DnsManager;
+
+impl DnsManager {
+    pub fn driver(provider: &DnsProvider) -> Result<Box<dyn DnsDriver>, String> {
+        match provider.provider.as_str() {
+            "godaddy" => Ok(Box::new(GoDaddyDriver::new(
+                &provider.api_key,
+                &provider.api_secret,
+            ))),
+            other => Err(format!("Unknown DNS provider: {}", other)),
+        }
+    }
+}

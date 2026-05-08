@@ -1,5 +1,6 @@
 mod commands;
 mod db;
+mod dns;
 mod models;
 mod session;
 mod ssh;
@@ -53,6 +54,14 @@ pub fn run() {
             discover_projects,
             list_deployments,
             trigger_deploy,
+            list_dns_providers,
+            create_dns_provider,
+            delete_dns_provider,
+            list_domains,
+            list_dns_records,
+            add_dns_record,
+            update_dns_record,
+            delete_dns_record,
             start_pty,
             write_pty,
             resize_pty,

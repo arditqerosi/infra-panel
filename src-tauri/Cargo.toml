@@ -40,3 +40,6 @@ thiserror = "2"
 anyhow = "1"
 dirs = "6"
 
+# HTTP client for DNS provider APIs
+reqwest = { version = "0.12", features = ["json"] }
+

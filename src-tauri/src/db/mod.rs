@@ -1,4 +1,5 @@
 mod deployments;
+mod dns;
 mod projects;
 mod servers;
 
@@ -28,5 +29,6 @@ async fn run_migrations(pool: &DbPool) -> Result<()> {
     servers::migrate(pool).await?;
     projects::migrate(pool).await?;
     deployments::migrate(pool).await?;
+    dns::migrate(pool).await?;
     Ok(())
 }

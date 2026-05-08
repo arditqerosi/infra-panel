@@ -1,4 +1,5 @@
 mod deployment;
+mod dns;
 mod project;
 mod pty;
 mod server;
@@ -10,6 +11,7 @@ pub fn map_err<E: std::fmt::Display>(e: E) -> String {
 }
 
 pub use deployment::*;
+pub use dns::*;
 pub use project::*;
 pub use pty::*;
 pub use server::*;
