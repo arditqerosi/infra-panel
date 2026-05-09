@@ -1,8 +1,3 @@
-mod deployments;
-mod dns;
-mod projects;
-mod servers;
-
 use anyhow::Result;
 use sqlx::{sqlite::SqlitePoolOptions, Pool, Sqlite};
 use std::path::PathBuf;
@@ -26,9 +21,9 @@ pub async fn init_db(app_data_dir: PathBuf) -> Result<DbPool> {
 }
 
 async fn run_migrations(pool: &DbPool) -> Result<()> {
-    servers::migrate(pool).await?;
-    projects::migrate(pool).await?;
-    deployments::migrate(pool).await?;
-    dns::migrate(pool).await?;
+    crate::server::repository::migrate(pool).await?;
+    crate::project::repository::migrate(pool).await?;
+    crate::deployment::repository::migrate(pool).await?;
+    crate::dns::repository::migrate(pool).await?;
     Ok(())
 }

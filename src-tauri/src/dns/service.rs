@@ -1,6 +1,6 @@
 use crate::dns::driver::DnsDriver;
+use crate::dns::model::DnsProvider;
 use crate::dns::providers::godaddy::GoDaddyDriver;
-use crate::models::DnsProvider;
 
 pub struct DnsManager;
 

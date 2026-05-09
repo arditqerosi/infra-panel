@@ -1,18 +1,12 @@
-use crate::commands::{map_err, CmdResult};
 use crate::db::DbPool;
-use crate::dns::{DnsManager, DnsRecord, Domain};
-use crate::models::{CreateDnsProvider, DnsProvider};
+use crate::dns::driver::{DnsRecord, Domain};
+use crate::dns::model::{CreateDnsProvider, DnsProvider};
+use crate::dns::repository::fetch_provider;
+use crate::dns::service::DnsManager;
+use crate::error::{map_err, CmdResult};
 use chrono::Utc;
 use tauri::State;
 use uuid::Uuid;
-
-async fn fetch_provider(id: &str, pool: &DbPool) -> CmdResult<DnsProvider> {
-    sqlx::query_as("SELECT * FROM dns_providers WHERE id = ?")
-        .bind(id)
-        .fetch_one(pool)
-        .await
-        .map_err(|_| "DNS provider not found".to_string())
-}
 
 #[tauri::command]
 pub async fn list_dns_providers(pool: State<'_, DbPool>) -> CmdResult<Vec<DnsProvider>> {
@@ -41,7 +35,6 @@ pub async fn create_dns_provider(
     .execute(&*pool)
     .await
     .map_err(map_err)?;
-
     Ok(DnsProvider {
         id,
         name: payload.name,

@@ -1,4 +1,5 @@
 use crate::db::DbPool;
+use crate::dns::model::DnsProvider;
 use anyhow::Result;
 
 pub async fn migrate(pool: &DbPool) -> Result<()> {
@@ -15,4 +16,12 @@ pub async fn migrate(pool: &DbPool) -> Result<()> {
     .execute(pool)
     .await?;
     Ok(())
+}
+
+pub async fn fetch_provider(id: &str, pool: &DbPool) -> Result<DnsProvider, String> {
+    sqlx::query_as("SELECT * FROM dns_providers WHERE id = ?")
+        .bind(id)
+        .fetch_one(pool)
+        .await
+        .map_err(|_| "DNS provider not found".to_string())
 }

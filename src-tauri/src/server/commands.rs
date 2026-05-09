@@ -1,12 +1,11 @@
 use crate::db::DbPool;
-use crate::models::{AuthType, CreateServer, Server, UpdateServer};
-use crate::session::SessionManager;
-use crate::ssh::{SshConnection, SshSession};
+use crate::error::{map_err, CmdResult};
+use crate::server::model::{AuthType, CreateServer, Server, UpdateServer};
+use crate::server::service;
+use crate::session::{PtySessionManager, SessionManager};
 use chrono::Utc;
-use tauri::State;
+use tauri::{AppHandle, Emitter, State};
 use uuid::Uuid;
-
-use super::{map_err, CmdResult};
 
 #[tauri::command]
 pub async fn list_servers(pool: State<'_, DbPool>) -> CmdResult<Vec<Server>> {
@@ -37,14 +36,7 @@ pub async fn create_server(pool: State<'_, DbPool>, data: CreateServer) -> CmdRe
     };
 
     let ssh_key_encrypted = if let Some(ref key) = data.ssh_private_key {
-        let passphrase = data.key_passphrase.as_deref();
-        // Decrypt key with passphrase to validate, then store decrypted
-        let decoded = russh_keys::decode_secret_key(key, passphrase)
-            .map_err(|e| format!("Invalid SSH key: {}", e))?;
-        let mut buf = Vec::new();
-        russh_keys::encode_pkcs8_pem(&decoded, &mut buf)
-            .map_err(|e| format!("Failed to encode key: {}", e))?;
-        Some(buf)
+        Some(service::encode_ssh_key(key, data.key_passphrase.as_deref())?)
     } else {
         None
     };
@@ -61,10 +53,8 @@ pub async fn create_server(pool: State<'_, DbPool>, data: CreateServer) -> CmdRe
     }
 
     sqlx::query(
-        r#"
-        INSERT INTO servers (id, name, host, port, username, auth_type, ssh_key_encrypted, password_encrypted, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-        "#,
+        r#"INSERT INTO servers (id, name, host, port, username, auth_type, ssh_key_encrypted, password_encrypted, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"#,
     )
     .bind(&id)
     .bind(&data.name)
@@ -118,13 +108,7 @@ pub async fn update_server(pool: State<'_, DbPool>, data: UpdateServer) -> CmdRe
 
     let ssh_key_encrypted = if let Some(ref key) = data.ssh_private_key {
         if !key.is_empty() {
-            let passphrase = data.key_passphrase.as_deref();
-            let decoded = russh_keys::decode_secret_key(key, passphrase)
-                .map_err(|e| format!("Invalid SSH key: {}", e))?;
-            let mut buf = Vec::new();
-            russh_keys::encode_pkcs8_pem(&decoded, &mut buf)
-                .map_err(|e| format!("Failed to encode key: {}", e))?;
-            Some(buf)
+            Some(service::encode_ssh_key(key, data.key_passphrase.as_deref())?)
         } else {
             existing.ssh_key_encrypted
         }
@@ -144,28 +128,26 @@ pub async fn update_server(pool: State<'_, DbPool>, data: UpdateServer) -> CmdRe
 
     match data.auth_type {
         AuthType::Key if ssh_key_encrypted.is_none() => {
-            return Err("SSH private key is required for key authentication".to_string());
+            return Err("SSH private key is required".to_string())
         }
         AuthType::Password if password_encrypted.is_none() => {
-            return Err("Password is required for password authentication".to_string());
+            return Err("Password is required".to_string())
         }
         _ => {}
     }
 
-    sqlx::query(
-        "UPDATE servers SET name = ?, host = ?, port = ?, username = ?, auth_type = ?, ssh_key_encrypted = ?, password_encrypted = ? WHERE id = ?",
-    )
-    .bind(&data.name)
-    .bind(&data.host)
-    .bind(data.port)
-    .bind(&data.username)
-    .bind(auth_type_str)
-    .bind(&ssh_key_encrypted)
-    .bind(&password_encrypted)
-    .bind(&data.id)
-    .execute(pool.inner())
-    .await
-    .map_err(map_err)?;
+    sqlx::query("UPDATE servers SET name = ?, host = ?, port = ?, username = ?, auth_type = ?, ssh_key_encrypted = ?, password_encrypted = ? WHERE id = ?")
+        .bind(&data.name)
+        .bind(&data.host)
+        .bind(data.port)
+        .bind(&data.username)
+        .bind(auth_type_str)
+        .bind(&ssh_key_encrypted)
+        .bind(&password_encrypted)
+        .bind(&data.id)
+        .execute(pool.inner())
+        .await
+        .map_err(map_err)?;
 
     Ok(Server {
         id: data.id,
@@ -188,36 +170,8 @@ pub async fn test_server_connection(pool: State<'_, DbPool>, id: String) -> CmdR
         .await
         .map_err(map_err)?
         .ok_or_else(|| "Server not found".to_string())?;
-
-    let conn = match server.auth_type.as_str() {
-        "password" => {
-            let password = server.password_encrypted.ok_or("Password not found")?;
-            let password = String::from_utf8(password).map_err(map_err)?;
-            SshConnection::connect_with_password(
-                &server.host,
-                server.port as u16,
-                &server.username,
-                &password,
-            )
-            .await
-            .map_err(map_err)?
-        }
-        _ => {
-            let ssh_key = server.ssh_key_encrypted.ok_or("SSH key not found")?;
-            let ssh_key = String::from_utf8(ssh_key).map_err(map_err)?;
-            SshConnection::connect_with_key(
-                &server.host,
-                server.port as u16,
-                &server.username,
-                &ssh_key,
-            )
-            .await
-            .map_err(map_err)?
-        }
-    };
-
-    let result = conn.test_connection().await.map_err(map_err)?;
-    Ok(result)
+    let conn = service::ssh_connect(&server).await?;
+    conn.test_connection().await.map_err(map_err)
 }
 
 #[tauri::command]
@@ -232,39 +186,10 @@ pub async fn connect_server(
         .await
         .map_err(map_err)?
         .ok_or_else(|| "Server not found".to_string())?;
-
-    let mut session = match server.auth_type.as_str() {
-        "password" => {
-            let password = server.password_encrypted.ok_or("Password not found")?;
-            let password = String::from_utf8(password).map_err(map_err)?;
-            SshSession::connect_with_password(
-                &server.host,
-                server.port as u16,
-                &server.username,
-                &password,
-            )
-            .await
-            .map_err(map_err)?
-        }
-        _ => {
-            let ssh_key = server.ssh_key_encrypted.ok_or("SSH key not found")?;
-            let ssh_key = String::from_utf8(ssh_key).map_err(map_err)?;
-            SshSession::connect_with_key(
-                &server.host,
-                server.port as u16,
-                &server.username,
-                &ssh_key,
-            )
-            .await
-            .map_err(map_err)?
-        }
-    };
-
+    let mut session = service::ssh_session(&server).await?;
     session.start_shell().await.map_err(map_err)?;
-
     let mut sessions = sessions.lock().await;
     sessions.insert(server_id.clone(), session);
-
     Ok(format!("Connected to {}", server.name))
 }
 
@@ -289,54 +214,119 @@ pub async fn execute_command(
     command: String,
 ) -> CmdResult<String> {
     let mut sessions = sessions.lock().await;
-
     if let Some(session) = sessions.get_mut(&server_id) {
         match session.send_command(&command).await {
             Ok(output) => return Ok(output),
             Err(_) => {
-                // Session stale — evict so we fall through to fresh connection
                 sessions.remove(&server_id);
             }
         }
     }
-
     drop(sessions);
-
     let server = sqlx::query_as::<_, Server>("SELECT * FROM servers WHERE id = ?")
         .bind(&server_id)
         .fetch_optional(pool.inner())
         .await
         .map_err(map_err)?
         .ok_or_else(|| "Server not found. Use 'connect' first.".to_string())?;
+    let conn = service::ssh_connect(&server).await?;
+    conn.execute(&format!("export TERM=xterm && {}", command))
+        .await
+        .map_err(map_err)
+}
 
-    let conn = match server.auth_type.as_str() {
-        "password" => {
-            let password = server.password_encrypted.ok_or("Password not found")?;
-            let password = String::from_utf8(password).map_err(map_err)?;
-            SshConnection::connect_with_password(
-                &server.host,
-                server.port as u16,
-                &server.username,
-                &password,
-            )
-            .await
-            .map_err(map_err)?
-        }
-        _ => {
-            let ssh_key = server.ssh_key_encrypted.ok_or("SSH key not found")?;
-            let ssh_key = String::from_utf8(ssh_key).map_err(map_err)?;
-            SshConnection::connect_with_key(
-                &server.host,
-                server.port as u16,
-                &server.username,
-                &ssh_key,
-            )
-            .await
-            .map_err(map_err)?
-        }
-    };
+// PTY commands live here because they need server credentials
 
-    let cmd = format!("export TERM=xterm && {}", command);
-    let output = conn.execute(&cmd).await.map_err(map_err)?;
-    Ok(output)
+#[tauri::command]
+pub async fn start_pty(
+    app: AppHandle,
+    pool: State<'_, DbPool>,
+    pty_sessions: State<'_, PtySessionManager>,
+    server_id: String,
+    cols: u32,
+    rows: u32,
+) -> CmdResult<()> {
+    {
+        let mut sessions = pty_sessions.lock().await;
+        sessions.remove(&server_id);
+    }
+    let server = sqlx::query_as::<_, Server>("SELECT * FROM servers WHERE id = ?")
+        .bind(&server_id)
+        .fetch_optional(pool.inner())
+        .await
+        .map_err(map_err)?
+        .ok_or("Server not found")?;
+    let session = service::ssh_session(&server).await?;
+    let pty = session.start_pty_shell(cols, rows).await.map_err(map_err)?;
+    {
+        let mut sessions = pty_sessions.lock().await;
+        sessions.insert(server_id.clone(), pty);
+    }
+    let pty_sessions_clone = pty_sessions.inner().clone();
+    let server_id_clone = server_id.clone();
+    tokio::spawn(async move {
+        let mut buf = [0u8; 4096];
+        loop {
+            let data = {
+                let mut sessions = pty_sessions_clone.lock().await;
+                if let Some(pty) = sessions.get_mut(&server_id_clone) {
+                    match pty.read(&mut buf).await {
+                        Ok(0) => Some(vec![]),
+                        Ok(n) => Some(buf[..n].to_vec()),
+                        Err(_) => None,
+                    }
+                } else {
+                    break;
+                }
+            };
+            match data {
+                Some(bytes) if !bytes.is_empty() => {
+                    let _ = app.emit(&format!("pty-output-{}", server_id_clone), bytes);
+                }
+                Some(_) => {
+                    tokio::time::sleep(tokio::time::Duration::from_millis(5)).await;
+                    continue;
+                }
+                None => break,
+            }
+        }
+    });
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn write_pty(
+    pty_sessions: State<'_, PtySessionManager>,
+    server_id: String,
+    data: Vec<u8>,
+) -> CmdResult<()> {
+    let mut sessions = pty_sessions.lock().await;
+    if let Some(pty) = sessions.get_mut(&server_id) {
+        pty.write(&data).await.map_err(map_err)?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn resize_pty(
+    pty_sessions: State<'_, PtySessionManager>,
+    server_id: String,
+    cols: u32,
+    rows: u32,
+) -> CmdResult<()> {
+    let mut sessions = pty_sessions.lock().await;
+    if let Some(pty) = sessions.get_mut(&server_id) {
+        pty.resize(cols, rows).await.map_err(map_err)?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn close_pty(
+    pty_sessions: State<'_, PtySessionManager>,
+    server_id: String,
+) -> CmdResult<()> {
+    let mut sessions = pty_sessions.lock().await;
+    sessions.remove(&server_id);
+    Ok(())
 }

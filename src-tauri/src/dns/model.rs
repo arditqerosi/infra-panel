@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
+use sqlx::FromRow;
 
-#[derive(Debug, Serialize, Deserialize, sqlx::FromRow, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
 pub struct DnsProvider {
     pub id: String,
     pub name: String,
@@ -10,7 +11,7 @@ pub struct DnsProvider {
     pub created_at: String,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CreateDnsProvider {
     pub name: String,
     pub provider: String,

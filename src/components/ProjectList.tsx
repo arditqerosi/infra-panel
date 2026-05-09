@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { invoke } from "@tauri-apps/api/core";
-import type { Project } from "@/types";
-import { Button, Card, ConfirmModal } from "@/components";
+import type { Project, Deployment } from "@/types";
+import { Button, Card, ConfirmModal, DeployLogModal } from "@/components";
 
 interface Props {
   projects: Project[];
@@ -14,6 +14,7 @@ export function ProjectList({ projects, onDelete, onDeploy }: Props) {
   const navigate = useNavigate();
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [deploying, setDeploying] = useState<string | null>(null);
+  const [activeDeploymentId, setActiveDeploymentId] = useState<string | null>(null);
 
   async function handleDelete() {
     if (!deleteId) return;
@@ -29,7 +30,8 @@ export function ProjectList({ projects, onDelete, onDeploy }: Props) {
   async function handleDeploy(id: string) {
     setDeploying(id);
     try {
-      await invoke("trigger_deploy", { projectId: id });
+      const deployment = await invoke<Deployment>("trigger_deploy", { projectId: id });
+      setActiveDeploymentId(deployment.id);
       onDeploy(id);
     } catch (e) {
       console.error("Deploy failed:", e);
@@ -112,6 +114,13 @@ export function ProjectList({ projects, onDelete, onDeploy }: Props) {
         onCancel={() => setDeleteId(null)}
         danger
       />
+
+      {activeDeploymentId && (
+        <DeployLogModal
+          deploymentId={activeDeploymentId}
+          onClose={() => setActiveDeploymentId(null)}
+        />
+      )}
     </>
   );
 }

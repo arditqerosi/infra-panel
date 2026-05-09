@@ -1,5 +1,5 @@
+use crate::db::DbPool;
 use anyhow::Result;
-use super::DbPool;
 
 pub async fn migrate(pool: &DbPool) -> Result<()> {
     sqlx::query(

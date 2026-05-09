@@ -1,5 +1,5 @@
+use crate::db::DbPool;
 use anyhow::Result;
-use super::DbPool;
 
 pub async fn migrate(pool: &DbPool) -> Result<()> {
     sqlx::query(
@@ -36,7 +36,9 @@ pub async fn migrate(pool: &DbPool) -> Result<()> {
     .unwrap_or(false);
 
     if bad_fk {
-        sqlx::query("ALTER TABLE deployments RENAME TO deployments_bad").execute(pool).await?;
+        sqlx::query("ALTER TABLE deployments RENAME TO deployments_bad")
+            .execute(pool)
+            .await?;
         sqlx::query(
             r#"
             CREATE TABLE deployments (
@@ -49,9 +51,15 @@ pub async fn migrate(pool: &DbPool) -> Result<()> {
                 finished_at TEXT
             )
             "#,
-        ).execute(pool).await?;
-        sqlx::query("INSERT INTO deployments SELECT * FROM deployments_bad").execute(pool).await?;
-        sqlx::query("DROP TABLE deployments_bad").execute(pool).await?;
+        )
+        .execute(pool)
+        .await?;
+        sqlx::query("INSERT INTO deployments SELECT * FROM deployments_bad")
+            .execute(pool)
+            .await?;
+        sqlx::query("DROP TABLE deployments_bad")
+            .execute(pool)
+            .await?;
     }
 
     Ok(())

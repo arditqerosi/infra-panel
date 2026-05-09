@@ -1,6 +1,12 @@
+pub mod commands;
 pub mod driver;
-pub mod manager;
+pub mod model;
 pub mod providers;
+pub mod repository;
+pub mod service;
 
-pub use driver::{DnsDriver, DnsRecord, Domain};
-pub use manager::DnsManager;
+pub use commands::*;
+#[allow(unused_imports)]
+pub use driver::{DnsRecord, Domain};
+#[allow(unused_imports)]
+pub use service::DnsManager;

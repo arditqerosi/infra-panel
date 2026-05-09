@@ -220,6 +220,43 @@ impl SshSession {
         Ok(strip_ansi_codes(&String::from_utf8_lossy(&output)))
     }
 
+    pub async fn execute_streaming<F>(&self, command: &str, mut on_chunk: F) -> Result<()>
+    where
+        F: FnMut(String) + Send,
+    {
+        let mut channel = self.handle.channel_open_session().await?;
+        channel.exec(true, command).await?;
+
+        let mut exit_status: Option<u32> = None;
+
+        loop {
+            let Some(msg) = channel.wait().await else {
+                break;
+            };
+            match msg {
+                ChannelMsg::Data { ref data } => {
+                    on_chunk(strip_ansi_codes(&String::from_utf8_lossy(data)));
+                }
+                ChannelMsg::ExtendedData { ref data, .. } => {
+                    on_chunk(strip_ansi_codes(&String::from_utf8_lossy(data)));
+                }
+                ChannelMsg::ExitStatus { exit_status: s } => {
+                    exit_status = Some(s);
+                }
+                _ => {}
+            }
+        }
+
+        if exit_status.unwrap_or(0) != 0 {
+            return Err(anyhow!(
+                "Command exited with status {}",
+                exit_status.unwrap()
+            ));
+        }
+
+        Ok(())
+    }
+
     pub async fn send_command(&mut self, command: &str) -> Result<String> {
         let channel = self
             .shell_channel
@@ -315,5 +352,12 @@ impl SshConnection {
 
     pub async fn execute(&self, command: &str) -> Result<String> {
         self.session.execute(command).await
+    }
+
+    pub async fn execute_streaming<F>(&self, command: &str, on_chunk: F) -> Result<()>
+    where
+        F: FnMut(String) + Send,
+    {
+        self.session.execute_streaming(command, on_chunk).await
     }
 }

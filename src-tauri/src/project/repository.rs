@@ -1,5 +1,5 @@
+use crate::db::DbPool;
 use anyhow::Result;
-use super::DbPool;
 
 pub async fn migrate(pool: &DbPool) -> Result<()> {
     sqlx::query(
@@ -53,7 +53,8 @@ pub async fn migrate(pool: &DbPool) -> Result<()> {
 
     if has_not_null {
         sqlx::query("ALTER TABLE projects RENAME TO projects_old")
-            .execute(pool).await?;
+            .execute(pool)
+            .await?;
         sqlx::query(
             r#"
             CREATE TABLE projects (
@@ -71,12 +72,13 @@ pub async fn migrate(pool: &DbPool) -> Result<()> {
                 created_at TEXT NOT NULL
             )
             "#,
-        ).execute(pool).await?;
-        sqlx::query(
-            "INSERT INTO projects SELECT * FROM projects_old"
-        ).execute(pool).await?;
-        sqlx::query("DROP TABLE projects_old")
-            .execute(pool).await?;
+        )
+        .execute(pool)
+        .await?;
+        sqlx::query("INSERT INTO projects SELECT * FROM projects_old")
+            .execute(pool)
+            .await?;
+        sqlx::query("DROP TABLE projects_old").execute(pool).await?;
     }
 
     Ok(())
