@@ -10,6 +10,7 @@ import {
   ProjectList,
   AddProjectForm,
   DiscoverProjectsModal,
+  CronJobsPanel,
 } from "@/components";
 
 export function ServerDetailPage() {
@@ -166,6 +167,10 @@ export function ServerDetailPage() {
         onImport={handleProjectImported}
         onClose={() => setShowDiscover(false)}
       />
+
+      <div className="mt-8 mb-4">
+        <CronJobsPanel serverId={id!} />
+      </div>
 
       <h3 className="text-lg font-semibold text-gray-800 dark:text-white mt-8 mb-4">Terminal</h3>
       <InteractiveTerminal serverId={id!} />

@@ -1,3 +1,4 @@
+mod cron;
 mod db;
 mod deployment;
 mod dns;
@@ -53,6 +54,11 @@ pub fn run() {
             project::discover_projects,
             deployment::list_deployments,
             deployment::trigger_deploy,
+            cron::list_cronjobs,
+            cron::add_cronjob,
+            cron::update_cronjob,
+            cron::delete_cronjob,
+            cron::toggle_cronjob,
             dns::list_dns_providers,
             dns::create_dns_provider,
             dns::delete_dns_provider,

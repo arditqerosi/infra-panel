@@ -12,3 +12,4 @@ export { ProjectList } from "@/components/ProjectList";
 export { AddProjectForm } from "@/components/AddProjectForm";
 export { DiscoverProjectsModal } from "@/components/DiscoverProjectsModal";
 export { DeployLogModal } from "@/components/DeployLogModal";
+export { CronJobsPanel } from "@/components/CronJobsPanel";

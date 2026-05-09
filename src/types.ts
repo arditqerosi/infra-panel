@@ -105,3 +105,21 @@ export interface Deployment {
   started_at: string;
   finished_at?: string;
 }
+
+export interface CronJob {
+  id: number;
+  schedule: string;
+  command: string;
+  enabled: boolean;
+}
+
+export interface CreateCronJob {
+  schedule: string;
+  command: string;
+}
+
+export interface UpdateCronJob {
+  id: number;
+  schedule: string;
+  command: string;
+}
