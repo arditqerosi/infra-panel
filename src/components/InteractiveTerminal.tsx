@@ -8,10 +8,15 @@ import "@xterm/xterm/css/xterm.css";
 
 interface Props {
   serverId: string;
+  /** Unique per terminal tab. Used as the backend PTY session key. */
+  sessionId: string;
+  /** Whether this terminal's tab is currently visible. Triggers a refit. */
+  active?: boolean;
 }
 
-export function InteractiveTerminal({ serverId }: Props) {
+export function InteractiveTerminal({ serverId, sessionId, active = true }: Props) {
   const terminalRef = useRef<HTMLDivElement>(null);
+  const wrapperRef = useRef<HTMLDivElement>(null);
   const xtermRef = useRef<Terminal | null>(null);
   const fitAddonRef = useRef<FitAddon | null>(null);
   const connectedRef = useRef(false);
@@ -25,6 +30,7 @@ export function InteractiveTerminal({ serverId }: Props) {
     const term = new Terminal({
       cursorBlink: true,
       fontSize: 14,
+      scrollback: 5000,
       fontFamily: '"Fira Code", "Cascadia Code", Menlo, monospace',
       theme: {
         background: "#1a1b26",
@@ -61,7 +67,7 @@ export function InteractiveTerminal({ serverId }: Props) {
       if (connectedRef.current) {
         const encoder = new TextEncoder();
         invoke("write_pty", {
-          serverId,
+          sessionId,
           data: Array.from(encoder.encode(data)),
         }).catch(console.error);
       }
@@ -72,7 +78,7 @@ export function InteractiveTerminal({ serverId }: Props) {
         fitAddonRef.current.fit();
         if (connectedRef.current) {
           invoke("resize_pty", {
-            serverId,
+            sessionId,
             cols: xtermRef.current.cols,
             rows: xtermRef.current.rows,
           }).catch(console.error);
@@ -86,10 +92,10 @@ export function InteractiveTerminal({ serverId }: Props) {
       window.removeEventListener("resize", handleResize);
       term.dispose();
       if (connectedRef.current) {
-        invoke("close_pty", { serverId }).catch(console.error);
+        invoke("close_pty", { sessionId }).catch(console.error);
       }
     };
-  }, [serverId]);
+  }, [sessionId]);
 
   useEffect(() => {
     if (!xtermRef.current) return;
@@ -98,7 +104,7 @@ export function InteractiveTerminal({ serverId }: Props) {
     let cancelled = false;
 
     const setupListener = async () => {
-      const unlistenFn = await listen<number[]>(`pty-output-${serverId}`, (event) => {
+      const unlistenFn = await listen<number[]>(`pty-output-${sessionId}`, (event) => {
         if (!cancelled && xtermRef.current && event.payload.length > 0) {
           const decoder = new TextDecoder();
           xtermRef.current.write(decoder.decode(new Uint8Array(event.payload)));
@@ -117,7 +123,46 @@ export function InteractiveTerminal({ serverId }: Props) {
       cancelled = true;
       if (unlisten) unlisten();
     };
-  }, [serverId]);
+  }, [sessionId]);
+
+  // Block page scroll-chaining at the terminal's scroll boundaries.
+  // (WebKit/Tauri ignores CSS overscroll-behavior, so guard it in JS.)
+  useEffect(() => {
+    const wrapper = wrapperRef.current;
+    if (!wrapper) return;
+
+    const onWheel = (e: WheelEvent) => {
+      const term = xtermRef.current;
+      if (!term) {
+        e.preventDefault();
+        return;
+      }
+      // xterm v6 manages scroll in JS, not DOM scrollTop — use the buffer API.
+      const buf = term.buffer.active;
+      const atTop = buf.viewportY <= 0;
+      const atBottom = buf.viewportY >= buf.baseY;
+      if ((e.deltaY < 0 && atTop) || (e.deltaY > 0 && atBottom)) {
+        e.preventDefault();
+      }
+    };
+
+    wrapper.addEventListener("wheel", onWheel, { passive: false, capture: true });
+    return () => wrapper.removeEventListener("wheel", onWheel, { capture: true });
+  }, []);
+
+  // Refit when this tab becomes visible — a hidden xterm can't measure itself.
+  useEffect(() => {
+    if (!active || !fitAddonRef.current || !xtermRef.current) return;
+    fitAddonRef.current.fit();
+    xtermRef.current.focus();
+    if (connectedRef.current) {
+      invoke("resize_pty", {
+        sessionId,
+        cols: xtermRef.current.cols,
+        rows: xtermRef.current.rows,
+      }).catch(console.error);
+    }
+  }, [active, sessionId]);
 
   const connect = async () => {
     if (!xtermRef.current || !fitAddonRef.current) return;
@@ -128,6 +173,7 @@ export function InteractiveTerminal({ serverId }: Props) {
     try {
       fitAddonRef.current.fit();
       await invoke("start_pty", {
+        sessionId,
         serverId,
         cols: xtermRef.current.cols,
         rows: xtermRef.current.rows,
@@ -144,7 +190,7 @@ export function InteractiveTerminal({ serverId }: Props) {
 
   const disconnect = async () => {
     try {
-      await invoke("close_pty", { serverId });
+      await invoke("close_pty", { sessionId });
     } catch {
       // ignore
     }
@@ -191,12 +237,13 @@ export function InteractiveTerminal({ serverId }: Props) {
         <div className="px-4 py-2 bg-red-500/20 text-red-400 text-sm">{error}</div>
       )}
 
-      <div
-        ref={terminalRef}
-        onClick={() => xtermRef.current?.focus()}
-        className="flex-1 min-h-[400px] cursor-text"
-        style={{ padding: "8px", backgroundColor: "#1a1b26" }}
-      />
+      <div ref={wrapperRef} className="h-[480px]" style={{ padding: "8px", backgroundColor: "#1a1b26" }}>
+        <div
+          ref={terminalRef}
+          onClick={() => xtermRef.current?.focus()}
+          className="h-full cursor-text"
+        />
+      </div>
     </div>
   );
 }

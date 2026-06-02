@@ -7,6 +7,7 @@ export { Spinner } from "@/components/Spinner";
 export { StatusDot } from "@/components/StatusDot";
 export { Terminal } from "@/components/Terminal";
 export { InteractiveTerminal } from "@/components/InteractiveTerminal";
+export { TerminalTabs } from "@/components/TerminalTabs";
 export { AddServerForm } from "@/components/AddServerForm";
 export { ProjectList } from "@/components/ProjectList";
 export { AddProjectForm } from "@/components/AddProjectForm";

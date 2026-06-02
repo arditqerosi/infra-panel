@@ -6,7 +6,7 @@ import {
   Button,
   Card,
   Spinner,
-  InteractiveTerminal,
+  TerminalTabs,
   ProjectList,
   AddProjectForm,
   DiscoverProjectsModal,
@@ -173,7 +173,7 @@ export function ServerDetailPage() {
       </div>
 
       <h3 className="text-lg font-semibold text-gray-800 dark:text-white mt-8 mb-4">Terminal</h3>
-      <InteractiveTerminal serverId={id!} />
+      <TerminalTabs serverId={id!} />
     </div>
   );
 }

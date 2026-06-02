@@ -242,13 +242,14 @@ pub async fn start_pty(
     app: AppHandle,
     pool: State<'_, DbPool>,
     pty_sessions: State<'_, PtySessionManager>,
+    session_id: String,
     server_id: String,
     cols: u32,
     rows: u32,
 ) -> CmdResult<()> {
     {
         let mut sessions = pty_sessions.lock().await;
-        sessions.remove(&server_id);
+        sessions.remove(&session_id);
     }
     let server = sqlx::query_as::<_, Server>("SELECT * FROM servers WHERE id = ?")
         .bind(&server_id)
@@ -260,16 +261,16 @@ pub async fn start_pty(
     let pty = session.start_pty_shell(cols, rows).await.map_err(map_err)?;
     {
         let mut sessions = pty_sessions.lock().await;
-        sessions.insert(server_id.clone(), pty);
+        sessions.insert(session_id.clone(), pty);
     }
     let pty_sessions_clone = pty_sessions.inner().clone();
-    let server_id_clone = server_id.clone();
+    let session_id_clone = session_id.clone();
     tokio::spawn(async move {
         let mut buf = [0u8; 4096];
         loop {
             let data = {
                 let mut sessions = pty_sessions_clone.lock().await;
-                if let Some(pty) = sessions.get_mut(&server_id_clone) {
+                if let Some(pty) = sessions.get_mut(&session_id_clone) {
                     match pty.read(&mut buf).await {
                         Ok(0) => Some(vec![]),
                         Ok(n) => Some(buf[..n].to_vec()),
@@ -281,7 +282,7 @@ pub async fn start_pty(
             };
             match data {
                 Some(bytes) if !bytes.is_empty() => {
-                    let _ = app.emit(&format!("pty-output-{}", server_id_clone), bytes);
+                    let _ = app.emit(&format!("pty-output-{}", session_id_clone), bytes);
                 }
                 Some(_) => {
                     tokio::time::sleep(tokio::time::Duration::from_millis(5)).await;
@@ -297,11 +298,11 @@ pub async fn start_pty(
 #[tauri::command]
 pub async fn write_pty(
     pty_sessions: State<'_, PtySessionManager>,
-    server_id: String,
+    session_id: String,
     data: Vec<u8>,
 ) -> CmdResult<()> {
     let mut sessions = pty_sessions.lock().await;
-    if let Some(pty) = sessions.get_mut(&server_id) {
+    if let Some(pty) = sessions.get_mut(&session_id) {
         pty.write(&data).await.map_err(map_err)?;
     }
     Ok(())
@@ -310,12 +311,12 @@ pub async fn write_pty(
 #[tauri::command]
 pub async fn resize_pty(
     pty_sessions: State<'_, PtySessionManager>,
-    server_id: String,
+    session_id: String,
     cols: u32,
     rows: u32,
 ) -> CmdResult<()> {
     let mut sessions = pty_sessions.lock().await;
-    if let Some(pty) = sessions.get_mut(&server_id) {
+    if let Some(pty) = sessions.get_mut(&session_id) {
         pty.resize(cols, rows).await.map_err(map_err)?;
     }
     Ok(())
@@ -324,9 +325,9 @@ pub async fn resize_pty(
 #[tauri::command]
 pub async fn close_pty(
     pty_sessions: State<'_, PtySessionManager>,
-    server_id: String,
+    session_id: String,
 ) -> CmdResult<()> {
     let mut sessions = pty_sessions.lock().await;
-    sessions.remove(&server_id);
+    sessions.remove(&session_id);
     Ok(())
 }

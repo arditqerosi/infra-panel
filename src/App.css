@@ -149,3 +149,9 @@ body {
 .dark .status-error {
   color: #f87171;
 }
+
+/* Keep wheel scroll inside the terminal — don't chain to the page */
+.xterm-viewport,
+.xterm-scrollable-element {
+  overscroll-behavior: contain;
+}
