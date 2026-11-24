@@ -5,8 +5,11 @@ import { DnsRecord } from "@/types";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { Spinner } from "@/components/Spinner";
+import { SearchInput } from "@/components/SearchInput";
 
-const RECORD_TYPES = ["A", "AAAA", "CNAME", "MX", "TXT", "NS", "SRV", "CAA"];
+const PAGE_SIZE = 25;
+
+const RECORD_TYPES = ["A", "AAAA", "CNAME", "MX", "TXT", "NS", "SRV", "CAA", "HTTPS"];
 
 const emptyRecord = (): DnsRecord => ({
   record_type: "A",
@@ -37,6 +40,26 @@ export function DnsDomainPage() {
   const [form, setForm] = useState<DnsRecord>(emptyRecord());
   const [saving, setSaving] = useState(false);
   const [deletingKey, setDeletingKey] = useState<string | null>(null);
+
+  const [query, setQuery] = useState("");
+  const [page, setPage] = useState(0);
+
+  const needsPriority = ["MX", "SRV", "HTTPS"].includes(form.record_type);
+  // GoDaddy only accepts HTTPS records in AliasMode (priority 0).
+  const defaultPriority = form.record_type === "HTTPS" ? 0 : 10;
+
+  const normalizedQuery = query.trim().toLowerCase();
+  const filteredRecords = normalizedQuery
+    ? records.filter((r) =>
+        [r.record_type, r.name, r.data].some((v) => v.toLowerCase().includes(normalizedQuery))
+      )
+    : records;
+  const pageCount = Math.max(1, Math.ceil(filteredRecords.length / PAGE_SIZE));
+  const currentPage = Math.min(page, pageCount - 1);
+  const pagedRecords = filteredRecords.slice(
+    currentPage * PAGE_SIZE,
+    (currentPage + 1) * PAGE_SIZE
+  );
 
   useEffect(() => {
     if (!providerId) {
@@ -89,6 +112,10 @@ export function DnsDomainPage() {
     e.preventDefault();
     setSaving(true);
     setError(null);
+    const record: DnsRecord = {
+      ...form,
+      priority: needsPriority ? form.priority ?? defaultPriority : undefined,
+    };
     try {
       if (editState) {
         await invoke("update_dns_record", {
@@ -96,10 +123,10 @@ export function DnsDomainPage() {
           domain,
           recordType: editState.originalType,
           name: editState.originalName,
-          record: form,
+          record,
         });
       } else {
-        await invoke("add_dns_record", { providerId, domain, record: form });
+        await invoke("add_dns_record", { providerId, domain, record });
       }
       closeForm();
       loadRecords();
@@ -128,8 +155,6 @@ export function DnsDomainPage() {
       setDeletingKey(null);
     }
   }
-
-  const needsPriority = ["MX", "SRV"].includes(form.record_type);
 
   return (
     <div className="space-y-6">
@@ -199,6 +224,8 @@ export function DnsDomainPage() {
                     ? "IP address e.g. 1.2.3.4"
                     : form.record_type === "CNAME"
                     ? "Target hostname"
+                    : form.record_type === "HTTPS"
+                    ? "Target hostname e.g. cdn.example.com"
                     : form.record_type === "TXT"
                     ? "Text value"
                     : "Value"
@@ -230,8 +257,14 @@ export function DnsDomainPage() {
                     className="glass-input w-full"
                     type="number"
                     min={0}
-                    value={form.priority ?? 10}
-                    onChange={(e) => setForm({ ...form, priority: Number(e.target.value) })}
+                    placeholder={String(defaultPriority)}
+                    value={form.priority ?? ""}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        priority: e.target.value === "" ? undefined : Number(e.target.value),
+                      })
+                    }
                   />
                 </div>
               )}
@@ -257,6 +290,16 @@ export function DnsDomainPage() {
           No DNS records found for this domain.
         </Card>
       ) : (
+        <>
+        <SearchInput
+          className="max-w-md"
+          placeholder="Search type, name or value"
+          value={query}
+          onChange={(value) => {
+            setQuery(value);
+            setPage(0);
+          }}
+        />
         <Card className="overflow-hidden">
           <table className="w-full text-sm">
             <thead>
@@ -277,7 +320,14 @@ export function DnsDomainPage() {
               </tr>
             </thead>
             <tbody>
-              {records.map((r, i) => {
+              {pagedRecords.length === 0 && (
+                <tr>
+                  <td colSpan={5} className="px-4 py-6 text-center text-gray-500 dark:text-gray-400">
+                    No records match "{query}".
+                  </td>
+                </tr>
+              )}
+              {pagedRecords.map((r, i) => {
                 const key = `${r.record_type}:${r.name}:${i}`;
                 const isDeleting = deletingKey === `${r.record_type}:${r.name}`;
                 return (
@@ -319,6 +369,37 @@ export function DnsDomainPage() {
             </tbody>
           </table>
         </Card>
+        {pageCount > 1 && (
+          <div className="flex items-center justify-between text-sm text-gray-500 dark:text-gray-400">
+            <span>
+              {currentPage * PAGE_SIZE + 1}–
+              {Math.min((currentPage + 1) * PAGE_SIZE, filteredRecords.length)} of{" "}
+              {filteredRecords.length}
+            </span>
+            <div className="flex items-center gap-2">
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => setPage(currentPage - 1)}
+                disabled={currentPage === 0}
+              >
+                ← Prev
+              </Button>
+              <span>
+                Page {currentPage + 1} of {pageCount}
+              </span>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => setPage(currentPage + 1)}
+                disabled={currentPage >= pageCount - 1}
+              >
+                Next →
+              </Button>
+            </div>
+          </div>
+        )}
+        </>
       )}
     </div>
   );

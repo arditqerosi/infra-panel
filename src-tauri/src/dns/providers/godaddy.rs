@@ -4,6 +4,10 @@ use reqwest::{header, Client};
 use serde::{Deserialize, Serialize};
 
 const API_BASE: &str = "https://api.godaddy.com";
+const DOMAINS_PAGE_SIZE: usize = 100;
+const RECORDS_PAGE_SIZE: usize = 500;
+// Guards against an endless loop if the API ever ignores marker/offset.
+const MAX_PAGES: usize = 50;
 
 #[derive(Deserialize)]
 struct GdDomain {
@@ -95,35 +99,73 @@ impl GoDaddyDriver {
 #[async_trait]
 impl DnsDriver for GoDaddyDriver {
     async fn list_domains(&self) -> Result<Vec<Domain>, String> {
-        let resp = self
-            .client
-            .get(format!("{}/v1/domains?limit=100&statuses=ACTIVE", API_BASE))
-            .send()
-            .await
-            .map_err(|e| e.to_string())?;
+        let mut domains: Vec<Domain> = Vec::new();
+        let mut marker: Option<String> = None;
 
-        self.check_response(resp)
-            .await?
-            .json::<Vec<GdDomain>>()
-            .await
-            .map_err(|e| e.to_string())
-            .map(|v| v.into_iter().map(Into::into).collect())
+        for _ in 0..MAX_PAGES {
+            let mut url = format!(
+                "{}/v1/domains?limit={}&statuses=ACTIVE",
+                API_BASE, DOMAINS_PAGE_SIZE
+            );
+            if let Some(m) = &marker {
+                url.push_str(&format!("&marker={}", m));
+            }
+
+            let resp = self.client.get(url).send().await.map_err(|e| e.to_string())?;
+            let page = self
+                .check_response(resp)
+                .await?
+                .json::<Vec<GdDomain>>()
+                .await
+                .map_err(|e| e.to_string())?;
+
+            let page_len = page.len();
+            marker = page.last().map(|d| d.domain.clone());
+            domains.extend(page.into_iter().map(Domain::from));
+
+            if page_len < DOMAINS_PAGE_SIZE {
+                return Ok(domains);
+            }
+        }
+
+        Err(format!(
+            "GoDaddy: domain list exceeded {} pages, stopping",
+            MAX_PAGES
+        ))
     }
 
     async fn list_records(&self, domain: &str) -> Result<Vec<DnsRecord>, String> {
-        let resp = self
-            .client
-            .get(format!("{}/v1/domains/{}/records", API_BASE, domain))
-            .send()
-            .await
-            .map_err(|e| e.to_string())?;
+        let mut records: Vec<DnsRecord> = Vec::new();
 
-        self.check_response(resp)
-            .await?
-            .json::<Vec<GdRecord>>()
-            .await
-            .map_err(|e| e.to_string())
-            .map(|v| v.into_iter().map(Into::into).collect())
+        for page_index in 0..MAX_PAGES {
+            let url = format!(
+                "{}/v1/domains/{}/records?offset={}&limit={}",
+                API_BASE,
+                domain,
+                page_index * RECORDS_PAGE_SIZE,
+                RECORDS_PAGE_SIZE
+            );
+
+            let resp = self.client.get(url).send().await.map_err(|e| e.to_string())?;
+            let page = self
+                .check_response(resp)
+                .await?
+                .json::<Vec<GdRecord>>()
+                .await
+                .map_err(|e| e.to_string())?;
+
+            let page_len = page.len();
+            records.extend(page.into_iter().map(DnsRecord::from));
+
+            if page_len < RECORDS_PAGE_SIZE {
+                return Ok(records);
+            }
+        }
+
+        Err(format!(
+            "GoDaddy: record list for {} exceeded {} pages, stopping",
+            domain, MAX_PAGES
+        ))
     }
 
     async fn add_record(&self, domain: &str, record: DnsRecord) -> Result<(), String> {
