@@ -2,12 +2,12 @@ import { invoke } from "@tauri-apps/api/core";
 import type {
   ActionOutput,
   Alert,
-  AuditEntry,
+  AuditPage,
   CertificateInfo,
   Cluster,
   ClusterStatus,
   ConfigMapInfo,
-  ErrorIssue,
+  ErrorPage,
   ImageCheck,
   IngressInfo,
   KubeContext,
@@ -15,6 +15,7 @@ import type {
   LockInfo,
   MetricsSnapshot,
   PipelineRun,
+  RunPage,
   PolicyRule,
   RunDetail,
   RunKind,
@@ -104,8 +105,8 @@ export const api = {
   ) =>
     invoke<PipelineRun>("start_pipeline", { clusterId, version, kind, onlyStep, skipImageCheck, runId }),
   stopPipeline: (runId: string) => invoke<void>("stop_pipeline", { runId }),
-  listPipelineRuns: (clusterId: string) =>
-    invoke<PipelineRun[]>("list_pipeline_runs", { clusterId }),
+  listPipelineRuns: (clusterId: string, limit: number, offset: number, search: string) =>
+    invoke<RunPage>("list_pipeline_runs", { clusterId, limit, offset, search }),
   getPipelineRun: (runId: string) => invoke<RunDetail>("get_pipeline_run", { runId }),
   deployLockStatus: (clusterId: string) =>
     invoke<LockInfo | null>("deploy_lock_status", { clusterId }),
@@ -120,12 +121,13 @@ export const api = {
   setErrorsToken: (clusterId: string, token: string) =>
     invoke<void>("set_errors_token", { clusterId, token }),
   hasErrorsToken: (clusterId: string) => invoke<boolean>("has_errors_token", { clusterId }),
-  listErrors: (clusterId: string) => invoke<ErrorIssue[]>("list_errors", { clusterId }),
+  listErrors: (clusterId: string, cursor: string | undefined, search: string) =>
+    invoke<ErrorPage>("list_errors", { clusterId, cursor, search }),
 
   runDataAction: (clusterId: string, actionId: string) =>
     invoke<ActionOutput>("run_data_action", { clusterId, actionId }),
-  listAudit: (scopeId?: string, limit?: number) =>
-    invoke<AuditEntry[]>("list_audit", { scopeId, limit }),
+  listAudit: (scopeId: string, limit: number, offset: number, search: string) =>
+    invoke<AuditPage>("list_audit", { scopeId, limit, offset, search }),
 };
 
 export function serviceRef(ref: ServiceRef): string {

@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 import { api } from "@/api";
-import { Button, Card, Spinner } from "@/components";
+import { Button, Card, Pagination, Spinner } from "@/components";
 import { Modal } from "@/components/infra/Modal";
+import { SearchInput } from "@/components/SearchInput";
 import { Notice, td, th } from "@/components/infra/bits";
 import { formatAge, formatBytes, formatTime } from "@/lib/format";
+import { usePaged } from "@/lib/usePaged";
 import { useCluster } from "@/pages/cluster/ClusterLayout";
 import type { CertificateInfo, ConfigMapInfo, IngressInfo, PolicyRule, SecretInfo } from "@/types";
 
@@ -38,6 +40,7 @@ function Loading({ error }: { error: string | null }) {
 
 function Secrets({ clusterId }: { clusterId: string }) {
   const { data, error } = useLoad<SecretInfo[]>(() => api.listSecrets(clusterId), [clusterId]);
+  const pages = usePaged(data ?? []);
   if (!data) return <Loading error={error} />;
   return (
     <>
@@ -45,6 +48,7 @@ function Secrets({ clusterId }: { clusterId: string }) {
         Key names and sizes only. The panel never reads a secret's value into the window: a key that is missing or
         empty is what a failed deploy usually comes down to.
       </p>
+      <SearchInput className="w-64 mb-3" placeholder="Search secrets" value={pages.search} onChange={pages.setSearch} />
       <table className="w-full">
         <thead>
           <tr>
@@ -54,7 +58,7 @@ function Secrets({ clusterId }: { clusterId: string }) {
           </tr>
         </thead>
         <tbody>
-          {data.map((secret) => (
+          {pages.shown.map((secret) => (
             <tr key={`${secret.namespace}/${secret.name}`} className="border-t border-white/10">
               <td className={td}>
                 <span className="font-medium">{secret.name}</span>
@@ -74,6 +78,7 @@ function Secrets({ clusterId }: { clusterId: string }) {
           ))}
         </tbody>
       </table>
+      <Pagination {...pages.pager} />
     </>
   );
 }
@@ -82,10 +87,12 @@ function ConfigMaps({ clusterId }: { clusterId: string }) {
   const { data, error } = useLoad<ConfigMapInfo[]>(() => api.listConfigMaps(clusterId), [clusterId]);
   const [open, setOpen] = useState<{ title: string; value: string } | null>(null);
   const [openError, setOpenError] = useState<string | null>(null);
+  const pages = usePaged(data ?? []);
   if (!data) return <Loading error={error} />;
   return (
     <>
       {openError && <Notice kind="error">{openError}</Notice>}
+      <SearchInput className="w-64 mb-3" placeholder="Search config maps" value={pages.search} onChange={pages.setSearch} />
       <table className="w-full">
         <thead>
           <tr>
@@ -94,7 +101,7 @@ function ConfigMaps({ clusterId }: { clusterId: string }) {
           </tr>
         </thead>
         <tbody>
-          {data.map((map) => (
+          {pages.shown.map((map) => (
             <tr key={`${map.namespace}/${map.name}`} className="border-t border-white/10">
               <td className={td}>
                 <span className="font-medium">{map.name}</span>
@@ -122,6 +129,7 @@ function ConfigMaps({ clusterId }: { clusterId: string }) {
           ))}
         </tbody>
       </table>
+      <Pagination {...pages.pager} />
       {open && (
         <Modal title={open.title} onClose={() => setOpen(null)} wide>
           <pre className="font-mono text-xs whitespace-pre-wrap break-all text-gray-800 dark:text-gray-100">{open.value}</pre>
@@ -134,9 +142,10 @@ function ConfigMaps({ clusterId }: { clusterId: string }) {
 function Network({ clusterId }: { clusterId: string }) {
   const { data, error } = useLoad<PolicyRule[]>(() => api.listNetworkPolicies(clusterId), [clusterId]);
   const [direction, setDirection] = useState<"ingress" | "egress">("ingress");
+  const rules = (data ?? []).filter((rule) => !rule.deny_all && rule.direction === direction);
+  const pages = usePaged(rules);
   if (!data) return <Loading error={error} />;
   const denied = data.filter((rule) => rule.deny_all);
-  const rules = data.filter((rule) => !rule.deny_all && rule.direction === direction);
   return (
     <>
       <div className="flex items-center gap-2 mb-3">
@@ -152,6 +161,7 @@ function Network({ clusterId }: { clusterId: string }) {
           </span>
         )}
       </div>
+      <SearchInput className="w-64 mb-3" placeholder="Search rules" value={pages.search} onChange={pages.setSearch} />
       <table className="w-full">
         <thead>
           <tr>
@@ -162,7 +172,7 @@ function Network({ clusterId }: { clusterId: string }) {
           </tr>
         </thead>
         <tbody>
-          {rules.map((rule, index) => (
+          {pages.shown.map((rule, index) => (
             <tr key={index} className="border-t border-white/10">
               <td className={`${td} font-medium`}>
                 {rule.target}
@@ -175,6 +185,7 @@ function Network({ clusterId }: { clusterId: string }) {
           ))}
         </tbody>
       </table>
+      <Pagination {...pages.pager} />
     </>
   );
 }
@@ -182,10 +193,13 @@ function Network({ clusterId }: { clusterId: string }) {
 function Ingress({ clusterId }: { clusterId: string }) {
   const ingresses = useLoad<IngressInfo[]>(() => api.listIngresses(clusterId), [clusterId]);
   const certificates = useLoad<CertificateInfo[]>(() => api.listCertificates(clusterId), [clusterId]);
+  const ingressPages = usePaged(ingresses.data ?? []);
+  const certificatePages = usePaged(certificates.data ?? []);
   if (!ingresses.data || !certificates.data) return <Loading error={ingresses.error ?? certificates.error} />;
   return (
     <>
-      <table className="w-full mb-6">
+      <SearchInput className="w-64 mb-3" placeholder="Search ingresses" value={ingressPages.search} onChange={ingressPages.setSearch} />
+      <table className="w-full">
         <thead>
           <tr>
             <th className={th}>Ingress</th>
@@ -195,7 +209,7 @@ function Ingress({ clusterId }: { clusterId: string }) {
           </tr>
         </thead>
         <tbody>
-          {ingresses.data.map((ingress) => (
+          {ingressPages.shown.map((ingress) => (
             <tr key={`${ingress.namespace}/${ingress.name}`} className="border-t border-white/10">
               <td className={`${td} font-medium`}>
                 {ingress.name}
@@ -224,6 +238,9 @@ function Ingress({ clusterId }: { clusterId: string }) {
           )}
         </tbody>
       </table>
+      <Pagination {...ingressPages.pager} />
+      <div className="mb-6" />
+      <SearchInput className="w-64 mb-3" placeholder="Search certificates" value={certificatePages.search} onChange={certificatePages.setSearch} />
       <table className="w-full">
         <thead>
           <tr>
@@ -235,7 +252,7 @@ function Ingress({ clusterId }: { clusterId: string }) {
           </tr>
         </thead>
         <tbody>
-          {certificates.data.map((certificate) => (
+          {certificatePages.shown.map((certificate) => (
             <tr key={`${certificate.namespace}/${certificate.name}`} className="border-t border-white/10">
               <td className={`${td} font-medium`}>{certificate.name}</td>
               <td className={`${td} font-mono text-xs`}>{certificate.dns_names.join(", ")}</td>
@@ -253,6 +270,7 @@ function Ingress({ clusterId }: { clusterId: string }) {
           )}
         </tbody>
       </table>
+      <Pagination {...certificatePages.pager} />
     </>
   );
 }

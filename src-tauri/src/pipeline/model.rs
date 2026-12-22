@@ -29,6 +29,12 @@ pub struct PipelineStep {
 }
 
 #[derive(Debug, Serialize)]
+pub struct RunPage {
+    pub runs: Vec<PipelineRun>,
+    pub total: i64,
+}
+
+#[derive(Debug, Serialize)]
 pub struct RunDetail {
     pub run: PipelineRun,
     pub steps: Vec<PipelineStep>,

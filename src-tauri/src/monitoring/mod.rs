@@ -47,6 +47,44 @@ pub struct ErrorIssue {
     pub project: String,
 }
 
+#[derive(Debug, Serialize, PartialEq)]
+pub struct ErrorPage {
+    pub issues: Vec<ErrorIssue>,
+    /// Cursors for `list_errors`; `None` = no such page.
+    pub next: Option<String>,
+    pub previous: Option<String>,
+}
+
+const ERRORS_PER_PAGE: u32 = 25;
+
+/// The cursor of the `rel` page in a Sentry-style `Link` header, when that page has rows:
+/// `<url>; rel="next"; results="true"; cursor="abc"`.
+pub fn link_cursor(link: &str, rel: &str) -> Option<String> {
+    link.split(',').find_map(|part| {
+        let has = |text: &str| part.contains(text);
+        if !has(&format!("rel=\"{rel}\"")) || !has("results=\"true\"") {
+            return None;
+        }
+        let cursor = part.split("cursor=\"").nth(1)?.split('"').next()?;
+        (!cursor.is_empty()).then(|| cursor.to_string())
+    })
+}
+
+/// The tracker's query for unresolved issues matching what was typed.
+///
+/// Free text alone is a whole-word search there: "stoc" finds nothing. With a `*` in it the
+/// tracker also matches the text anywhere in the title, which is what typing into a search box
+/// means. `:` and `"` would be read as a filter (`tag:value`) or a quoted phrase, so they go.
+pub fn issue_query(search: &str) -> String {
+    let text = search.replace([':', '"', '*'], " ");
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if text.is_empty() {
+        "is:unresolved".to_string()
+    } else {
+        format!("is:unresolved {text}*")
+    }
+}
+
 fn errors_account(cluster_id: &str) -> String {
     format!("cluster:{cluster_id}:errors-token")
 }
@@ -244,7 +282,9 @@ pub async fn list_errors(
     pool: State<'_, DbPool>,
     clusters: State<'_, SharedClusterManager>,
     cluster_id: String,
-) -> CmdResult<Vec<ErrorIssue>> {
+    cursor: Option<String>,
+    search: Option<String>,
+) -> CmdResult<ErrorPage> {
     let conn = clusters.get(pool.inner(), &cluster_id).await?;
     let tracker = monitoring(pool.inner(), &conn)
         .await?
@@ -252,12 +292,15 @@ pub async fn list_errors(
         .ok_or("The profile names no error tracker")?;
     let token = secrets::get_string(&errors_account(&cluster_id))?
         .ok_or("No API token saved for the error tracker")?;
-    let path = format!(
-        "/api/0/organizations/{}/issues/?query={}&limit=50",
+    let mut path = format!(
+        "/api/0/organizations/{}/issues/?query={}&limit={ERRORS_PER_PAGE}",
         encode(&tracker.organization),
-        encode("is:unresolved")
+        encode(&issue_query(&search.unwrap_or_default()))
     );
-    let answer: Value = http::json(
+    if let Some(cursor) = cursor {
+        path.push_str(&format!("&cursor={}", encode(&cursor)));
+    }
+    let response = http::request(
         &conn.client,
         &tracker.service,
         "GET",
@@ -266,7 +309,23 @@ pub async fn list_errors(
         None,
     )
     .await?;
-    Ok(parse_issues(&answer))
+    if !(200..300).contains(&response.status) {
+        let text = String::from_utf8_lossy(&response.body);
+        return Err(format!(
+            "{} answered {}: {}",
+            tracker.service,
+            response.status,
+            text.chars().take(300).collect::<String>()
+        ));
+    }
+    let answer: Value = serde_json::from_slice(&response.body)
+        .map_err(|e| format!("{}: unexpected answer: {e}", tracker.service))?;
+    let link = response.link.unwrap_or_default();
+    Ok(ErrorPage {
+        issues: parse_issues(&answer),
+        next: link_cursor(&link, "next"),
+        previous: link_cursor(&link, "previous"),
+    })
 }
 
 #[cfg(test)]
@@ -301,6 +360,22 @@ mod tests {
         assert_eq!(alerts[0].name, "DiskFull");
         assert_eq!((alerts[0].severity.as_str(), alerts[0].state.as_str()), ("none", "suppressed"));
         assert_eq!(alerts[1].summary, "ordering is down");
+    }
+
+    #[test]
+    fn reads_the_neighbour_pages_from_the_link_header() {
+        let link = r#"<http://x/api/0/issues/?cursor=p1>; rel="previous"; results="false"; cursor="p1", <http://x/api/0/issues/?cursor=n1>; rel="next"; results="true"; cursor="n1""#;
+        assert_eq!(link_cursor(link, "next"), Some("n1".to_string()));
+        // A page the tracker names but says is empty is no page.
+        assert_eq!(link_cursor(link, "previous"), None);
+        assert_eq!(link_cursor("", "next"), None);
+    }
+
+    #[test]
+    fn typed_text_becomes_a_match_anywhere_in_the_title() {
+        assert_eq!(issue_query("  "), "is:unresolved");
+        assert_eq!(issue_query("stoc"), "is:unresolved stoc*");
+        assert_eq!(issue_query(" job_failed:  \"stock\" "), "is:unresolved job_failed stock*");
     }
 
     #[test]

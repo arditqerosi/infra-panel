@@ -1,30 +1,57 @@
 import { useEffect, useState } from "react";
 import { api } from "@/api";
-import { Button, Card, Spinner } from "@/components";
+import { Button, Card, Pagination, Spinner } from "@/components";
+import { SearchInput } from "@/components/SearchInput";
 import { Notice, SectionTitle, td, th } from "@/components/infra/bits";
 import { formatTime } from "@/lib/format";
+import { PAGE_SIZE, pagerOf } from "@/lib/usePaged";
 import { useCluster } from "@/pages/cluster/ClusterLayout";
-import type { AuditEntry } from "@/types";
+import type { AuditPage } from "@/types";
 
 export function AuditTab() {
   const { cluster } = useCluster();
-  const [entries, setEntries] = useState<AuditEntry[] | null>(null);
+  const [found, setFound] = useState<AuditPage | null>(null);
+  const [page, setPage] = useState(1);
+  const [search, setSearch] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   function load() {
-    api.listAudit(cluster.id, 300).then(setEntries).catch((e) => setError(String(e)));
+    api
+      .listAudit(cluster.id, PAGE_SIZE, (page - 1) * PAGE_SIZE, search)
+      .then(setFound)
+      .catch((e) => setError(String(e)));
   }
-  useEffect(load, [cluster.id]);
+  useEffect(load, [cluster.id, page, search]);
 
   if (error) return <Notice kind="error">{error}</Notice>;
-  if (!entries) return <Spinner />;
+  if (!found) return <Spinner />;
+  const entries = found.entries;
 
   return (
     <Card className="p-5 hover:!transform-none overflow-x-auto">
-      <SectionTitle right={<Button size="sm" variant="secondary" onClick={load}>Reload</Button>}>
+      <SectionTitle
+        right={
+          <div className="flex items-center gap-2">
+            <SearchInput
+              className="w-64"
+              placeholder="Search action, target, detail"
+              value={search}
+              onChange={(text) => {
+                setSearch(text);
+                setPage(1);
+              }}
+            />
+            <Button size="sm" variant="secondary" onClick={load}>
+              Reload
+            </Button>
+          </div>
+        }
+      >
         What was done from this panel
       </SectionTitle>
-      {entries.length === 0 ? (
+      {found.total === 0 && search ? (
+        <p className="text-sm text-gray-500 dark:text-gray-400">Nothing matches the search.</p>
+      ) : found.total === 0 ? (
         <p className="text-sm text-gray-500 dark:text-gray-400">Nothing yet. Every change made from here is written down, with its result.</p>
       ) : (
         <table className="w-full">
@@ -52,6 +79,7 @@ export function AuditTab() {
           </tbody>
         </table>
       )}
+      <Pagination {...pagerOf(page, found.total, PAGE_SIZE, setPage)} />
     </Card>
   );
 }

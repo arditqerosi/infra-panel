@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "@/api";
-import { Button, Card, Spinner } from "@/components";
+import { Button, Card, Pagination, Spinner } from "@/components";
 import { Chart } from "@/components/infra/Chart";
+import { SearchInput } from "@/components/SearchInput";
 import { Notice, SectionTitle, UsageBar, td, th } from "@/components/infra/bits";
 import { formatBytes, formatCpu, percent } from "@/lib/format";
+import { usePaged } from "@/lib/usePaged";
 import { useCluster } from "@/pages/cluster/ClusterLayout";
 import type { ProfilePanel, Series } from "@/types";
 
@@ -53,17 +55,18 @@ export function MetricsTab() {
   const top = useMemo(
     () =>
       [...(metrics?.instances ?? [])]
-        .sort((a, b) => (sort === "cpu" ? b.cpu_m - a.cpu_m : b.mem_bytes - a.mem_bytes))
-        .slice(0, 25),
+        .sort((a, b) => (sort === "cpu" ? b.cpu_m - a.cpu_m : b.mem_bytes - a.mem_bytes)),
     [metrics, sort],
   );
+  const pages = usePaged(top, 15);
 
   return (
     <div className="flex flex-col gap-6">
       <Card className="p-5 hover:!transform-none">
         <SectionTitle
           right={
-            <div className="flex gap-2">
+            <div className="flex items-center gap-2">
+              <SearchInput className="w-56" placeholder="Search pods" value={pages.search} onChange={pages.setSearch} />
               <Button size="sm" variant="secondary" active={sort === "cpu"} onClick={() => setSort("cpu")}>
                 By CPU
               </Button>
@@ -90,7 +93,7 @@ export function MetricsTab() {
               </tr>
             </thead>
             <tbody>
-              {top.map((instance) => (
+              {pages.shown.map((instance) => (
                 <tr key={`${instance.namespace}/${instance.name}`} className="border-t border-white/10">
                   <td className={`${td} font-mono text-xs`}>{instance.name}</td>
                   <td className={td}>{instance.namespace}</td>
@@ -111,6 +114,7 @@ export function MetricsTab() {
             </tbody>
           </table>
         )}
+        <Pagination {...pages.pager} />
         <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">
           From the cluster's metrics API, measured again every 15 seconds (it has no change stream).
         </p>

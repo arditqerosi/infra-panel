@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { api } from "@/api";
-import { Button, Card, ConfirmModal, Spinner, TextField } from "@/components";
+import { Button, Card, ConfirmModal, Pagination, Spinner, TextField } from "@/components";
+import { SearchInput } from "@/components/SearchInput";
 import { Notice, SectionTitle, StatusBadge, td, th } from "@/components/infra/bits";
 import { formatAge, formatTime } from "@/lib/format";
+import { PAGE_SIZE, pagerOf, usePaged } from "@/lib/usePaged";
 import { useCluster } from "@/pages/cluster/ClusterLayout";
 import type { ImageCheck, LockInfo, PipelineEvent, PipelineRun, RunDetail, RunKind, Version } from "@/types";
 
@@ -23,6 +25,12 @@ export function DeployTab() {
   const [checksError, setChecksError] = useState<string | null>(null);
   const [lock, setLock] = useState<LockInfo | null>(null);
   const [runs, setRuns] = useState<PipelineRun[]>([]);
+  const [runTotal, setRunTotal] = useState(0);
+  const [runPage, setRunPage] = useState(1);
+  const [runSearch, setRunSearch] = useState("");
+  // Also in a ref: the listener of a running deploy reloads the list long after it was set up.
+  const runSearchNow = useRef("");
+  const versionPages = usePaged(versions ?? [], 15);
   const [detail, setDetail] = useState<RunDetail | null>(null);
   const [liveLines, setLiveLines] = useState<Record<string, string[]>>({});
   const [openStep, setOpenStep] = useState<string | null>(null);
@@ -40,10 +48,13 @@ export function DeployTab() {
     api.listVersions(cluster.id).then(setVersions).catch((e) => setVersionsError(String(e)));
   }
 
-  function loadRuns() {
-    return api.listPipelineRuns(cluster.id).then((list) => {
-      setRuns(list);
-      return list;
+  /** Page 1 holds the newest runs: where a run that just started or ended shows up. */
+  function loadRuns(page = 1) {
+    setRunPage(page);
+    return api.listPipelineRuns(cluster.id, PAGE_SIZE, (page - 1) * PAGE_SIZE, runSearchNow.current).then((found) => {
+      setRuns(found.runs);
+      setRunTotal(found.total);
+      return found.runs;
     });
   }
 
@@ -244,7 +255,18 @@ export function DeployTab() {
       )}
 
       <Card className="p-5 hover:!transform-none">
-        <SectionTitle right={profile.profile.versions && <Button size="sm" variant="secondary" onClick={loadVersions}>Reload</Button>}>
+        <SectionTitle
+          right={
+            profile.profile.versions && (
+              <div className="flex items-center gap-2">
+                <SearchInput className="w-56" placeholder="Search versions" value={versionPages.search} onChange={versionPages.setSearch} />
+                <Button size="sm" variant="secondary" onClick={loadVersions}>
+                  Reload
+                </Button>
+              </div>
+            )
+          }
+        >
           Versions
         </SectionTitle>
         {!profile.profile.versions ? (
@@ -254,10 +276,10 @@ export function DeployTab() {
         ) : !versions ? (
           <Spinner />
         ) : (
-          <div className="max-h-96 overflow-auto">
+          <div>
             <table className="w-full">
               <tbody>
-                {versions.map((version) => (
+                {versionPages.shown.map((version) => (
                   <tr
                     key={version.id}
                     className={`border-t border-white/10 cursor-pointer ${selected?.id === version.id ? "bg-indigo-500/20" : "hover:bg-white/10"}`}
@@ -274,6 +296,7 @@ export function DeployTab() {
                 ))}
               </tbody>
             </table>
+            <Pagination {...versionPages.pager} />
           </div>
         )}
 
@@ -348,9 +371,24 @@ export function DeployTab() {
       </Card>
 
       <Card className="p-5 hover:!transform-none">
-        <SectionTitle>History</SectionTitle>
-        {runs.length === 0 ? (
-          <p className="text-sm text-gray-500 dark:text-gray-400">Nothing was run from this panel yet.</p>
+        <SectionTitle
+          right={
+            <SearchInput
+              className="w-64"
+              placeholder="Search version, kind, result"
+              value={runSearch}
+              onChange={(text) => {
+                setRunSearch(text);
+                runSearchNow.current = text;
+                loadRuns(1);
+              }}
+            />
+          }
+        >
+          History
+        </SectionTitle>
+        {runTotal === 0 ? (
+          <p className="text-sm text-gray-500 dark:text-gray-400">{runSearch ? "Nothing matches the search." : "Nothing was run from this panel yet."}</p>
         ) : (
           <table className="w-full">
             <thead>
@@ -375,6 +413,7 @@ export function DeployTab() {
             </tbody>
           </table>
         )}
+        <Pagination {...pagerOf(runPage, runTotal, PAGE_SIZE, loadRuns)} />
       </Card>
 
       {ask && (

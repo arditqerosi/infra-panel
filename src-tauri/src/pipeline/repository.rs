@@ -1,5 +1,5 @@
 use crate::db::DbPool;
-use crate::pipeline::model::{PipelineRun, PipelineStep, RunDetail};
+use crate::pipeline::model::{PipelineRun, PipelineStep, RunDetail, RunPage};
 use anyhow::Result;
 
 pub async fn migrate(pool: &DbPool) -> Result<()> {
@@ -56,14 +56,33 @@ pub async fn migrate(pool: &DbPool) -> Result<()> {
     Ok(())
 }
 
-pub async fn list(pool: &DbPool, cluster_id: &str) -> Result<Vec<PipelineRun>, String> {
-    sqlx::query_as::<_, PipelineRun>(
-        "SELECT * FROM pipeline_runs WHERE cluster_id = ? ORDER BY started_at DESC LIMIT 100",
-    )
+pub async fn list(pool: &DbPool, cluster_id: &str, limit: i64, offset: i64, search: &str) -> Result<RunPage, String> {
+    // Empty search = `%%`, which matches every row.
+    let like = format!("%{}%", search.trim());
+    const MATCH: &str = "cluster_id = ? AND (version LIKE ? OR kind LIKE ? OR status LIKE ? OR IFNULL(error, '') LIKE ?)";
+    let runs = sqlx::query_as::<_, PipelineRun>(&format!(
+        "SELECT * FROM pipeline_runs WHERE {MATCH} ORDER BY started_at DESC LIMIT ? OFFSET ?"
+    ))
     .bind(cluster_id)
+    .bind(&like)
+    .bind(&like)
+    .bind(&like)
+    .bind(&like)
+    .bind(limit.clamp(1, 200))
+    .bind(offset.max(0))
     .fetch_all(pool)
     .await
-    .map_err(|e| e.to_string())
+    .map_err(|e| e.to_string())?;
+    let total: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) FROM pipeline_runs WHERE {MATCH}"))
+        .bind(cluster_id)
+        .bind(&like)
+        .bind(&like)
+        .bind(&like)
+        .bind(&like)
+        .fetch_one(pool)
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(RunPage { runs, total })
 }
 
 pub async fn detail(pool: &DbPool, run_id: &str) -> Result<RunDetail, String> {

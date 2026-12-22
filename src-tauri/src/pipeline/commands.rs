@@ -7,7 +7,7 @@ use crate::error::{map_err, CmdResult};
 use crate::events::{emit, Emitter};
 use crate::k8s::lease::{self, LockInfo};
 use crate::pipeline::executor::Executor;
-use crate::pipeline::model::{PipelineEvent, PipelineRun, RunDetail};
+use crate::pipeline::model::{PipelineEvent, PipelineRun, RunDetail, RunPage};
 use crate::pipeline::registry::{self, ImageCheck};
 use crate::pipeline::runner::{self, Observer, PlannedStep};
 use crate::pipeline::versions::{self, valid_version, Version};
@@ -403,8 +403,14 @@ pub async fn stop_pipeline(registry: State<'_, SharedPipelineRegistry>, run_id: 
 }
 
 #[tauri::command]
-pub async fn list_pipeline_runs(pool: State<'_, DbPool>, cluster_id: String) -> CmdResult<Vec<PipelineRun>> {
-    repository::list(pool.inner(), &cluster_id).await
+pub async fn list_pipeline_runs(
+    pool: State<'_, DbPool>,
+    cluster_id: String,
+    limit: i64,
+    offset: i64,
+    search: Option<String>,
+) -> CmdResult<RunPage> {
+    repository::list(pool.inner(), &cluster_id, limit, offset, &search.unwrap_or_default()).await
 }
 
 #[tauri::command]

@@ -72,26 +72,44 @@ pub async fn record<T>(
     .await;
 }
 
+#[derive(Debug, Serialize)]
+pub struct AuditPage {
+    pub entries: Vec<AuditEntry>,
+    pub total: i64,
+}
+
 #[tauri::command]
 pub async fn list_audit(
     pool: State<'_, DbPool>,
-    scope_id: Option<String>,
-    limit: Option<i64>,
-) -> CmdResult<Vec<AuditEntry>> {
-    let limit = limit.unwrap_or(200).clamp(1, 1000);
-    match scope_id {
-        Some(id) => sqlx::query_as::<_, AuditEntry>(
-            "SELECT * FROM audit_log WHERE scope_id = ? ORDER BY at DESC LIMIT ?",
-        )
-        .bind(id)
-        .bind(limit)
-        .fetch_all(pool.inner())
+    scope_id: String,
+    limit: i64,
+    offset: i64,
+    search: Option<String>,
+) -> CmdResult<AuditPage> {
+    // Empty search = `%%`, which matches every row.
+    let like = format!("%{}%", search.unwrap_or_default().trim());
+    const MATCH: &str = "scope_id = ? AND (action LIKE ? OR target LIKE ? OR IFNULL(detail, '') LIKE ? OR IFNULL(error, '') LIKE ?)";
+    let entries = sqlx::query_as::<_, AuditEntry>(&format!(
+        "SELECT * FROM audit_log WHERE {MATCH} ORDER BY at DESC LIMIT ? OFFSET ?"
+    ))
+    .bind(&scope_id)
+    .bind(&like)
+    .bind(&like)
+    .bind(&like)
+    .bind(&like)
+    .bind(limit.clamp(1, 200))
+    .bind(offset.max(0))
+    .fetch_all(pool.inner())
+    .await
+    .map_err(map_err)?;
+    let total: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) FROM audit_log WHERE {MATCH}"))
+        .bind(&scope_id)
+        .bind(&like)
+        .bind(&like)
+        .bind(&like)
+        .bind(&like)
+        .fetch_one(pool.inner())
         .await
-        .map_err(map_err),
-        None => sqlx::query_as::<_, AuditEntry>("SELECT * FROM audit_log ORDER BY at DESC LIMIT ?")
-            .bind(limit)
-            .fetch_all(pool.inner())
-            .await
-            .map_err(map_err),
-    }
+        .map_err(map_err)?;
+    Ok(AuditPage { entries, total })
 }

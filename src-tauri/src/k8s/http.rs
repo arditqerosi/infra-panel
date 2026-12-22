@@ -12,6 +12,8 @@ use std::time::Duration;
 pub struct HttpResponse {
     pub status: u16,
     pub body: Vec<u8>,
+    /// The `Link` header: where a paged API names its next and previous page.
+    pub link: Option<String>,
 }
 
 pub async fn request(
@@ -32,7 +34,9 @@ pub async fn request(
         let mut builder = http::Request::builder()
             .method(method)
             .uri(path)
-            .header(http::header::HOST, format!("{}.{}", target.service, target.namespace))
+            // The service's full name inside the cluster: what an application that checks the Host
+            // header (Django's ALLOWED_HOSTS) is set up to accept from other services.
+            .header(http::header::HOST, format!("{}.{}.svc.cluster.local", target.service, target.namespace))
             .header(http::header::ACCEPT, "application/json")
             .header(http::header::CONNECTION, "close");
         if body.is_some() {
@@ -50,6 +54,11 @@ pub async fn request(
             .await
             .map_err(|e| format!("{target}: {e}"))?;
         let status = response.status().as_u16();
+        let link = response
+            .headers()
+            .get(http::header::LINK)
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_string);
         let body = response
             .into_body()
             .collect()
@@ -57,7 +66,7 @@ pub async fn request(
             .map_err(|e| format!("{target}: {e}"))?
             .to_bytes()
             .to_vec();
-        Ok(HttpResponse { status, body })
+        Ok(HttpResponse { status, body, link })
     };
     tokio::time::timeout(Duration::from_secs(30), exchange)
         .await

@@ -522,3 +522,20 @@ export interface ActionOutput {
   ok: boolean;
   output: string;
 }
+
+export interface ErrorPage {
+  issues: ErrorIssue[];
+  /** Cursors for the neighbour pages; null = no such page. */
+  next: string | null;
+  previous: string | null;
+}
+
+export interface AuditPage {
+  entries: AuditEntry[];
+  total: number;
+}
+
+export interface RunPage {
+  runs: PipelineRun[];
+  total: number;
+}

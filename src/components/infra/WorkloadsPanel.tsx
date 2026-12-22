@@ -1,11 +1,13 @@
 import { useMemo, useState } from "react";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
+import { Pagination } from "@/components/Pagination";
 import { SearchInput } from "@/components/SearchInput";
 import { Select } from "@/components/Select";
 import { WorkloadDetail } from "@/components/infra/WorkloadDetail";
 import { StatusBadge, td, th } from "@/components/infra/bits";
 import { formatAge, formatBytes, formatCpu } from "@/lib/format";
+import { usePaged } from "@/lib/usePaged";
 import type { InstanceUsage, MetricsSnapshot, Scope, Snapshot } from "@/types";
 
 interface Props {
@@ -59,6 +61,7 @@ export function WorkloadsPanel({ scope, snapshot, metrics, readOnly, onChanged =
       (!search || w.name.toLowerCase().includes(search.toLowerCase())) &&
       (!onlyProblems || ["degraded", "failed", "progressing"].includes(w.status)),
   );
+  const pages = usePaged(rows);
   const open = openId ? snapshot.workloads.find((w) => w.id === openId) : null;
 
   return (
@@ -97,7 +100,7 @@ export function WorkloadsPanel({ scope, snapshot, metrics, readOnly, onChanged =
             </tr>
           </thead>
           <tbody>
-            {rows.map((workload) => {
+            {pages.shown.map((workload) => {
               const total = totals.get(workload.id);
               return (
                 <tr
@@ -142,6 +145,9 @@ export function WorkloadsPanel({ scope, snapshot, metrics, readOnly, onChanged =
             )}
           </tbody>
         </table>
+        <div className="px-4 pb-3">
+          <Pagination {...pages.pager} />
+        </div>
       </Card>
 
       {open && (

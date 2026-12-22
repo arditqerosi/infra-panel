@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
 import { api } from "@/api";
-import { Button, Card, Spinner, TextField } from "@/components";
+import { Button, Card, Pagination, Spinner, TextField } from "@/components";
+import { SearchInput } from "@/components/SearchInput";
 import { Notice, SectionTitle, td, th } from "@/components/infra/bits";
 import { formatAge } from "@/lib/format";
+import { usePaged } from "@/lib/usePaged";
 import { useCluster } from "@/pages/cluster/ClusterLayout";
-import type { Alert, ErrorIssue } from "@/types";
+import type { Alert, ErrorPage } from "@/types";
 
 const SEVERITY: Record<string, string> = {
   critical: "bg-red-600 text-white",
@@ -16,7 +18,12 @@ export function AlertsTab() {
   const monitoring = profile?.profile.monitoring;
   const [alerts, setAlerts] = useState<Alert[] | null>(null);
   const [alertsError, setAlertsError] = useState<string | null>(null);
-  const [issues, setIssues] = useState<ErrorIssue[] | null>(null);
+  const [issuePage, setIssuePage] = useState<ErrorPage | null>(null);
+  /** Cursors of the pages before this one, in order: the way back, and the page number. */
+  const [trail, setTrail] = useState<(string | undefined)[]>([]);
+  const [cursor, setCursor] = useState<string | undefined>(undefined);
+  const [issueSearch, setIssueSearch] = useState("");
+  const alertPages = usePaged(alerts ?? []);
   const [issuesError, setIssuesError] = useState<string | null>(null);
   const [hasToken, setHasToken] = useState<boolean | null>(null);
   const [token, setToken] = useState("");
@@ -28,21 +35,45 @@ export function AlertsTab() {
     api.listAlerts(cluster.id).then(setAlerts).catch((e) => setAlertsError(String(e)));
   }
 
-  function loadIssues() {
+  function loadIssues(at: string | undefined = cursor) {
     if (!monitoring?.errors) return;
     setIssuesError(null);
     api.hasErrorsToken(cluster.id).then((has) => {
       setHasToken(has);
-      if (has) api.listErrors(cluster.id).then(setIssues).catch((e) => setIssuesError(String(e)));
+      if (has) api.listErrors(cluster.id, at, issueSearch).then(setIssuePage).catch((e) => setIssuesError(String(e)));
     });
+  }
+
+  function firstIssues() {
+    setTrail([]);
+    setCursor(undefined);
+    loadIssues(undefined);
+  }
+
+  function nextIssues(next: string) {
+    setTrail([...trail, cursor]);
+    setCursor(next);
+    loadIssues(next);
+  }
+
+  function previousIssues() {
+    const back = trail[trail.length - 1];
+    setTrail(trail.slice(0, -1));
+    setCursor(back);
+    loadIssues(back);
   }
 
   useEffect(() => {
     setAlerts(null);
-    setIssues(null);
+    setIssuePage(null);
     loadAlerts();
-    loadIssues();
   }, [cluster.id, profile]);
+
+  // The errors come from the tracker: ask once the typing has paused, not on every letter.
+  useEffect(() => {
+    const wait = setTimeout(firstIssues, issueSearch ? 300 : 0);
+    return () => clearTimeout(wait);
+  }, [cluster.id, profile, issueSearch]);
 
   async function silence(alert: Alert) {
     setBusy(alert.fingerprint);
@@ -59,7 +90,7 @@ export function AlertsTab() {
   async function saveToken() {
     await api.setErrorsToken(cluster.id, token);
     setToken("");
-    loadIssues();
+    firstIssues();
   }
 
   if (profileError) return <Notice kind="warning">Alerts need the stack's profile: {profileError}</Notice>;
@@ -68,7 +99,18 @@ export function AlertsTab() {
   return (
     <div className="flex flex-col gap-6">
       <Card className="p-5 hover:!transform-none">
-        <SectionTitle right={monitoring?.alertmanager && <Button size="sm" variant="secondary" onClick={loadAlerts}>Reload</Button>}>
+        <SectionTitle
+          right={
+            monitoring?.alertmanager && (
+              <div className="flex items-center gap-2">
+                <SearchInput className="w-56" placeholder="Search alerts" value={alertPages.search} onChange={alertPages.setSearch} />
+                <Button size="sm" variant="secondary" onClick={loadAlerts}>
+                  Reload
+                </Button>
+              </div>
+            )
+          }
+        >
           Alerts
         </SectionTitle>
         {!monitoring?.alertmanager ? (
@@ -91,7 +133,7 @@ export function AlertsTab() {
               </tr>
             </thead>
             <tbody>
-              {alerts.map((alert) => (
+              {alertPages.shown.map((alert) => (
                 <tr key={alert.fingerprint} className="border-t border-white/10">
                   <td className={td}>
                     <p className="font-medium text-gray-800 dark:text-white">{alert.name}</p>
@@ -114,10 +156,30 @@ export function AlertsTab() {
             </tbody>
           </table>
         )}
+        <Pagination {...alertPages.pager} />
       </Card>
 
       <Card className="p-5 hover:!transform-none">
-        <SectionTitle right={hasToken && <Button size="sm" variant="secondary" onClick={loadIssues}>Reload</Button>}>
+        <SectionTitle
+          right={
+            hasToken && (
+              <div className="flex items-center gap-2">
+                <SearchInput className="w-56" placeholder="Search errors" value={issueSearch} onChange={setIssueSearch} />
+                <Button size="sm" variant="secondary" onClick={firstIssues}>
+                  Reload
+                </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  title="Removes the saved token from the keychain; you can then enter another one"
+                  onClick={() => api.setErrorsToken(cluster.id, "").then(firstIssues)}
+                >
+                  Disconnect
+                </Button>
+              </div>
+            )
+          }
+        >
           Application errors
         </SectionTitle>
         {!monitoring?.errors ? (
@@ -136,16 +198,11 @@ export function AlertsTab() {
             </div>
           </div>
         ) : issuesError ? (
-          <div className="flex flex-col gap-3">
-            <Notice kind="error">{issuesError}</Notice>
-            <Button size="sm" variant="secondary" className="self-start" onClick={() => api.setErrorsToken(cluster.id, "").then(loadIssues)}>
-              Forget the saved token
-            </Button>
-          </div>
-        ) : !issues ? (
+          <Notice kind="error">{issuesError}</Notice>
+        ) : !issuePage ? (
           <Spinner />
-        ) : issues.length === 0 ? (
-          <p className="text-sm text-gray-500 dark:text-gray-400">No unresolved errors.</p>
+        ) : issuePage.issues.length === 0 ? (
+          <p className="text-sm text-gray-500 dark:text-gray-400">{issueSearch ? "Nothing matches the search." : "No unresolved errors."}</p>
         ) : (
           <table className="w-full">
             <thead>
@@ -157,7 +214,7 @@ export function AlertsTab() {
               </tr>
             </thead>
             <tbody>
-              {issues.map((issue) => (
+              {issuePage.issues.map((issue) => (
                 <tr key={issue.id} className="border-t border-white/10">
                   <td className={td}>
                     <p className="font-medium text-gray-800 dark:text-white">{issue.title}</p>
@@ -170,6 +227,13 @@ export function AlertsTab() {
               ))}
             </tbody>
           </table>
+        )}
+        {issuePage && hasToken && !issuesError && (
+          <Pagination
+            page={trail.length + 1}
+            onPrevious={trail.length > 0 ? previousIssues : undefined}
+            onNext={issuePage.next ? () => nextIssues(issuePage.next!) : undefined}
+          />
         )}
       </Card>
     </div>

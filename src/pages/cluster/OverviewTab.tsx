@@ -1,6 +1,8 @@
-import { Card } from "@/components";
+import { Card, Pagination } from "@/components";
+import { SearchInput } from "@/components/SearchInput";
 import { SectionTitle, StatusBadge, UsageBar } from "@/components/infra/bits";
 import { formatAge, formatBytes, formatCpu, percent } from "@/lib/format";
+import { usePaged } from "@/lib/usePaged";
 import { useCluster } from "@/pages/cluster/ClusterLayout";
 
 export function OverviewTab() {
@@ -11,7 +13,8 @@ export function OverviewTab() {
   const counts: Record<string, number> = {};
   for (const workload of snapshot.workloads) counts[workload.status] = (counts[workload.status] ?? 0) + 1;
   const problems = snapshot.workloads.filter((w) => ["degraded", "failed", "progressing"].includes(w.status));
-  const warnings = snapshot.events.filter((e) => e.kind === "Warning").slice(0, 12);
+  const warnings = snapshot.events.filter((e) => e.kind === "Warning");
+  const warningPages = usePaged(warnings, 12);
 
   return (
     <div className="flex flex-col gap-6">
@@ -71,11 +74,19 @@ export function OverviewTab() {
       </Card>
 
       <Card className="p-5 hover:!transform-none">
-        <SectionTitle>Recent warnings</SectionTitle>
+        <SectionTitle
+          right={
+            warnings.length > 0 && (
+              <SearchInput className="w-56" placeholder="Search warnings" value={warningPages.search} onChange={warningPages.setSearch} />
+            )
+          }
+        >
+          Recent warnings
+        </SectionTitle>
         {warnings.length === 0 ? (
           <p className="text-sm text-gray-500 dark:text-gray-400">None.</p>
         ) : (
-          warnings.map((event, index) => (
+          warningPages.shown.map((event, index) => (
             <p key={index} className="text-sm text-gray-700 dark:text-gray-200 mb-1">
               <span className="text-orange-600 dark:text-orange-300">
                 {formatAge(event.at)} · {event.reason}
@@ -85,6 +96,7 @@ export function OverviewTab() {
             </p>
           ))
         )}
+        <Pagination {...warningPages.pager} />
       </Card>
     </div>
   );
