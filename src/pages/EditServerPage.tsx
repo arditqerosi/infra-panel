@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { invoke } from "@tauri-apps/api/core";
 import type { Server, AuthType } from "@/types";
-import { Button, Card, Spinner } from "@/components";
+import { Button, Card, Spinner, TextField } from "@/components";
 
 export function EditServerPage() {
   const { id } = useParams<{ id: string }>();
@@ -97,12 +97,10 @@ export function EditServerPage() {
             <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
               Server Name
             </label>
-            <input
-              type="text"
+            <TextField
               value={form.name}
-              onChange={(e) => setForm({ ...form, name: e.target.value })}
+              onChange={(value) => setForm({ ...form, name: value })}
               required
-              className="w-full px-4 py-3 rounded-xl glass-input text-gray-800 dark:text-white"
             />
           </div>
 
@@ -111,23 +109,21 @@ export function EditServerPage() {
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
                 Host / IP Address
               </label>
-              <input
-                type="text"
+              <TextField
+                mono
                 value={form.host}
-                onChange={(e) => setForm({ ...form, host: e.target.value })}
+                onChange={(value) => setForm({ ...form, host: value })}
                 required
-                className="w-full px-4 py-3 rounded-xl glass-input text-gray-800 dark:text-white font-mono"
               />
             </div>
             <div>
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
                 Port
               </label>
-              <input
+              <TextField
                 type="number"
                 value={form.port}
-                onChange={(e) => setForm({ ...form, port: Number(e.target.value) })}
-                className="w-full px-4 py-3 rounded-xl glass-input text-gray-800 dark:text-white text-center"
+                onChange={(value) => setForm({ ...form, port: Number(value) })}
               />
             </div>
           </div>
@@ -136,12 +132,11 @@ export function EditServerPage() {
             <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
               Username
             </label>
-            <input
-              type="text"
+            <TextField
+              mono
               value={form.username}
-              onChange={(e) => setForm({ ...form, username: e.target.value })}
+              onChange={(value) => setForm({ ...form, username: value })}
               required
-              className="w-full px-4 py-3 rounded-xl glass-input text-gray-800 dark:text-white font-mono"
             />
           </div>
 
@@ -164,24 +159,23 @@ export function EditServerPage() {
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
                 New SSH Private Key (leave empty to keep current)
               </label>
-              <textarea
+              <TextField
+                mono
                 value={form.ssh_private_key}
-                onChange={(e) => setForm({ ...form, ssh_private_key: e.target.value })}
+                onChange={(value) => setForm({ ...form, ssh_private_key: value })}
                 placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"
                 rows={6}
-                className="w-full px-4 py-3 rounded-xl glass-input text-gray-800 dark:text-white font-mono text-sm resize-none"
               />
               {form.ssh_private_key && (
                 <div className="mt-3">
                   <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
                     Key Passphrase <span className="text-gray-400">(if encrypted)</span>
                   </label>
-                  <input
+                  <TextField
                     type="password"
                     value={form.key_passphrase}
-                    onChange={(e) => setForm({ ...form, key_passphrase: e.target.value })}
+                    onChange={(value) => setForm({ ...form, key_passphrase: value })}
                     placeholder="Leave empty if key has no passphrase"
-                    className="w-full px-4 py-3 rounded-xl glass-input text-gray-800 dark:text-white placeholder-gray-400"
                   />
                 </div>
               )}
@@ -191,12 +185,11 @@ export function EditServerPage() {
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
                 New Password (leave empty to keep current)
               </label>
-              <input
+              <TextField
                 type="password"
                 value={form.password}
-                onChange={(e) => setForm({ ...form, password: e.target.value })}
+                onChange={(value) => setForm({ ...form, password: value })}
                 placeholder="Enter new password"
-                className="w-full px-4 py-3 rounded-xl glass-input text-gray-800 dark:text-white"
               />
             </div>
           )}

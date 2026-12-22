@@ -1,0 +1,852 @@
+//! Tests against a real cluster. They are ignored by default; run them with
+//!
+//!   PANEL_TEST_CONTEXT=k3d-platform cargo test --lib live_ -- --ignored --test-threads=1
+//!
+//! Reads use whatever runs in the cluster. Everything that changes something works in its own
+//! namespace, `panel-test`, which the last test removes.
+
+use crate::cluster::model::Cluster;
+use crate::cluster::service::{connect_once, ClusterConn};
+use crate::db::DbPool;
+use crate::events::testing::Collector;
+use crate::events::Emitter;
+use crate::k8s::portforward::ServiceRef;
+use crate::k8s::watch::WatchManager;
+use crate::k8s::{actions, autoscale, config, http, lease};
+use crate::runtime::kube::KubeRuntime;
+use crate::runtime::model::{LogTarget, ShellTarget};
+use crate::runtime::shell::ShellInput;
+use crate::runtime::Runtime;
+use k8s_openapi::api::apps::v1::Deployment;
+use k8s_openapi::api::autoscaling::v2::HorizontalPodAutoscaler;
+use k8s_openapi::api::batch::v1::Job;
+use k8s_openapi::api::core::v1::Namespace;
+use kube::api::{DeleteParams, Patch, PatchParams};
+use kube::Api;
+use std::sync::Arc;
+use std::time::Duration;
+use tokio_util::sync::CancellationToken;
+
+pub const TEST_NAMESPACE: &str = "panel-test";
+
+pub async fn pool() -> DbPool {
+    let pool = sqlx::sqlite::SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect("sqlite::memory:")
+        .await
+        .unwrap();
+    crate::server::repository::migrate(&pool).await.unwrap();
+    crate::project::repository::migrate(&pool).await.unwrap();
+    crate::deployment::repository::migrate(&pool).await.unwrap();
+    crate::cluster::repository::migrate(&pool).await.unwrap();
+    crate::audit::migrate(&pool).await.unwrap();
+    pool
+}
+
+pub fn cluster() -> Cluster {
+    Cluster {
+        id: "live".into(),
+        name: "live".into(),
+        access_kind: "kubeconfig".into(),
+        // PANEL_TEST_KUBECONFIG: another identity (the panel's own service account) to prove
+        // deploy/panel-rbac.yaml grants enough.
+        kubeconfig_path: std::env::var("PANEL_TEST_KUBECONFIG").ok(),
+        context: std::env::var("PANEL_TEST_CONTEXT").ok(),
+        server_id: None,
+        remote_kubeconfig_path: None,
+        environment: "local".into(),
+        read_only: false,
+        repo_path: None,
+        profile_path: "infra/panel.yaml".into(),
+        namespaces: None,
+        created_at: String::new(),
+    }
+}
+
+pub async fn conn() -> Arc<ClusterConn> {
+    Arc::new(connect_once(&pool().await, cluster()).await.unwrap())
+}
+
+async fn apply<K>(api: &Api<K>, name: &str, yaml: &str)
+where
+    K: kube::Resource + Clone + serde::de::DeserializeOwned + serde::Serialize + std::fmt::Debug,
+{
+    let object: K = serde_norway::from_str(yaml).unwrap();
+    api.patch(name, &PatchParams::apply("panel-test").force(), &Patch::Apply(&object))
+        .await
+        .unwrap();
+}
+
+async fn until<F, Fut>(what: &str, mut check: F)
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = bool>,
+{
+    for _ in 0..120 {
+        if check().await {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    panic!("timed out waiting for {what}");
+}
+
+#[tokio::test]
+#[ignore]
+async fn live_01_connects_and_lists_workloads() {
+    let conn = conn().await;
+    assert!(conn.api_url.contains("127.0.0.1"), "0.0.0.0 must be rewritten: {}", conn.api_url);
+
+    let runtime = KubeRuntime {
+        client: conn.client.clone(),
+        namespaces: None,
+    };
+    let snapshot = runtime.workloads().await.unwrap();
+    assert!(snapshot.errors.is_empty(), "{:?}", snapshot.errors);
+    assert!(!snapshot.nodes.is_empty());
+    assert!(snapshot.nodes[0].ready);
+    let with_pods = snapshot
+        .workloads
+        .iter()
+        .find(|w| w.kind == "Deployment" && !w.instances.is_empty())
+        .expect("a Deployment with pods");
+    assert!(with_pods.instances[0].containers[0].image.len() > 3);
+    println!(
+        "{} workloads, {} nodes, {} events; e.g. {} = {} ({}/{})",
+        snapshot.workloads.len(),
+        snapshot.nodes.len(),
+        snapshot.events.len(),
+        with_pods.id,
+        with_pods.status,
+        with_pods.ready,
+        with_pods.desired
+    );
+}
+
+#[tokio::test]
+#[ignore]
+async fn live_02_watch_sends_snapshots_and_metrics() {
+    let conn = conn().await;
+    let collector = Arc::new(Collector::default());
+    let emitter: Emitter = collector.clone();
+    let manager = WatchManager::default();
+    let handle = manager.ensure(conn.clone(), emitter).await;
+
+    let first = handle.snapshot();
+    assert!(!first.workloads.is_empty(), "the first snapshot must already hold workloads");
+
+    until("a metrics event", || async { !collector.named("metrics:live").is_empty() }).await;
+    let metrics = handle.metrics().unwrap();
+    assert_eq!(metrics.error, None);
+    let node = &metrics.nodes[0];
+    assert!(node.cpu_m.unwrap() > 0 && node.mem_bytes.unwrap() > 0);
+    assert!(node.cpu_capacity_m.unwrap() >= node.cpu_m.unwrap());
+    let pod = metrics.instances.iter().find(|i| i.mem_bytes > 0).unwrap();
+    assert!(pod.workload_id.is_some());
+    println!(
+        "node {}: {}m of {}m CPU, {} MiB of {} MiB, disk {:?}/{:?}; {} pods measured",
+        node.name,
+        node.cpu_m.unwrap(),
+        node.cpu_capacity_m.unwrap(),
+        node.mem_bytes.unwrap() / 1048576,
+        node.mem_capacity.unwrap() / 1048576,
+        node.disk_used,
+        node.disk_capacity,
+        metrics.instances.len()
+    );
+
+    manager.stop("live").await;
+}
+
+#[tokio::test]
+#[ignore]
+async fn live_03_prepares_the_test_namespace() {
+    let conn = conn().await;
+    let client = conn.client.clone();
+    apply(
+        &Api::<Namespace>::all(client.clone()),
+        TEST_NAMESPACE,
+        "apiVersion: v1\nkind: Namespace\nmetadata: { name: panel-test }",
+    )
+    .await;
+    apply(
+        &Api::<Deployment>::namespaced(client.clone(), TEST_NAMESPACE),
+        "sleeper",
+        r#"
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: sleeper, namespace: panel-test }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: sleeper } }
+  template:
+    metadata: { labels: { app: sleeper } }
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: main
+          image: postgres:18-alpine
+          imagePullPolicy: IfNotPresent
+          command: ["sh", "-c", "while true; do echo tick; sleep 1; done"]
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { cpu: 100m, memory: 64Mi }
+"#,
+    )
+    .await;
+
+    let runtime = KubeRuntime {
+        client,
+        namespaces: Some(vec![TEST_NAMESPACE.to_string()]),
+    };
+    until("the sleeper pod", || async {
+        runtime
+            .workloads()
+            .await
+            .unwrap()
+            .workloads
+            .iter()
+            .any(|w| w.name == "sleeper" && w.status == "healthy")
+    })
+    .await;
+
+    let snapshot = runtime.workloads().await.unwrap();
+    assert!(snapshot.workloads.iter().all(|w| w.namespace == TEST_NAMESPACE));
+    let sleeper = &snapshot.workloads[0];
+    let container = &sleeper.instances[0].containers[0];
+    assert_eq!(container.cpu_request_m, Some(10));
+    assert_eq!(container.cpu_limit_m, Some(100));
+    assert_eq!(container.mem_limit, Some(64 * 1048576));
+}
+
+async fn sleeper_pod(runtime: &KubeRuntime) -> String {
+    runtime
+        .workloads()
+        .await
+        .unwrap()
+        .workloads
+        .into_iter()
+        .find(|w| w.name == "sleeper")
+        .and_then(|w| w.instances.into_iter().find(|i| i.ready))
+        .map(|i| i.name)
+        .expect("a ready sleeper pod")
+}
+
+fn test_runtime(conn: &ClusterConn) -> KubeRuntime {
+    KubeRuntime {
+        client: conn.client.clone(),
+        namespaces: Some(vec![TEST_NAMESPACE.to_string()]),
+    }
+}
+
+#[tokio::test]
+#[ignore]
+async fn live_04_follows_logs() {
+    let conn = conn().await;
+    let runtime = test_runtime(&conn);
+    let pod = sleeper_pod(&runtime).await;
+
+    let collector = Arc::new(Collector::default());
+    let emitter: Emitter = collector.clone();
+    let cancel = CancellationToken::new();
+    let target = LogTarget {
+        instance: pod,
+        namespace: Some(TEST_NAMESPACE.to_string()),
+        container: None,
+        tail: Some(2),
+        previous: false,
+    };
+    let stop = cancel.clone();
+    let task = tokio::spawn(async move { runtime.logs(target, emitter, "log".into(), stop).await });
+
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    cancel.cancel();
+    task.await.unwrap();
+
+    let lines: Vec<String> = collector
+        .named("log")
+        .iter()
+        .flat_map(|batch| batch["lines"].as_array().unwrap().clone())
+        .map(|line| line.as_str().unwrap().to_string())
+        .collect();
+    // Two old lines, then about one new line a second while following.
+    assert!(lines.len() >= 4, "got {lines:?}");
+    assert!(lines.iter().all(|line| line == "tick"));
+}
+
+#[tokio::test]
+#[ignore]
+async fn live_05_opens_a_shell() {
+    let conn = conn().await;
+    let runtime = test_runtime(&conn);
+    let pod = sleeper_pod(&runtime).await;
+
+    let collector = Arc::new(Collector::default());
+    let emitter: Emitter = collector.clone();
+    let handle = runtime
+        .shell(
+            ShellTarget {
+                instance: pod,
+                namespace: Some(TEST_NAMESPACE.to_string()),
+                container: None,
+                cols: 100,
+                rows: 30,
+            },
+            emitter,
+            "s1".into(),
+        )
+        .await
+        .unwrap();
+
+    let output = || {
+        let bytes: Vec<u8> = collector
+            .named("pty-output-s1")
+            .iter()
+            .flat_map(|chunk| chunk.as_array().unwrap().iter().map(|b| b.as_u64().unwrap() as u8).collect::<Vec<u8>>())
+            .collect();
+        String::from_utf8_lossy(&bytes).to_string()
+    };
+
+    handle
+        .input
+        .send(ShellInput::Data(b"echo panel-$((40+2)); stty size\n".to_vec()))
+        .await
+        .unwrap();
+    until("the shell to answer", || async { output().contains("panel-42") }).await;
+    until("the first terminal size", || async { output().contains("30 100") }).await;
+
+    handle.input.send(ShellInput::Resize(120, 40)).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    handle.input.send(ShellInput::Data(b"stty size\n".to_vec())).await.unwrap();
+    until("the new terminal size", || async { output().contains("40 120") }).await;
+
+    handle.input.send(ShellInput::Data(b"exit\n".to_vec())).await.unwrap();
+    until("the exit event", || async { !collector.named("pty-exit-s1").is_empty() }).await;
+}
+
+#[tokio::test]
+#[ignore]
+async fn live_06_restarts_scales_and_deletes_a_pod() {
+    let conn = conn().await;
+    let runtime = test_runtime(&conn);
+    let id = "Deployment/panel-test/sleeper";
+
+    runtime.scale(id, 2).await.unwrap();
+    until("2 replicas", || async {
+        runtime.workloads().await.unwrap().workloads.iter().any(|w| w.id == id && w.ready == 2)
+    })
+    .await;
+
+    let before = sleeper_pod(&runtime).await;
+    actions::delete_pod(&conn.client, TEST_NAMESPACE, &before).await.unwrap();
+    until("the deleted pod to be replaced", || async {
+        let snapshot = runtime.workloads().await.unwrap();
+        let workload = snapshot.workloads.iter().find(|w| w.id == id).unwrap();
+        workload.ready == 2 && workload.instances.iter().all(|i| i.name != before)
+    })
+    .await;
+
+    let pods_before: Vec<String> = runtime.workloads().await.unwrap().workloads[0]
+        .instances
+        .iter()
+        .map(|i| i.name.clone())
+        .collect();
+    runtime.restart(id).await.unwrap();
+    until("a rolling restart to replace every pod", || async {
+        let snapshot = runtime.workloads().await.unwrap();
+        let workload = snapshot.workloads.iter().find(|w| w.id == id).unwrap();
+        workload.status == "healthy"
+            && workload.instances.len() == 2
+            && workload.instances.iter().all(|i| !pods_before.contains(&i.name))
+    })
+    .await;
+
+    assert!(runtime.scale("DaemonSet/panel-test/x", 1).await.is_err());
+    assert!(runtime.scale(id, -1).await.is_err());
+}
+
+#[tokio::test]
+#[ignore]
+async fn live_07_an_autoscaler_blocks_manual_scale_until_paused() {
+    let conn = conn().await;
+    let client = conn.client.clone();
+    let runtime = test_runtime(&conn);
+    let id = "Deployment/panel-test/sleeper";
+    apply(
+        &Api::<HorizontalPodAutoscaler>::namespaced(client.clone(), TEST_NAMESPACE),
+        "sleeper",
+        r#"
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: { name: sleeper, namespace: panel-test }
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: sleeper }
+  minReplicas: 1
+  maxReplicas: 4
+  metrics:
+    - type: Resource
+      resource: { name: cpu, target: { type: Utilization, averageUtilization: 80 } }
+"#,
+    )
+    .await;
+
+    let owner = autoscale::find(&client, TEST_NAMESPACE, "Deployment", "sleeper")
+        .await
+        .unwrap()
+        .expect("the HPA owns the deployment");
+    assert!(!owner.paused());
+
+    let refused = runtime.scale(id, 3).await.unwrap_err();
+    assert!(refused.contains("Pause autoscaling first"), "{refused}");
+
+    autoscale::pause(&client, TEST_NAMESPACE, &owner, 3).await.unwrap();
+    until("the paused autoscaler to hold 3", || async {
+        let snapshot = runtime.workloads().await.unwrap();
+        let workload = snapshot.workloads.iter().find(|w| w.id == id).unwrap();
+        workload.ready == 3 && workload.autoscaler.as_ref().is_some_and(|a| a.paused && a.kind == "HPA")
+    })
+    .await;
+
+    // While paused, a manual scale moves the held number.
+    runtime.scale(id, 2).await.unwrap();
+    until("the held number to move to 2", || async {
+        runtime.workloads().await.unwrap().workloads.iter().any(|w| w.id == id && w.ready == 2 && w.desired == 2)
+    })
+    .await;
+
+    let paused = autoscale::find(&client, TEST_NAMESPACE, "Deployment", "sleeper").await.unwrap().unwrap();
+    assert!(paused.paused());
+    autoscale::resume(&client, TEST_NAMESPACE, &paused).await.unwrap();
+    let hpa = Api::<HorizontalPodAutoscaler>::namespaced(client.clone(), TEST_NAMESPACE)
+        .get("sleeper")
+        .await
+        .unwrap();
+    assert_eq!((hpa.spec.min_replicas, hpa.spec.max_replicas), (Some(1), 4));
+    assert!(hpa.metadata.annotations.unwrap_or_default().keys().all(|k| !k.starts_with("infra-panel/")));
+
+    Api::<HorizontalPodAutoscaler>::namespaced(client, TEST_NAMESPACE)
+        .delete("sleeper", &DeleteParams::default())
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+#[ignore]
+async fn live_08_runs_a_job_again() {
+    let conn = conn().await;
+    let client = conn.client.clone();
+    let jobs = Api::<Job>::namespaced(client.clone(), TEST_NAMESPACE);
+    apply(
+        &jobs,
+        "once",
+        r#"
+apiVersion: batch/v1
+kind: Job
+metadata: { name: once, namespace: panel-test }
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - { name: main, image: "postgres:18-alpine", imagePullPolicy: IfNotPresent, command: ["sh", "-c", "echo done"] }
+"#,
+    )
+    .await;
+    let done = || async {
+        jobs.get("once").await.ok().and_then(|j| j.status).and_then(|s| s.succeeded) == Some(1)
+    };
+    until("the job to finish", done).await;
+    let first_uid = jobs.get("once").await.unwrap().metadata.uid;
+
+    actions::rerun_job(&client, TEST_NAMESPACE, "once").await.unwrap();
+    until("the job to finish again", done).await;
+    assert_ne!(jobs.get("once").await.unwrap().metadata.uid, first_uid);
+}
+
+#[tokio::test]
+#[ignore]
+async fn live_09_deploy_lock_excludes_a_second_deployer() {
+    let conn = conn().await;
+    let client = conn.client.clone();
+
+    let guard = lease::acquire(&client, TEST_NAMESPACE, "panel-deploy", "panel:alice").await.unwrap();
+    let second = lease::acquire(&client, TEST_NAMESPACE, "panel-deploy", "ci:run-42").await;
+    let refused = second.err().expect("a second deployer must be refused");
+    assert!(refused.contains("panel:alice"), "{refused}");
+
+    let lock = lease::status(&client, TEST_NAMESPACE, "panel-deploy").await.unwrap().unwrap();
+    assert_eq!((lock.holder.as_str(), lock.expired), ("panel:alice", false));
+
+    guard.release().await;
+    assert_eq!(lease::status(&client, TEST_NAMESPACE, "panel-deploy").await.unwrap(), None);
+    lease::acquire(&client, TEST_NAMESPACE, "panel-deploy", "ci:run-42")
+        .await
+        .unwrap()
+        .release()
+        .await;
+}
+
+#[tokio::test]
+#[ignore]
+async fn live_10_reads_prometheus_and_alertmanager_through_a_port_forward() {
+    let conn = conn().await;
+    let prometheus: ServiceRef = "monitoring/prometheus:9090".parse().unwrap();
+    let answer: serde_json::Value = http::json(
+        &conn.client,
+        &prometheus,
+        "GET",
+        &format!("/api/v1/query?query={}", http::encode("count(up)")),
+        &[],
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(answer["status"], "success");
+    let targets: f64 = answer["data"]["result"][0]["value"][1].as_str().unwrap().parse().unwrap();
+    assert!(targets >= 1.0);
+
+    let alertmanager: ServiceRef = "monitoring/alertmanager:9093".parse().unwrap();
+    let alerts: serde_json::Value =
+        http::json(&conn.client, &alertmanager, "GET", "/api/v2/alerts", &[], None).await.unwrap();
+    assert!(alerts.is_array());
+    println!("prometheus: {targets} targets up; alertmanager: {} alerts", alerts.as_array().unwrap().len());
+}
+
+#[tokio::test]
+#[ignore]
+async fn live_11_reads_configuration_without_secret_values() {
+    let conn = conn().await;
+    let platform = vec!["platform".to_string()];
+
+    let rules = config::network_policies(&conn.client, Some(&platform)).await.unwrap();
+    assert!(rules.iter().any(|r| r.deny_all), "the platform namespace is default-deny");
+    assert!(rules.iter().any(|r| r.direction == "ingress" && !r.peers.is_empty()));
+
+    let secrets = config::secrets(&conn.client, Some(&platform)).await.unwrap();
+    let with_keys = secrets.iter().find(|s| !s.keys.is_empty()).expect("a secret with keys");
+    let json = serde_json::to_string(&secrets).unwrap();
+    assert!(json.contains(&with_keys.keys[0].name));
+    assert!(!json.contains("\"value\"") && !json.contains("\"data\""));
+
+    let maps = config::configmaps(&conn.client, Some(&platform)).await.unwrap();
+    let map = maps.iter().find(|m| !m.keys.is_empty()).unwrap();
+    let value = config::configmap_value(&conn.client, &map.namespace, &map.name, &map.keys[0].name).await.unwrap();
+    assert_eq!(value.len(), map.keys[0].bytes);
+
+    assert!(config::ingresses(&conn.client, None).await.is_ok());
+    assert!(config::certificates(&conn.client, None).await.is_ok());
+    println!("{} policy rules, {} secrets, {} configmaps", rules.len(), secrets.len(), maps.len());
+}
+
+#[tokio::test]
+#[ignore]
+async fn live_99_removes_the_test_namespace() {
+    let conn = conn().await;
+    let namespaces = Api::<Namespace>::all(conn.client.clone());
+    namespaces.delete(TEST_NAMESPACE, &DeleteParams::default()).await.unwrap();
+    until("the test namespace to be gone", || async {
+        namespaces.get_opt(TEST_NAMESPACE).await.unwrap().is_none()
+    })
+    .await;
+}
+
+#[tokio::test]
+#[ignore]
+async fn live_12_a_tunnel_carries_http_to_a_service_in_the_cluster() {
+    use crate::k8s::portforward;
+    use crate::tunnel::TunnelManager;
+
+    let conn = conn().await;
+    let target: ServiceRef = "monitoring/prometheus:9090".parse().unwrap();
+    let tunnels = TunnelManager::default();
+    let info = tunnels
+        .open("live", "Prometheus", "kube", &target.to_string(), 0, portforward::dial(conn.client.clone(), target.clone()))
+        .await
+        .unwrap();
+    assert!(info.local_port > 1024);
+
+    let url = format!("http://127.0.0.1:{}/-/healthy", info.local_port);
+    for _ in 0..3 {
+        let response = reqwest::get(&url).await.unwrap();
+        assert_eq!(response.status(), 200);
+    }
+    let again = tunnels
+        .open("live", "Prometheus", "kube", &target.to_string(), 0, portforward::dial(conn.client.clone(), target))
+        .await
+        .unwrap();
+    assert_eq!(again.id, info.id, "the same target must reuse its tunnel");
+    assert!(tunnels.list(Some("live")).await[0].connections >= 3);
+
+    tunnels.close(&info.id).await.unwrap();
+    assert!(reqwest::get(&url).await.is_err(), "a closed tunnel must stop listening");
+}
+
+/// A git repository on this machine with a profile whose steps prove what the runner does.
+fn scratch_repo() -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("panel-test-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(dir.join("infra")).unwrap();
+    let git = |args: &[&str]| {
+        let out = std::process::Command::new("git").current_dir(&dir).args(args).output().unwrap();
+        assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    };
+    git(&["init", "--quiet", "-b", "main"]);
+    git(&["config", "user.email", "panel@test.invalid"]);
+    git(&["config", "user.name", "panel test"]);
+    git(&["config", "commit.gpgsign", "false"]);
+    let profile = |fail: &str| {
+        format!(
+            r#"name: scratch
+versions: {{ source: commits, branch: main }}
+pipeline:
+  checkout: true
+  env: {{ STAGE: test }}
+  version_env: IMAGE_SHA
+  lock: {{ namespace: panel-test, name: scratch-deploy }}
+  steps:
+    - {{ id: one, name: First, run: 'echo "stage=$STAGE sha=$IMAGE_SHA"; cat marker.txt' }}
+    - {{ id: two, run: 'echo before; {fail}' }}
+    - {{ id: three, run: 'echo three', rollback: none }}
+data:
+  - {{ id: files, name: Files, kind: command, run: 'ls infra' }}
+  - id: uname
+    name: Kernel
+    kind: exec
+    target: {{ namespace: panel-test, selector: app=sleeper }}
+    command: [uname, -s]
+"#
+        )
+    };
+    std::fs::write(dir.join("marker.txt"), "v1\n").unwrap();
+    std::fs::write(dir.join("infra/panel.yaml"), profile("true")).unwrap();
+    git(&["add", "."]);
+    git(&["commit", "--quiet", "-m", "feat: first"]);
+    std::fs::write(dir.join("marker.txt"), "v2\n").unwrap();
+    std::fs::write(dir.join("infra/panel.yaml"), profile("exit 4")).unwrap();
+    git(&["commit", "--quiet", "-am", "feat: second, whose step two fails"]);
+    // `origin` is the repository itself: the runner fetches before it lists and checks out.
+    git(&["remote", "add", "origin", dir.to_str().unwrap()]);
+    git(&["fetch", "--quiet", "origin"]);
+    dir
+}
+
+#[tokio::test]
+#[ignore]
+async fn live_13_runs_a_pipeline_with_the_lock_and_records_every_step() {
+    use crate::cluster::service::ClusterManager;
+    use crate::pipeline::model::PipelineRun;
+    use crate::pipeline::{commands, executor::Executor, repository, versions};
+    use std::sync::atomic::AtomicBool;
+
+    let repo = scratch_repo();
+    let pool = pool().await;
+    crate::pipeline::repository::migrate(&pool).await.unwrap();
+    let mut cluster = cluster();
+    cluster.repo_path = Some(repo.to_string_lossy().to_string());
+    crate::cluster::repository::save(&pool, &cluster).await.unwrap();
+    let clusters = Arc::new(ClusterManager::default());
+
+    let loaded = crate::profile::load(&pool, &cluster, None).await.unwrap();
+    let list = versions::list(&Executor::Local, cluster.repo_path.as_deref().unwrap(), loaded.profile.versions.as_ref().unwrap())
+        .await
+        .unwrap();
+    assert_eq!(list.len(), 2);
+    assert!(list[0].current && list[0].subject.contains("second"));
+    let (bad, good) = (list[0].id.clone(), list[1].id.clone());
+
+    let start = |version: String, kind: &str, only: Option<&'static str>| {
+        let (pool, clusters, kind) = (pool.clone(), clusters.clone(), kind.to_string());
+        async move {
+            let prepared = commands::prepare(&pool, "live", &version, only).await.unwrap();
+            let run = PipelineRun {
+                id: uuid::Uuid::new_v4().to_string(),
+                cluster_id: "live".into(),
+                version,
+                kind,
+                status: "running".into(),
+                started_at: String::new(),
+                finished_at: None,
+                error: None,
+            };
+            sqlx::query("INSERT INTO pipeline_runs (id, cluster_id, version, kind, status, started_at) VALUES (?, 'live', ?, ?, 'running', '')")
+                .bind(&run.id).bind(&run.version).bind(&run.kind).execute(&pool).await.unwrap();
+            for (position, step) in prepared.steps.iter().enumerate() {
+                sqlx::query("INSERT INTO pipeline_steps (run_id, step_id, position, name, status) VALUES (?, ?, ?, ?, 'pending')")
+                    .bind(&run.id).bind(&step.id).bind(position as i64).bind(&step.name).execute(&pool).await.unwrap();
+            }
+            let collector = Arc::new(Collector::default());
+            let emitter: Emitter = collector.clone();
+            let outcome = commands::run(pool.clone(), clusters, emitter, prepared, run.clone(), Arc::new(AtomicBool::new(false))).await;
+            (outcome, repository::detail(&pool, &run.id).await.unwrap(), collector)
+        }
+    };
+    let statuses = |detail: &crate::pipeline::model::RunDetail| {
+        detail.steps.iter().map(|s| format!("{}={}", s.step_id, s.status)).collect::<Vec<_>>().join(" ")
+    };
+
+    // The older commit: its own profile (step two passes) and its own files (marker v1).
+    let (outcome, detail, collector) = start(good.clone(), "rollback", None).await;
+    assert_eq!(outcome.error, None);
+    assert_eq!(statuses(&detail), "checkout=success one=success two=success three=success");
+    let one = detail.steps[1].log.clone().unwrap();
+    assert_eq!(one, format!("stage=test sha={good}\nv1"));
+    let lines = collector.named(&format!("pipeline:{}", detail.run.id));
+    assert!(lines.iter().any(|e| e["line"] == "three"));
+
+    // The newer commit fails in step two: the rest is skipped, the lock is given back.
+    let (outcome, detail, _) = start(bad.clone(), "deploy", None).await;
+    assert_eq!(outcome.status, "failed");
+    assert_eq!(outcome.error.as_deref(), Some("'two' failed: Command exited with status 4"));
+    assert_eq!(statuses(&detail), "checkout=success one=success two=failed three=skipped");
+    assert!(detail.steps[1].log.as_deref().unwrap().ends_with("v2"));
+    assert!(detail.steps[2].log.as_deref().unwrap().starts_with("before\n"));
+    let client = clusters.get(&pool, "live").await.unwrap().client.clone();
+    assert_eq!(lease::status(&client, TEST_NAMESPACE, "scratch-deploy").await.unwrap(), None);
+
+    // One step again, on what is checked out.
+    let (outcome, detail, _) = start(bad.clone(), "step", Some("one")).await;
+    assert_eq!(outcome.status, "success");
+    assert_eq!(statuses(&detail), "one=success");
+
+    // A changed tracked file stops the checkout before it moves anything.
+    std::fs::write(repo.join("marker.txt"), "edited by hand\n").unwrap();
+    let (outcome, detail, _) = start(good.clone(), "deploy", None).await;
+    assert_eq!(outcome.status, "failed");
+    assert!(detail.steps[0].log.as_deref().unwrap().contains("uncommitted changes"));
+    assert_eq!(std::fs::read_to_string(repo.join("marker.txt")).unwrap(), "edited by hand\n");
+    std::fs::write(repo.join("marker.txt"), "v2\n").unwrap();
+
+    // Someone else deploying: the run does not start a single step.
+    let held = lease::acquire(&client, TEST_NAMESPACE, "scratch-deploy", "ci:run-7").await.unwrap();
+    let (outcome, detail, _) = start(good, "deploy", None).await;
+    assert_eq!(outcome.status, "failed");
+    assert!(outcome.error.unwrap().contains("ci:run-7"));
+    assert!(detail.steps.iter().all(|s| s.status == "skipped"));
+    held.release().await;
+
+    // A data action of kind `exec` runs in a ready pod that matches its selector.
+    let action = loaded.profile.data.iter().find(|a| a.id == "uname").unwrap();
+    let output = crate::dataops::exec_in_pod(&client, action).await.unwrap();
+    assert!(output.ok);
+    assert_eq!(output.output.trim(), "Linux");
+
+    std::fs::remove_dir_all(repo).unwrap();
+}
+
+#[tokio::test]
+#[ignore]
+async fn live_14_reads_the_platform_profile() {
+    let Ok(repo) = std::env::var("PANEL_TEST_REPO") else {
+        println!("PANEL_TEST_REPO not set: skipped");
+        return;
+    };
+    let pool = pool().await;
+    let mut cluster = cluster();
+    cluster.repo_path = Some(repo);
+    let loaded = crate::profile::load(&pool, &cluster, None).await.unwrap();
+    let pipeline = loaded.profile.pipeline.unwrap();
+    assert!(pipeline.steps.iter().any(|s| s.rollback.as_deref() == Some("none")));
+    let monitoring = loaded.profile.monitoring.unwrap();
+
+    // Every chart query in the profile is one Prometheus accepts.
+    let conn = conn().await;
+    for panel in &monitoring.panels {
+        let answer: serde_json::Value = http::json(
+            &conn.client,
+            monitoring.prometheus.as_ref().unwrap(),
+            "GET",
+            &format!("/api/v1/query?query={}", http::encode(&panel.query)),
+            &[],
+            None,
+        )
+        .await
+        .unwrap();
+        assert_eq!(answer["status"], "success", "{}: {answer}", panel.title);
+        println!("{}: {} series", panel.title, answer["data"]["result"].as_array().unwrap().len());
+    }
+    println!("profile from {}: {} steps, {} tunnels, {} data actions", loaded.source, pipeline.steps.len(), loaded.profile.tunnels.len(), loaded.profile.data.len());
+}
+
+/// The production path: the API is reached through an SSH tunnel to a server, the kubeconfig
+/// is read on that server, and pipeline commands run there. Needs an sshd that can reach the
+/// API (PANEL_TEST_SSH_PORT on 127.0.0.1, PANEL_TEST_SSH_KEY = a private key file for root,
+/// `/root/kubeconfig` and a git repository in `/root/repo` on it).
+#[tokio::test]
+#[ignore]
+async fn live_20_reaches_the_cluster_through_an_ssh_tunnel() {
+    use crate::cluster::model::ACCESS_SSH_TUNNEL;
+    use crate::pipeline::executor::Executor;
+    use crate::pipeline::runner::{self, Observer};
+
+    let (Ok(port), Ok(key)) = (std::env::var("PANEL_TEST_SSH_PORT"), std::env::var("PANEL_TEST_SSH_KEY")) else {
+        println!("PANEL_TEST_SSH_PORT / PANEL_TEST_SSH_KEY not set: skipped");
+        return;
+    };
+    let pool = pool().await;
+    sqlx::query("INSERT INTO servers (id, name, host, port, username, auth_type, ssh_key_encrypted, created_at) VALUES ('s1', 'sshd', '127.0.0.1', ?, 'root', 'key', ?, '')")
+        .bind(port.parse::<i32>().unwrap())
+        .bind(std::fs::read(key).unwrap())
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let mut cluster = cluster();
+    cluster.access_kind = ACCESS_SSH_TUNNEL.to_string();
+    cluster.context = None;
+    cluster.server_id = Some("s1".to_string());
+    cluster.remote_kubeconfig_path = Some("/root/kubeconfig".to_string());
+    cluster.repo_path = Some("~/repo".to_string());
+
+    let conn = Arc::new(connect_once(&pool, cluster.clone()).await.unwrap());
+    assert!(conn.api_url.starts_with("https://127.0.0.1:"), "{}", conn.api_url);
+
+    // Ordinary calls, a watch (long-lived) and a port-forward (an upgraded connection) all
+    // travel through the one SSH tunnel.
+    let runtime = KubeRuntime { client: conn.client.clone(), namespaces: None };
+    let snapshot = runtime.workloads().await.unwrap();
+    assert!(snapshot.errors.is_empty() && snapshot.workloads.len() > 5);
+    let collector = Arc::new(Collector::default());
+    let emitter: Emitter = collector.clone();
+    let manager = WatchManager::default();
+    let handle = manager.ensure(conn.clone(), emitter).await;
+    until("metrics through the tunnel", || async { handle.metrics().is_some() }).await;
+    manager.stop("live").await;
+    let answer: serde_json::Value = http::json(
+        &conn.client,
+        &"monitoring/prometheus:9090".parse::<ServiceRef>().unwrap(),
+        "GET",
+        "/api/v1/query?query=up",
+        &[],
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(answer["status"], "success");
+
+    // The profile is read on the server as committed, and a step runs there.
+    let loaded = crate::profile::load(&pool, &cluster, None).await.unwrap();
+    assert_eq!(loaded.profile.name, "over-ssh");
+    assert!(loaded.source.contains("root@127.0.0.1"), "{}", loaded.source);
+    let executor = Executor::for_cluster(&pool, &cluster).await.unwrap();
+    let steps = runner::plan(loaded.profile.pipeline.as_ref().unwrap(), &executor, "~/repo", "v1.2.3", None).unwrap();
+
+    #[derive(Default)]
+    struct Lines(Vec<String>, Vec<String>);
+    #[async_trait::async_trait]
+    impl Observer for Lines {
+        async fn step_started(&mut self, _: &str) {}
+        fn line(&mut self, _: &str, line: &str) {
+            self.0.push(line.to_string());
+        }
+        async fn step_finished(&mut self, id: &str, status: &str, _: &str) {
+            self.1.push(format!("{id}={status}"));
+        }
+    }
+    let mut lines = Lines::default();
+    let outcome = runner::execute(&steps, &executor, &mut lines, &std::sync::atomic::AtomicBool::new(false)).await;
+    assert_eq!(outcome.error, None);
+    assert_eq!(lines.1, ["hello=success"]);
+    assert!(lines.0.iter().any(|l| l.starts_with("hello from ") && l.ends_with("v=v1.2.3")), "{:?}", lines.0);
+    println!("through SSH: {} workloads; step said: {:?}", snapshot.workloads.len(), lines.0);
+}

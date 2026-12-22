@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { InteractiveTerminal } from "@/components/InteractiveTerminal";
+import { Button } from "@/components/Button";
 
 interface Props {
   serverId: string;
@@ -52,8 +53,8 @@ export function TerminalTabs({ serverId }: Props) {
           >
             <span>{s.label}</span>
             {sessions.length > 1 && (
-              <button
-                type="button"
+              <Button
+                variant="plain"
                 onClick={(e) => {
                   e.stopPropagation();
                   closeSession(s.id);
@@ -62,18 +63,18 @@ export function TerminalTabs({ serverId }: Props) {
                 title="Close session"
               >
                 ✕
-              </button>
+              </Button>
             )}
           </div>
         ))}
-        <button
-          type="button"
+        <Button
+          variant="plain"
           onClick={addSession}
           className="px-2.5 py-1.5 rounded-t-lg text-gray-500 dark:text-gray-400 hover:bg-white/10 hover:text-gray-800 dark:hover:text-white text-lg leading-none"
           title="New session"
         >
           +
-        </button>
+        </Button>
       </div>
 
       {sessions.map((s) => (

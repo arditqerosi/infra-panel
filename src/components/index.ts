@@ -15,3 +15,5 @@ export { DiscoverProjectsModal } from "@/components/DiscoverProjectsModal";
 export { DeployLogModal } from "@/components/DeployLogModal";
 export { CronJobsPanel } from "@/components/CronJobsPanel";
 export { SearchInput } from "@/components/SearchInput";
+export { Select } from "@/components/Select";
+export { TextField } from "@/components/TextField";

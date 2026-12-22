@@ -25,5 +25,8 @@ async fn run_migrations(pool: &DbPool) -> Result<()> {
     crate::project::repository::migrate(pool).await?;
     crate::deployment::repository::migrate(pool).await?;
     crate::dns::repository::migrate(pool).await?;
+    crate::cluster::repository::migrate(pool).await?;
+    crate::audit::migrate(pool).await?;
+    crate::pipeline::repository::migrate(pool).await?;
     Ok(())
 }

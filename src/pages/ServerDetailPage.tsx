@@ -12,6 +12,7 @@ import {
   DiscoverProjectsModal,
   CronJobsPanel,
 } from "@/components";
+import { ContainersPanel } from "@/components/infra/ContainersPanel";
 
 export function ServerDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -167,6 +168,10 @@ export function ServerDetailPage() {
         onImport={handleProjectImported}
         onClose={() => setShowDiscover(false)}
       />
+
+      <div className="mt-8">
+        <ContainersPanel serverId={id!} />
+      </div>
 
       <div className="mt-8 mb-4">
         <CronJobsPanel serverId={id!} />

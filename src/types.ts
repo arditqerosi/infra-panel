@@ -123,3 +123,402 @@ export interface UpdateCronJob {
   schedule: string;
   command: string;
 }
+
+// ---- Infrastructure panel ----
+
+export type AccessKind = "kubeconfig" | "ssh_tunnel";
+export type Environment = "production" | "staging" | "local";
+
+export interface Cluster {
+  id: string;
+  name: string;
+  access_kind: AccessKind;
+  kubeconfig_path?: string | null;
+  context?: string | null;
+  server_id?: string | null;
+  remote_kubeconfig_path?: string | null;
+  environment: Environment;
+  read_only: boolean;
+  repo_path?: string | null;
+  profile_path: string;
+  namespaces?: string | null;
+  created_at: string;
+}
+
+export interface SaveCluster {
+  id?: string;
+  name: string;
+  access_kind: AccessKind;
+  kubeconfig_path?: string | null;
+  context?: string | null;
+  server_id?: string | null;
+  remote_kubeconfig_path?: string | null;
+  /** `ssh_tunnel` only: pasted kubeconfig text, kept in the OS keychain. */
+  kubeconfig?: string | null;
+  environment: Environment;
+  read_only: boolean;
+  repo_path?: string | null;
+  profile_path?: string | null;
+  namespaces?: string | null;
+}
+
+export interface ClusterStatus {
+  version: string;
+  nodes: number;
+  api_url: string;
+}
+
+export interface KubeContext {
+  name: string;
+  cluster: string;
+  current: boolean;
+}
+
+/** What a runtime command acts on: a Kubernetes cluster or a Compose server. */
+export interface Scope {
+  kind: "cluster" | "server";
+  id: string;
+}
+
+export interface Autoscaler {
+  kind: string;
+  name: string;
+  min?: number | null;
+  max?: number | null;
+  current?: number | null;
+  desired?: number | null;
+  paused: boolean;
+}
+
+export interface ContainerInfo {
+  name: string;
+  image: string;
+  ready: boolean;
+  restarts: number;
+  state: string;
+  cpu_request_m?: number | null;
+  cpu_limit_m?: number | null;
+  mem_request?: number | null;
+  mem_limit?: number | null;
+}
+
+export interface Instance {
+  id: string;
+  name: string;
+  namespace: string;
+  status: string;
+  ready: boolean;
+  restarts: number;
+  node?: string | null;
+  ip?: string | null;
+  started_at?: string | null;
+  containers: ContainerInfo[];
+}
+
+export interface Workload {
+  id: string;
+  kind: string;
+  namespace: string;
+  name: string;
+  desired: number;
+  ready: number;
+  updated: number;
+  available: number;
+  status: string;
+  status_detail?: string | null;
+  images: string[];
+  restarts: number;
+  created_at?: string | null;
+  scalable: boolean;
+  restartable: boolean;
+  schedule?: string | null;
+  owner?: string | null;
+  autoscaler?: Autoscaler | null;
+  instances: Instance[];
+}
+
+export interface EventInfo {
+  kind: string;
+  reason: string;
+  message: string;
+  object_kind: string;
+  object_name: string;
+  namespace: string;
+  count: number;
+  at?: string | null;
+}
+
+export interface NodeInfo {
+  name: string;
+  ready: boolean;
+  schedulable: boolean;
+  roles: string[];
+  version: string;
+  cpu_capacity_m?: number | null;
+  mem_capacity?: number | null;
+  pods: number;
+  created_at?: string | null;
+}
+
+export interface Snapshot {
+  at: string;
+  workloads: Workload[];
+  events: EventInfo[];
+  nodes: NodeInfo[];
+  namespaces: string[];
+  errors: string[];
+}
+
+export interface NodeUsage {
+  name: string;
+  cpu_m?: number | null;
+  cpu_capacity_m?: number | null;
+  mem_bytes?: number | null;
+  mem_capacity?: number | null;
+  disk_used?: number | null;
+  disk_capacity?: number | null;
+  load?: number | null;
+}
+
+export interface InstanceUsage {
+  namespace: string;
+  name: string;
+  workload_id?: string | null;
+  cpu_m: number;
+  mem_bytes: number;
+  cpu_request_m?: number | null;
+  cpu_limit_m?: number | null;
+  mem_request?: number | null;
+  mem_limit?: number | null;
+  containers: { name: string; cpu_m: number; mem_bytes: number }[];
+}
+
+export interface MetricsSnapshot {
+  at: string;
+  nodes: NodeUsage[];
+  instances: InstanceUsage[];
+  error?: string | null;
+}
+
+export interface LogBatch {
+  lines: string[];
+  done: boolean;
+  error?: string | null;
+}
+
+export interface TunnelInfo {
+  id: string;
+  scope_id: string;
+  name: string;
+  kind: string;
+  target: string;
+  local_port: number;
+  connections: number;
+  last_error?: string | null;
+  opened_at: string;
+}
+
+export interface AuditEntry {
+  id: string;
+  at: string;
+  scope_kind: string;
+  scope_id: string;
+  action: string;
+  target: string;
+  detail?: string | null;
+  ok: boolean;
+  error?: string | null;
+}
+
+export interface KeyInfo {
+  name: string;
+  bytes: number;
+}
+
+export interface SecretInfo {
+  namespace: string;
+  name: string;
+  kind: string;
+  keys: KeyInfo[];
+  created_at?: string | null;
+}
+
+export interface ConfigMapInfo {
+  namespace: string;
+  name: string;
+  keys: KeyInfo[];
+  created_at?: string | null;
+}
+
+export interface PolicyRule {
+  namespace: string;
+  policy: string;
+  target: string;
+  direction: string;
+  peers: string[];
+  ports: string[];
+  deny_all: boolean;
+}
+
+export interface IngressInfo {
+  namespace: string;
+  name: string;
+  class?: string | null;
+  hosts: string[];
+  tls_secrets: string[];
+  routes: string[];
+  addresses: string[];
+}
+
+export interface CertificateInfo {
+  namespace: string;
+  name: string;
+  dns_names: string[];
+  secret: string;
+  issuer: string;
+  ready: boolean;
+  not_after?: string | null;
+}
+
+export interface LockInfo {
+  holder: string;
+  since?: string | null;
+  expired: boolean;
+}
+
+export interface ServiceRef {
+  namespace: string;
+  service: string;
+  port: number;
+}
+
+export interface ProfileStep {
+  id: string;
+  name?: string | null;
+  run: string;
+  rollback?: string | null;
+}
+
+export interface ProfilePanel {
+  title: string;
+  query: string;
+  unit?: string | null;
+  legend?: string | null;
+}
+
+export interface DataAction {
+  id: string;
+  name: string;
+  description?: string | null;
+  kind: string;
+  write: boolean;
+}
+
+export interface Profile {
+  name: string;
+  namespaces: string[];
+  versions?: { source: string; branch: string; images: string[] } | null;
+  pipeline?: {
+    checkout: boolean;
+    lock?: { namespace: string; name: string } | null;
+    steps: ProfileStep[];
+  } | null;
+  tunnels: { name: string; service: ServiceRef; local_port?: number | null; open?: string | null }[];
+  monitoring?: {
+    prometheus?: ServiceRef | null;
+    alertmanager?: ServiceRef | null;
+    errors?: { service: ServiceRef; organization: string } | null;
+    panels: ProfilePanel[];
+  } | null;
+  data: DataAction[];
+}
+
+export interface LoadedProfile {
+  profile: Profile;
+  source: string;
+}
+
+export interface Version {
+  id: string;
+  label: string;
+  subject: string;
+  author: string;
+  at: string;
+  current: boolean;
+}
+
+export interface ImageCheck {
+  image: string;
+  tag: string;
+  present: boolean;
+  error?: string | null;
+}
+
+export type RunKind = "deploy" | "rollback" | "step";
+
+export interface PipelineRun {
+  id: string;
+  cluster_id: string;
+  version: string;
+  kind: RunKind;
+  status: string;
+  started_at: string;
+  finished_at?: string | null;
+  error?: string | null;
+}
+
+export interface PipelineStep {
+  run_id: string;
+  step_id: string;
+  position: number;
+  name: string;
+  status: string;
+  started_at?: string | null;
+  finished_at?: string | null;
+  log?: string | null;
+}
+
+export interface RunDetail {
+  run: PipelineRun;
+  steps: PipelineStep[];
+}
+
+export interface PipelineEvent {
+  step_id?: string | null;
+  status?: string | null;
+  line?: string | null;
+  done: boolean;
+  error?: string | null;
+}
+
+export interface Series {
+  labels: Record<string, string>;
+  points: [number, number][];
+}
+
+export interface Alert {
+  fingerprint: string;
+  name: string;
+  severity: string;
+  state: string;
+  summary: string;
+  description: string;
+  labels: Record<string, string>;
+  starts_at: string;
+}
+
+export interface ErrorIssue {
+  id: string;
+  title: string;
+  culprit: string;
+  level: string;
+  count: number;
+  first_seen: string;
+  last_seen: string;
+  project: string;
+}
+
+export interface ActionOutput {
+  ok: boolean;
+  output: string;
+}

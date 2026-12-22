@@ -1,0 +1,133 @@
+import { invoke } from "@tauri-apps/api/core";
+import type {
+  ActionOutput,
+  Alert,
+  AuditEntry,
+  CertificateInfo,
+  Cluster,
+  ClusterStatus,
+  ConfigMapInfo,
+  ErrorIssue,
+  ImageCheck,
+  IngressInfo,
+  KubeContext,
+  LoadedProfile,
+  LockInfo,
+  MetricsSnapshot,
+  PipelineRun,
+  PolicyRule,
+  RunDetail,
+  RunKind,
+  SaveCluster,
+  Scope,
+  SecretInfo,
+  Series,
+  ServiceRef,
+  Snapshot,
+  TunnelInfo,
+  Version,
+} from "@/types";
+
+/** One place for the infrastructure panel's backend calls, so a renamed argument breaks here. */
+export const api = {
+  listClusters: () => invoke<Cluster[]>("list_clusters"),
+  getCluster: (id: string) => invoke<Cluster>("get_cluster", { id }),
+  saveCluster: (data: SaveCluster) => invoke<Cluster>("save_cluster", { data }),
+  deleteCluster: (id: string) => invoke<void>("delete_cluster", { id }),
+  disconnectCluster: (id: string) => invoke<void>("disconnect_cluster", { id }),
+  testCluster: (id: string) => invoke<ClusterStatus>("test_cluster", { id }),
+  listKubeContexts: (path?: string) => invoke<KubeContext[]>("list_kube_contexts", { path }),
+  secretStoreAvailable: () => invoke<boolean>("secret_store_available"),
+
+  watchCluster: (clusterId: string) => invoke<Snapshot>("watch_cluster", { clusterId }),
+  clusterMetrics: (clusterId: string) =>
+    invoke<MetricsSnapshot | null>("cluster_metrics", { clusterId }),
+  workloads: (scope: Scope) => invoke<Snapshot>("runtime_workloads", { scope }),
+  metrics: (scope: Scope) => invoke<MetricsSnapshot>("runtime_metrics", { scope }),
+
+  restart: (scope: Scope, workloadId: string) =>
+    invoke<void>("runtime_restart", { scope, workloadId }),
+  scale: (scope: Scope, workloadId: string, replicas: number) =>
+    invoke<void>("runtime_scale", { scope, workloadId, replicas }),
+  deletePod: (clusterId: string, namespace: string, name: string) =>
+    invoke<void>("delete_pod", { clusterId, namespace, name }),
+  rerunJob: (clusterId: string, workloadId: string) =>
+    invoke<void>("rerun_job", { clusterId, workloadId }),
+  pauseAutoscaler: (clusterId: string, workloadId: string, replicas: number) =>
+    invoke<void>("pause_autoscaler", { clusterId, workloadId, replicas }),
+  resumeAutoscaler: (clusterId: string, workloadId: string) =>
+    invoke<void>("resume_autoscaler", { clusterId, workloadId }),
+
+  logsStart: (
+    scope: Scope,
+    sessionId: string,
+    target: { instance: string; namespace?: string; container?: string; tail?: number; previous: boolean },
+  ) => invoke<void>("runtime_logs_start", { scope, sessionId, target }),
+  logsStop: (sessionId: string) => invoke<void>("runtime_logs_stop", { sessionId }),
+  shellStart: (
+    scope: Scope,
+    sessionId: string,
+    target: { instance: string; namespace?: string; container?: string; cols: number; rows: number },
+  ) => invoke<void>("runtime_shell_start", { scope, sessionId, target }),
+
+  listSecrets: (clusterId: string) => invoke<SecretInfo[]>("list_secrets", { clusterId }),
+  listConfigMaps: (clusterId: string) => invoke<ConfigMapInfo[]>("list_configmaps", { clusterId }),
+  configMapValue: (clusterId: string, namespace: string, name: string, key: string) =>
+    invoke<string>("get_configmap_value", { clusterId, namespace, name, key }),
+  listNetworkPolicies: (clusterId: string) =>
+    invoke<PolicyRule[]>("list_network_policies", { clusterId }),
+  listIngresses: (clusterId: string) => invoke<IngressInfo[]>("list_ingresses", { clusterId }),
+  listCertificates: (clusterId: string) =>
+    invoke<CertificateInfo[]>("list_certificates", { clusterId }),
+
+  openTunnel: (clusterId: string, name: string, service: string, localPort?: number) =>
+    invoke<TunnelInfo>("open_tunnel", { clusterId, name, service, localPort }),
+  listTunnels: (scopeId?: string) => invoke<TunnelInfo[]>("list_tunnels", { scopeId }),
+  closeTunnel: (id: string) => invoke<void>("close_tunnel", { id }),
+
+  getProfile: (clusterId: string, version?: string) =>
+    invoke<LoadedProfile>("get_profile", { clusterId, version }),
+  listVersions: (clusterId: string) => invoke<Version[]>("list_versions", { clusterId }),
+  checkVersionImages: (clusterId: string, version: string) =>
+    invoke<ImageCheck[]>("check_version_images", { clusterId, version }),
+  setRegistryCredentials: (clusterId: string, username: string, token: string) =>
+    invoke<void>("set_registry_credentials", { clusterId, username, token }),
+  hasRegistryCredentials: (clusterId: string) =>
+    invoke<boolean>("has_registry_credentials", { clusterId }),
+  startPipeline: (
+    clusterId: string,
+    version: string,
+    kind: RunKind,
+    onlyStep?: string,
+    skipImageCheck?: boolean,
+    runId?: string,
+  ) =>
+    invoke<PipelineRun>("start_pipeline", { clusterId, version, kind, onlyStep, skipImageCheck, runId }),
+  stopPipeline: (runId: string) => invoke<void>("stop_pipeline", { runId }),
+  listPipelineRuns: (clusterId: string) =>
+    invoke<PipelineRun[]>("list_pipeline_runs", { clusterId }),
+  getPipelineRun: (runId: string) => invoke<RunDetail>("get_pipeline_run", { runId }),
+  deployLockStatus: (clusterId: string) =>
+    invoke<LockInfo | null>("deploy_lock_status", { clusterId }),
+  forceReleaseDeployLock: (clusterId: string) =>
+    invoke<void>("force_release_deploy_lock", { clusterId }),
+
+  prometheusRange: (clusterId: string, query: string, minutes: number) =>
+    invoke<Series[]>("prometheus_range", { clusterId, query, minutes }),
+  listAlerts: (clusterId: string) => invoke<Alert[]>("list_alerts", { clusterId }),
+  silenceAlert: (clusterId: string, labels: Record<string, string>, minutes: number, comment: string) =>
+    invoke<string>("silence_alert", { clusterId, labels, minutes, comment }),
+  setErrorsToken: (clusterId: string, token: string) =>
+    invoke<void>("set_errors_token", { clusterId, token }),
+  hasErrorsToken: (clusterId: string) => invoke<boolean>("has_errors_token", { clusterId }),
+  listErrors: (clusterId: string) => invoke<ErrorIssue[]>("list_errors", { clusterId }),
+
+  runDataAction: (clusterId: string, actionId: string) =>
+    invoke<ActionOutput>("run_data_action", { clusterId, actionId }),
+  listAudit: (scopeId?: string, limit?: number) =>
+    invoke<AuditEntry[]>("list_audit", { scopeId, limit }),
+};
+
+export function serviceRef(ref: ServiceRef): string {
+  return `${ref.namespace}/${ref.service}:${ref.port}`;
+}

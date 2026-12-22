@@ -1,15 +1,39 @@
+mod audit;
+mod cluster;
 mod cron;
+mod dataops;
 mod db;
 mod deployment;
 mod dns;
 mod error;
+mod events;
+mod k8s;
+mod monitoring;
+mod pipeline;
+mod profile;
 mod project;
+mod runtime;
+mod secrets;
 mod server;
 mod session;
 mod ssh;
+mod tunnel;
+
+#[cfg(test)]
+mod live_tests;
 
 use session::{create_pty_session_manager, create_session_manager};
+use std::path::PathBuf;
 use tauri::Manager;
+
+/// Where the database lives. `DEPLOYMENT_DATA_DIR` points a development run at a scratch folder
+/// so it never opens the real one.
+fn data_dir(app: &tauri::AppHandle) -> PathBuf {
+    match std::env::var("DEPLOYMENT_DATA_DIR") {
+        Ok(dir) if !dir.is_empty() => PathBuf::from(dir),
+        _ => app.path().app_data_dir().expect("Failed to get app data dir"),
+    }
+}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -18,17 +42,23 @@ pub fn run() {
         .setup(|app| {
             let app_handle = app.handle().clone();
             tauri::async_runtime::block_on(async move {
-                let app_data_dir = app_handle
-                    .path()
-                    .app_data_dir()
-                    .expect("Failed to get app data dir");
-                let pool = db::init_db(app_data_dir)
+                let app_data_dir = data_dir(&app_handle);
+                let _ = std::fs::create_dir_all(&app_data_dir);
+                ssh::known_hosts::init(&app_data_dir);
+                let pool = db::init_db(app_data_dir.clone())
                     .await
                     .expect("Failed to initialize database");
+                server::service::migrate_credentials(&pool, &app_data_dir.join("deployment.db")).await;
                 app_handle.manage(pool);
             });
             app.manage(create_session_manager());
             app.manage(create_pty_session_manager());
+            app.manage(cluster::service::SharedClusterManager::default());
+            app.manage(k8s::watch::SharedWatchManager::default());
+            app.manage(tunnel::SharedTunnelManager::default());
+            app.manage(runtime::shell::SharedShellManager::default());
+            app.manage(runtime::SharedStreamRegistry::default());
+            app.manage(pipeline::SharedPipelineRegistry::default());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -67,6 +97,59 @@ pub fn run() {
             dns::add_dns_record,
             dns::update_dns_record,
             dns::delete_dns_record,
+            audit::list_audit,
+            cluster::list_clusters,
+            cluster::get_cluster,
+            cluster::save_cluster,
+            cluster::delete_cluster,
+            cluster::disconnect_cluster,
+            cluster::test_cluster,
+            cluster::list_kube_contexts,
+            cluster::cluster_namespaces,
+            cluster::secret_store_available,
+            runtime::runtime_workloads,
+            runtime::runtime_metrics,
+            runtime::runtime_logs_start,
+            runtime::runtime_logs_stop,
+            runtime::runtime_shell_start,
+            runtime::shell_write,
+            runtime::shell_resize,
+            runtime::shell_close,
+            runtime::runtime_restart,
+            runtime::runtime_scale,
+            k8s::watch_cluster,
+            k8s::cluster_metrics,
+            k8s::delete_pod,
+            k8s::rerun_job,
+            k8s::pause_autoscaler,
+            k8s::resume_autoscaler,
+            k8s::list_secrets,
+            k8s::list_configmaps,
+            k8s::get_configmap_value,
+            k8s::list_network_policies,
+            k8s::list_ingresses,
+            k8s::list_certificates,
+            tunnel::open_tunnel,
+            tunnel::list_tunnels,
+            tunnel::close_tunnel,
+            profile::get_profile,
+            pipeline::list_versions,
+            pipeline::check_version_images,
+            pipeline::set_registry_credentials,
+            pipeline::has_registry_credentials,
+            pipeline::start_pipeline,
+            pipeline::stop_pipeline,
+            pipeline::list_pipeline_runs,
+            pipeline::get_pipeline_run,
+            pipeline::deploy_lock_status,
+            pipeline::force_release_deploy_lock,
+            monitoring::prometheus_range,
+            monitoring::list_alerts,
+            monitoring::silence_alert,
+            monitoring::set_errors_token,
+            monitoring::has_errors_token,
+            monitoring::list_errors,
+            dataops::run_data_action,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

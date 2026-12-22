@@ -1,0 +1,88 @@
+use crate::events::Emitter;
+use crate::runtime::shell::{ShellHandle, ShellInput};
+use k8s_openapi::api::core::v1::Pod;
+use kube::api::{AttachParams, TerminalSize};
+use kube::{Api, Client};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
+
+/// bash when the image has it, sh otherwise.
+const SHELL: &str = "command -v bash >/dev/null 2>&1 && exec bash || exec sh";
+
+pub async fn start(
+    client: Client,
+    namespace: &str,
+    pod: &str,
+    container: Option<String>,
+    cols: u16,
+    rows: u16,
+    emitter: Emitter,
+    session_id: String,
+) -> Result<ShellHandle, String> {
+    let mut params = AttachParams::interactive_tty();
+    if let Some(container) = container {
+        params = params.container(container);
+    }
+    let mut process = Api::<Pod>::namespaced(client, namespace)
+        .exec(pod, vec!["sh", "-c", SHELL], &params)
+        .await
+        .map_err(|e| format!("Could not open a shell in {pod}: {e}"))?;
+
+    let mut stdin = process.stdin().ok_or("The shell has no input")?;
+    let mut stdout = process.stdout().ok_or("The shell has no output")?;
+    let mut size = process.terminal_size();
+    if let Some(size) = size.as_mut() {
+        let _ = futures::SinkExt::send(size, TerminalSize { width: cols, height: rows }).await;
+    }
+
+    let cancel = CancellationToken::new();
+    let (input, mut inputs) = mpsc::channel::<ShellInput>(64);
+
+    let output_event = format!("pty-output-{session_id}");
+    let exit_event = format!("pty-exit-{session_id}");
+    let reader_cancel = cancel.clone();
+    tokio::spawn(async move {
+        let mut buf = [0u8; 8192];
+        loop {
+            let read = tokio::select! {
+                _ = reader_cancel.cancelled() => break,
+                read = stdout.read(&mut buf) => read,
+            };
+            match read {
+                Ok(0) | Err(_) => break,
+                Ok(n) => emitter.emit_json(&output_event, serde_json::json!(&buf[..n])),
+            }
+        }
+        emitter.emit_json(&exit_event, serde_json::Value::Null);
+        reader_cancel.cancel();
+    });
+
+    let writer_cancel = cancel.clone();
+    tokio::spawn(async move {
+        // Owns the process: dropping it closes the connection to the pod.
+        let _process = process;
+        loop {
+            let input = tokio::select! {
+                _ = writer_cancel.cancelled() => break,
+                input = inputs.recv() => input,
+            };
+            match input {
+                Some(ShellInput::Data(data)) => {
+                    if stdin.write_all(&data).await.is_err() || stdin.flush().await.is_err() {
+                        break;
+                    }
+                }
+                Some(ShellInput::Resize(cols, rows)) => {
+                    if let Some(size) = size.as_mut() {
+                        let _ = futures::SinkExt::send(size, TerminalSize { width: cols, height: rows }).await;
+                    }
+                }
+                None => break,
+            }
+        }
+        writer_cancel.cancel();
+    });
+
+    Ok(ShellHandle { input, cancel })
+}

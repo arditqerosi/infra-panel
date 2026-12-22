@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { CronJob } from "@/types";
-import { Button, Card, Spinner } from "@/components";
+import { Button, Card, Spinner, TextField } from "@/components";
 
 interface Props {
   serverId: string;
@@ -148,11 +148,11 @@ export function CronJobsPanel({ serverId }: Props) {
               <div className="flex flex-col gap-2">
                 <div className="flex gap-2">
                   <div className="w-48">
-                    <input
-                      className="w-full px-3 py-2 text-sm rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-800 dark:text-white font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    <TextField
+                      mono
                       placeholder="*/5 * * * *"
                       value={newForm.schedule}
-                      onChange={(e) => setNewForm({ ...newForm, schedule: e.target.value })}
+                      onChange={(value) => setNewForm({ ...newForm, schedule: value })}
                     />
                     {newForm.schedule && (
                       <p className="mt-1 text-xs text-indigo-500 dark:text-indigo-400 font-medium">
@@ -160,11 +160,12 @@ export function CronJobsPanel({ serverId }: Props) {
                       </p>
                     )}
                   </div>
-                  <input
-                    className="flex-1 px-3 py-2 text-sm rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-800 dark:text-white font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  <TextField
+                    mono
+                    className="flex-1"
                     placeholder="/path/to/script.sh >> /var/log/job.log 2>&1"
                     value={newForm.command}
-                    onChange={(e) => setNewForm({ ...newForm, command: e.target.value })}
+                    onChange={(value) => setNewForm({ ...newForm, command: value })}
                   />
                 </div>
                 <div className="flex gap-2 justify-end">
@@ -194,10 +195,10 @@ export function CronJobsPanel({ serverId }: Props) {
                     <div className="flex flex-col gap-2">
                       <div className="flex gap-2">
                         <div className="w-48">
-                          <input
-                            className="w-full px-3 py-2 text-sm rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-800 dark:text-white font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                          <TextField
+                            mono
                             value={editForm.schedule}
-                            onChange={(e) => setEditForm({ ...editForm, schedule: e.target.value })}
+                            onChange={(value) => setEditForm({ ...editForm, schedule: value })}
                           />
                           {editForm.schedule && (
                             <p className="mt-1 text-xs text-indigo-500 dark:text-indigo-400 font-medium">
@@ -205,10 +206,11 @@ export function CronJobsPanel({ serverId }: Props) {
                             </p>
                           )}
                         </div>
-                        <input
-                          className="flex-1 px-3 py-2 text-sm rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-800 dark:text-white font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                        <TextField
+                          mono
+                          className="flex-1"
                           value={editForm.command}
-                          onChange={(e) => setEditForm({ ...editForm, command: e.target.value })}
+                          onChange={(value) => setEditForm({ ...editForm, command: value })}
                         />
                       </div>
                       <div className="flex gap-2 justify-end">

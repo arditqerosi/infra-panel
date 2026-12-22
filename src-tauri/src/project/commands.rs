@@ -1,7 +1,6 @@
 use crate::db::DbPool;
 use crate::error::{map_err, CmdResult};
 use crate::project::model::{CreateProject, DiscoveredProject, Project, UpdateProject};
-use crate::project::service;
 use crate::server::model::Server;
 use crate::server::service::ssh_connect;
 use chrono::Utc;
@@ -148,5 +147,5 @@ pub async fn discover_projects(
         .map_err(map_err)?
         .ok_or_else(|| "Server not found".to_string())?;
     let conn = ssh_connect(&server).await?;
-    service::discover(&conn).await
+    crate::runtime::compose::discover(&conn).await
 }

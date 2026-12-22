@@ -4,8 +4,10 @@ import { invoke } from "@tauri-apps/api/core";
 import { DnsRecord } from "@/types";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
+import { Select } from "@/components/Select";
 import { Spinner } from "@/components/Spinner";
 import { SearchInput } from "@/components/SearchInput";
+import { TextField } from "@/components/TextField";
 
 const PAGE_SIZE = 25;
 
@@ -188,27 +190,21 @@ export function DnsDomainPage() {
                 <label className="block text-sm font-medium text-gray-900 dark:text-gray-300 mb-1">
                   Type
                 </label>
-                <select
-                  className="glass-input w-full"
+                <Select
                   value={form.record_type}
-                  onChange={(e) => setForm({ ...form, record_type: e.target.value })}
-                >
-                  {RECORD_TYPES.map((t) => (
-                    <option key={t} value={t}>
-                      {t}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(record_type) => setForm({ ...form, record_type })}
+                  options={RECORD_TYPES.map((t) => ({ value: t, label: t }))}
+                />
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-900 dark:text-gray-300 mb-1">
                   Name
                 </label>
-                <input
-                  className="glass-input w-full font-mono"
+                <TextField
+                  mono
                   placeholder="@ or subdomain"
                   value={form.name}
-                  onChange={(e) => setForm({ ...form, name: e.target.value })}
+                  onChange={(value) => setForm({ ...form, name: value })}
                   required
                 />
               </div>
@@ -217,8 +213,8 @@ export function DnsDomainPage() {
               <label className="block text-sm font-medium text-gray-900 dark:text-gray-300 mb-1">
                 Value
               </label>
-              <input
-                className="glass-input w-full font-mono"
+              <TextField
+                mono
                 placeholder={
                   form.record_type === "A"
                     ? "IP address e.g. 1.2.3.4"
@@ -231,7 +227,7 @@ export function DnsDomainPage() {
                     : "Value"
                 }
                 value={form.data}
-                onChange={(e) => setForm({ ...form, data: e.target.value })}
+                onChange={(value) => setForm({ ...form, data: value })}
                 required
               />
             </div>
@@ -240,12 +236,11 @@ export function DnsDomainPage() {
                 <label className="block text-sm font-medium text-gray-900 dark:text-gray-300 mb-1">
                   TTL (seconds)
                 </label>
-                <input
-                  className="glass-input w-full"
+                <TextField
                   type="number"
                   min={600}
                   value={form.ttl ?? 3600}
-                  onChange={(e) => setForm({ ...form, ttl: Number(e.target.value) })}
+                  onChange={(value) => setForm({ ...form, ttl: Number(value) })}
                 />
               </div>
               {needsPriority && (
@@ -253,16 +248,15 @@ export function DnsDomainPage() {
                   <label className="block text-sm font-medium text-gray-900 dark:text-gray-300 mb-1">
                     Priority
                   </label>
-                  <input
-                    className="glass-input w-full"
+                  <TextField
                     type="number"
                     min={0}
                     placeholder={String(defaultPriority)}
                     value={form.priority ?? ""}
-                    onChange={(e) =>
+                    onChange={(value) =>
                       setForm({
                         ...form,
-                        priority: e.target.value === "" ? undefined : Number(e.target.value),
+                        priority: value === "" ? undefined : Number(value),
                       })
                     }
                   />

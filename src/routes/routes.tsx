@@ -7,6 +7,18 @@ import {
   EditProjectPage,
   DnsPage,
   DnsDomainPage,
+  ClustersPage,
+  ClusterFormPage,
+  ClusterLayout,
+  OverviewTab,
+  WorkloadsTab,
+  MetricsTab,
+  AlertsTab,
+  DeployTab,
+  TunnelsTab,
+  ConfigTab,
+  DataTab,
+  AuditTab,
 } from "@/pages";
 
 export function Routers() {
@@ -18,6 +30,20 @@ export function Routers() {
       <Route path="/servers/:id" element={<ServerDetailPage />} />
       <Route path="/servers/:id/edit" element={<EditServerPage />} />
       <Route path="/servers/:id/projects/:projectId/edit" element={<EditProjectPage />} />
+      <Route path="/clusters" element={<ClustersPage />} />
+      <Route path="/clusters/add" element={<ClusterFormPage />} />
+      <Route path="/clusters/:id/edit" element={<ClusterFormPage />} />
+      <Route path="/clusters/:id" element={<ClusterLayout />}>
+        <Route index element={<OverviewTab />} />
+        <Route path="workloads" element={<WorkloadsTab />} />
+        <Route path="metrics" element={<MetricsTab />} />
+        <Route path="alerts" element={<AlertsTab />} />
+        <Route path="deploy" element={<DeployTab />} />
+        <Route path="tunnels" element={<TunnelsTab />} />
+        <Route path="config" element={<ConfigTab />} />
+        <Route path="data" element={<DataTab />} />
+        <Route path="audit" element={<AuditTab />} />
+      </Route>
       <Route path="/dns" element={<DnsPage />} />
       <Route path="/dns/:domain" element={<DnsDomainPage />} />
     </Routes>

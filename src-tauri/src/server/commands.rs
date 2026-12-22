@@ -52,6 +52,11 @@ pub async fn create_server(pool: State<'_, DbPool>, data: CreateServer) -> CmdRe
         _ => {}
     }
 
+    let ssh_key_encrypted =
+        ssh_key_encrypted.and_then(|key| service::stash(&service::key_account(&id), key));
+    let password_encrypted = password_encrypted
+        .and_then(|password| service::stash(&service::password_account(&id), password));
+
     sqlx::query(
         r#"INSERT INTO servers (id, name, host, port, username, auth_type, ssh_key_encrypted, password_encrypted, created_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"#,
@@ -84,11 +89,15 @@ pub async fn create_server(pool: State<'_, DbPool>, data: CreateServer) -> CmdRe
 
 #[tauri::command]
 pub async fn delete_server(pool: State<'_, DbPool>, id: String) -> CmdResult<()> {
+    if let Ok(server) = service::find(pool.inner(), &id).await {
+        crate::ssh::known_hosts::forget(&server.host, server.port as u16);
+    }
     sqlx::query("DELETE FROM servers WHERE id = ?")
         .bind(&id)
         .execute(pool.inner())
         .await
         .map_err(map_err)?;
+    service::forget(&id);
     Ok(())
 }
 
@@ -106,31 +115,28 @@ pub async fn update_server(pool: State<'_, DbPool>, data: UpdateServer) -> CmdRe
         AuthType::Password => "password",
     };
 
-    let ssh_key_encrypted = if let Some(ref key) = data.ssh_private_key {
-        if !key.is_empty() {
-            Some(service::encode_ssh_key(key, data.key_passphrase.as_deref())?)
-        } else {
-            existing.ssh_key_encrypted
-        }
-    } else {
-        existing.ssh_key_encrypted
+    let key_account = service::key_account(&data.id);
+    let password_account = service::password_account(&data.id);
+
+    // A new value goes to the keychain; without one the stored credential stays as it is.
+    let ssh_key_encrypted = match data.ssh_private_key.as_deref() {
+        Some(key) if !key.is_empty() => service::stash(
+            &key_account,
+            service::encode_ssh_key(key, data.key_passphrase.as_deref())?,
+        ),
+        _ => existing.ssh_key_encrypted,
     };
 
-    let password_encrypted = if let Some(ref pwd) = data.password {
-        if !pwd.is_empty() {
-            Some(pwd.as_bytes().to_vec())
-        } else {
-            existing.password_encrypted
-        }
-    } else {
-        existing.password_encrypted
+    let password_encrypted = match data.password.as_deref() {
+        Some(pwd) if !pwd.is_empty() => service::stash(&password_account, pwd.as_bytes().to_vec()),
+        _ => existing.password_encrypted,
     };
 
     match data.auth_type {
-        AuthType::Key if ssh_key_encrypted.is_none() => {
+        AuthType::Key if !service::has_secret(&key_account, &ssh_key_encrypted) => {
             return Err("SSH private key is required".to_string())
         }
-        AuthType::Password if password_encrypted.is_none() => {
+        AuthType::Password if !service::has_secret(&password_account, &password_encrypted) => {
             return Err("Password is required".to_string())
         }
         _ => {}

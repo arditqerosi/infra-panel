@@ -2,6 +2,7 @@ import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { AuthType, CreateServer, Server } from "@/types";
 import { Button } from "@/components/Button";
+import { TextField } from "@/components/TextField";
 
 interface Props {
   onServerAdded: (server: Server) => void;
@@ -47,13 +48,11 @@ export function AddServerForm({ onServerAdded, onCancel }: Props) {
         <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
           Server Name
         </label>
-        <input
-          type="text"
+        <TextField
           value={form.name}
-          onChange={(e) => setForm({ ...form, name: e.target.value })}
+          onChange={(value) => setForm({ ...form, name: value })}
           placeholder="My Contabo Server"
           required
-          className="w-full px-4 py-3 rounded-xl glass-input text-gray-800 dark:text-white placeholder-gray-400"
         />
       </div>
 
@@ -62,24 +61,22 @@ export function AddServerForm({ onServerAdded, onCancel }: Props) {
           <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
             Host / IP Address
           </label>
-          <input
-            type="text"
+          <TextField
+            mono
             value={form.host}
-            onChange={(e) => setForm({ ...form, host: e.target.value })}
+            onChange={(value) => setForm({ ...form, host: value })}
             placeholder="123.456.789.0"
             required
-            className="w-full px-4 py-3 rounded-xl glass-input text-gray-800 dark:text-white placeholder-gray-400 font-mono"
           />
         </div>
         <div>
           <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
             Port
           </label>
-          <input
+          <TextField
             type="number"
             value={form.port}
-            onChange={(e) => setForm({ ...form, port: Number(e.target.value) })}
-            className="w-full px-4 py-3 rounded-xl glass-input text-gray-800 dark:text-white text-center"
+            onChange={(value) => setForm({ ...form, port: Number(value) })}
           />
         </div>
       </div>
@@ -88,13 +85,12 @@ export function AddServerForm({ onServerAdded, onCancel }: Props) {
         <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
           Username
         </label>
-        <input
-          type="text"
+        <TextField
+          mono
           value={form.username}
-          onChange={(e) => setForm({ ...form, username: e.target.value })}
+          onChange={(value) => setForm({ ...form, username: value })}
           placeholder="root"
           required
-          className="w-full px-4 py-3 rounded-xl glass-input text-gray-800 dark:text-white placeholder-gray-400 font-mono"
         />
       </div>
 
@@ -117,15 +113,15 @@ export function AddServerForm({ onServerAdded, onCancel }: Props) {
           <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
             SSH Private Key
           </label>
-          <textarea
+          <TextField
+            mono
             value={form.ssh_private_key}
-            onChange={(e) =>
-              setForm({ ...form, ssh_private_key: e.target.value })
+            onChange={(value) =>
+              setForm({ ...form, ssh_private_key: value })
             }
             placeholder={"-----BEGIN OPENSSH PRIVATE KEY-----\n...\n-----END OPENSSH PRIVATE KEY-----"}
             required
             rows={8}
-            className="w-full px-4 py-3 rounded-xl glass-input text-gray-800 dark:text-white font-mono text-sm placeholder-gray-400 resize-none"
           />
           <p className="mt-2 text-xs text-gray-500 dark:text-gray-400 flex items-center gap-1">
             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -137,12 +133,11 @@ export function AddServerForm({ onServerAdded, onCancel }: Props) {
             <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
               Key Passphrase <span className="text-gray-400">(if encrypted)</span>
             </label>
-            <input
+            <TextField
               type="password"
               value={form.key_passphrase}
-              onChange={(e) => setForm({ ...form, key_passphrase: e.target.value })}
+              onChange={(value) => setForm({ ...form, key_passphrase: value })}
               placeholder="Leave empty if key has no passphrase"
-              className="w-full px-4 py-3 rounded-xl glass-input text-gray-800 dark:text-white placeholder-gray-400"
             />
           </div>
         </div>
@@ -151,13 +146,12 @@ export function AddServerForm({ onServerAdded, onCancel }: Props) {
           <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
             Password
           </label>
-          <input
+          <TextField
             type="password"
             value={form.password}
-            onChange={(e) => setForm({ ...form, password: e.target.value })}
+            onChange={(value) => setForm({ ...form, password: value })}
             placeholder="Enter server password"
             required
-            className="w-full px-4 py-3 rounded-xl glass-input text-gray-800 dark:text-white placeholder-gray-400"
           />
         </div>
       )}

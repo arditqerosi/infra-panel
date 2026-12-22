@@ -27,7 +27,7 @@ pub async fn run_deploy_task(
 
     log::emit(&app, &deployment_id, "Connected. Starting deployment...", false, false);
 
-    let deploy_script = build_deploy_script(&project);
+    let deploy_script = crate::runtime::compose::deploy_script(&project);
     let mut log_lines: Vec<String> = vec!["Connected. Starting deployment...".to_string()];
 
     let app_clone = app.clone();
@@ -79,26 +79,4 @@ pub async fn finalize_deploy(pool: &DbPool, deployment_id: &str, success: bool, 
     .bind(deployment_id)
     .execute(pool)
     .await;
-}
-
-pub fn build_deploy_script(project: &Project) -> String {
-    let mut script = String::new();
-    script.push_str(&format!("cd {} && ", project.deploy_path));
-    if let Some(ref pre) = project.pre_deploy {
-        script.push_str(&format!("{} && ", pre));
-    }
-    if project.repo_url.is_some() {
-        script.push_str(&format!(
-            "git fetch origin && \\\ngit reset --hard origin/{} && ",
-            project.branch
-        ));
-    }
-    script.push_str(&format!(
-        "docker compose -f {} pull && \\\ndocker compose -f {} down && \\\ndocker compose -f {} up -d --build",
-        project.compose_file, project.compose_file, project.compose_file
-    ));
-    if let Some(ref post) = project.post_deploy {
-        script.push_str(&format!(" && {}", post));
-    }
-    script
 }

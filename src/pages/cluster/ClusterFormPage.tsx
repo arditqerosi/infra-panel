@@ -1,0 +1,232 @@
+import { FormEvent, useEffect, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
+import { invoke } from "@tauri-apps/api/core";
+import { api } from "@/api";
+import { Button, Card, ConfirmModal, Select, TextField } from "@/components";
+import { fieldHint, fieldLabel } from "@/components/TextField";
+import { Notice } from "@/components/infra/bits";
+import type { KubeContext, SaveCluster, Server } from "@/types";
+
+const EMPTY: SaveCluster = {
+  name: "",
+  access_kind: "kubeconfig",
+  environment: "local",
+  read_only: false,
+  profile_path: "infra/panel.yaml",
+};
+
+
+export function ClusterFormPage() {
+  const { id } = useParams<{ id: string }>();
+  const navigate = useNavigate();
+  const [form, setForm] = useState<SaveCluster>(EMPTY);
+  const [contexts, setContexts] = useState<KubeContext[]>([]);
+  const [contextsError, setContextsError] = useState<string | null>(null);
+  const [servers, setServers] = useState<Server[]>([]);
+  const [keychain, setKeychain] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  useEffect(() => {
+    invoke<Server[]>("list_servers").then(setServers).catch(() => {});
+    api.secretStoreAvailable().then(setKeychain).catch(() => setKeychain(false));
+    if (id) {
+      api
+        .getCluster(id)
+        .then((cluster) => setForm({ ...cluster, kubeconfig: null }))
+        .catch((e) => setError(String(e)));
+    }
+  }, [id]);
+
+  useEffect(() => {
+    if (form.access_kind !== "kubeconfig") return;
+    setContextsError(null);
+    api
+      .listKubeContexts(form.kubeconfig_path || undefined)
+      .then(setContexts)
+      .catch((e) => {
+        setContexts([]);
+        setContextsError(String(e));
+      });
+  }, [form.access_kind, form.kubeconfig_path]);
+
+  function set<K extends keyof SaveCluster>(key: K, value: SaveCluster[K]) {
+    setForm((old) => ({ ...old, [key]: value }));
+  }
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (form.access_kind === "ssh_tunnel" && !form.server_id) {
+      setError("Choose the server the cluster is reached through.");
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      const saved = await api.saveCluster(form);
+      navigate(`/clusters/${saved.id}`);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function remove() {
+    if (!id) return;
+    try {
+      await api.deleteCluster(id);
+      navigate("/clusters");
+    } catch (e) {
+      setError(String(e));
+      setConfirmDelete(false);
+    }
+  }
+
+  const overSsh = form.access_kind === "ssh_tunnel";
+
+  return (
+    <div className="max-w-2xl mx-auto">
+      <Button variant="secondary" onClick={() => navigate(-1)} className="mb-6">
+        ← Back
+      </Button>
+      <Card className="p-6 hover:!transform-none">
+        <h2 className="text-xl font-bold text-gray-800 dark:text-white mb-5">{id ? "Edit cluster" : "Add cluster"}</h2>
+        <form onSubmit={submit} className="flex flex-col gap-4">
+          <TextField label="Name" required value={form.name} onChange={(name) => set("name", name)} />
+
+          <div>
+            <span className={fieldLabel}>How this machine reaches the cluster</span>
+            <div className="flex gap-2">
+              <Button variant="secondary" active={!overSsh} onClick={() => set("access_kind", "kubeconfig")}>
+                Kubeconfig on this machine
+              </Button>
+              <Button variant="secondary" active={overSsh} onClick={() => set("access_kind", "ssh_tunnel")}>
+                Through a server (SSH)
+              </Button>
+            </div>
+            <p className={fieldHint}>
+              {overSsh
+                ? "The Kubernetes API stays closed to the internet: the panel reaches it through an SSH tunnel to the server."
+                : "For a local cluster (k3d, kind, minikube) or any cluster your kubeconfig already reaches."}
+            </p>
+          </div>
+
+          {!overSsh && (
+            <>
+              <TextField
+                label="Kubeconfig file"
+                placeholder="~/.kube/config"
+                value={form.kubeconfig_path ?? ""}
+                onChange={(path) => set("kubeconfig_path", path || null)}
+              />
+              <Select
+                label="Context"
+                value={form.context ?? ""}
+                onChange={(context) => set("context", context || null)}
+                options={[
+                  { value: "", label: "The file's current context" },
+                  ...contexts.map((context) => ({
+                    value: context.name,
+                    label: `${context.name}${context.current ? " (current)" : ""}`,
+                  })),
+                ]}
+                hint={contextsError && <span className="text-red-600 dark:text-red-300">{contextsError}</span>}
+              />
+            </>
+          )}
+
+          {overSsh && (
+            <>
+              <Select
+                label="Server"
+                placeholder="Choose a server"
+                value={form.server_id ?? ""}
+                onChange={(serverId) => set("server_id", serverId)}
+                options={servers.map((server) => ({
+                  value: server.id,
+                  label: `${server.name} (${server.username}@${server.host})`,
+                }))}
+              />
+              <TextField
+                label="Kubeconfig file on the server"
+                placeholder="/etc/rancher/k3s/k3s.yaml"
+                value={form.remote_kubeconfig_path ?? ""}
+                onChange={(path) => set("remote_kubeconfig_path", path || null)}
+                hint="Read at each connect. Leave empty to paste a kubeconfig below instead."
+              />
+              <TextField
+                label="Or paste a kubeconfig (kept in the OS keychain)"
+                rows={6}
+                mono
+                placeholder={id ? "Leave empty to keep the saved one" : "apiVersion: v1\nkind: Config\n…"}
+                value={form.kubeconfig ?? ""}
+                onChange={(text) => set("kubeconfig", text || null)}
+                hint="Use a kubeconfig for the panel's own service account, not cluster-admin: the manifest is in the app repository under deploy/panel-rbac.yaml."
+              />
+              {!keychain && <Notice kind="warning">No OS keychain is available on this machine, so a pasted kubeconfig cannot be saved. Use a file on the server.</Notice>}
+            </>
+          )}
+
+          <div className="grid grid-cols-2 gap-4">
+            <Select
+              label="Environment"
+              value={form.environment}
+              onChange={(environment) => set("environment", environment as SaveCluster["environment"])}
+              options={["local", "staging", "production"].map((name) => ({ value: name, label: name }))}
+            />
+            <TextField
+              label="Namespaces"
+              placeholder="all (or: platform, monitoring)"
+              value={form.namespaces ?? ""}
+              onChange={(namespaces) => set("namespaces", namespaces || null)}
+            />
+          </div>
+
+          <TextField
+            label={`Repository path ${overSsh ? "on the server" : "on this machine"}`}
+            placeholder={overSsh ? "~/platform" : "~/code/platform"}
+            value={form.repo_path ?? ""}
+            onChange={(path) => set("repo_path", path || null)}
+            hint="Where the stack's git repository is. Deploys, the version list and the profile need it."
+          />
+          <TextField
+            label="Profile file in the repository"
+            value={form.profile_path ?? ""}
+            onChange={(path) => set("profile_path", path)}
+          />
+
+          <div>
+            <Button variant="secondary" active={form.read_only} onClick={() => set("read_only", !form.read_only)}>
+              {form.read_only ? "Read-only: on" : "Read-only: off"}
+            </Button>
+            <p className={fieldHint}>A read-only cluster can be looked at; nothing can be changed from here.</p>
+          </div>
+
+          {error && <Notice kind="error">{error}</Notice>}
+
+          <div className="flex gap-3">
+            <Button type="submit" loading={saving}>
+              Save
+            </Button>
+            {id && (
+              <Button variant="danger" className="ml-auto" onClick={() => setConfirmDelete(true)}>
+                Remove from the panel
+              </Button>
+            )}
+          </div>
+        </form>
+      </Card>
+      <ConfirmModal
+        open={confirmDelete}
+        danger
+        title="Remove this cluster from the panel?"
+        message="Only the panel's entry, its saved kubeconfig and its run history are removed. Nothing in the cluster is touched."
+        confirmText="Remove"
+        onConfirm={remove}
+        onCancel={() => setConfirmDelete(false)}
+      />
+    </div>
+  );
+}

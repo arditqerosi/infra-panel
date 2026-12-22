@@ -6,6 +6,8 @@ use russh::{Channel, ChannelMsg};
 use std::sync::Arc;
 use std::time::Duration;
 
+pub mod known_hosts;
+
 const START_MARKER: &str = "<<<CMD_START_7x9k>>>";
 const END_MARKER: &str = "<<<CMD_END_7x9k>>>";
 
@@ -44,16 +46,21 @@ fn extract_between_markers(output: &str) -> String {
     strip_ansi_codes(output).trim().to_string()
 }
 
-struct SshHandler;
+struct SshHandler {
+    host: String,
+    port: u16,
+}
 
 #[async_trait]
 impl client::Handler for SshHandler {
-    type Error = russh::Error;
+    // anyhow, so a refused host key reaches the screen with its explanation.
+    type Error = anyhow::Error;
 
     async fn check_server_key(
         &mut self,
-        _server_public_key: &ssh_key::PublicKey,
+        server_public_key: &ssh_key::PublicKey,
     ) -> std::result::Result<bool, Self::Error> {
+        known_hosts::check(&self.host, self.port, server_public_key).map_err(|e| anyhow!(e))?;
         Ok(true)
     }
 }
@@ -95,6 +102,12 @@ impl PtySession {
     }
 }
 
+pub struct CommandOutput {
+    pub status: u32,
+    pub stdout: String,
+    pub stderr: String,
+}
+
 pub struct SshSession {
     handle: client::Handle<SshHandler>,
     shell_channel: Option<Channel<client::Msg>>,
@@ -103,14 +116,28 @@ pub struct SshSession {
 async fn connect_handle(
     host: &str,
     port: u16,
+    long_lived: bool,
 ) -> Result<client::Handle<SshHandler>> {
-    let config = client::Config {
-        inactivity_timeout: Some(Duration::from_secs(300)),
-        ..<_>::default()
+    let config = if long_lived {
+        // A tunnel can sit idle for hours: keepalives hold it open and detect a dead server.
+        client::Config {
+            inactivity_timeout: None,
+            keepalive_interval: Some(Duration::from_secs(20)),
+            keepalive_max: 3,
+            ..<_>::default()
+        }
+    } else {
+        client::Config {
+            inactivity_timeout: Some(Duration::from_secs(300)),
+            ..<_>::default()
+        }
     };
 
     let config = Arc::new(config);
-    let handler = SshHandler;
+    let handler = SshHandler {
+        host: host.to_string(),
+        port,
+    };
 
     let session = client::connect(config, (host, port), handler).await?;
     Ok(session)
@@ -123,9 +150,28 @@ impl SshSession {
         username: &str,
         private_key_pem: &str,
     ) -> Result<Self> {
+        Self::connect_key(host, port, username, private_key_pem, false).await
+    }
+
+    pub async fn connect_long_lived_with_key(
+        host: &str,
+        port: u16,
+        username: &str,
+        private_key_pem: &str,
+    ) -> Result<Self> {
+        Self::connect_key(host, port, username, private_key_pem, true).await
+    }
+
+    async fn connect_key(
+        host: &str,
+        port: u16,
+        username: &str,
+        private_key_pem: &str,
+        long_lived: bool,
+    ) -> Result<Self> {
         let key_pair = russh_keys::decode_secret_key(private_key_pem, None)?;
 
-        let mut handle = connect_handle(host, port).await?;
+        let mut handle = connect_handle(host, port, long_lived).await?;
 
         let auth_res = handle
             .authenticate_publickey(
@@ -151,7 +197,26 @@ impl SshSession {
         username: &str,
         password: &str,
     ) -> Result<Self> {
-        let mut handle = connect_handle(host, port).await?;
+        Self::connect_password(host, port, username, password, false).await
+    }
+
+    pub async fn connect_long_lived_with_password(
+        host: &str,
+        port: u16,
+        username: &str,
+        password: &str,
+    ) -> Result<Self> {
+        Self::connect_password(host, port, username, password, true).await
+    }
+
+    async fn connect_password(
+        host: &str,
+        port: u16,
+        username: &str,
+        password: &str,
+        long_lived: bool,
+    ) -> Result<Self> {
+        let mut handle = connect_handle(host, port, long_lived).await?;
 
         let auth_res = handle.authenticate_password(username, password).await?;
 
@@ -318,6 +383,93 @@ impl SshSession {
         Ok(PtySession { channel })
     }
 
+    /// A terminal that runs one command instead of the login shell (`docker exec -it …`).
+    pub async fn start_pty_command(&self, cols: u32, rows: u32, command: &str) -> Result<PtySession> {
+        let channel = self.handle.channel_open_session().await?;
+        channel
+            .request_pty(false, "xterm-256color", cols, rows, 0, 0, &[])
+            .await?;
+        channel.exec(false, command).await?;
+        Ok(PtySession { channel })
+    }
+
+    /// One forwarded TCP connection: bytes written here leave the server towards `host:port`.
+    pub async fn open_direct_tcpip(
+        &self,
+        host: &str,
+        port: u16,
+    ) -> Result<russh::ChannelStream<client::Msg>> {
+        let channel = self
+            .handle
+            .channel_open_direct_tcpip(host, port as u32, "127.0.0.1", 0)
+            .await?;
+        Ok(channel.into_stream())
+    }
+
+    pub fn is_closed(&self) -> bool {
+        self.handle.is_closed()
+    }
+
+    /// Runs a command and returns its exit status with stdout and stderr kept apart.
+    pub async fn execute_full(&self, command: &str) -> Result<CommandOutput> {
+        let mut channel = self.handle.channel_open_session().await?;
+        channel.exec(true, command).await?;
+
+        let mut stdout = Vec::new();
+        let mut stderr = Vec::new();
+        let mut status = 0;
+        while let Some(msg) = channel.wait().await {
+            match msg {
+                ChannelMsg::Data { ref data } => stdout.extend_from_slice(data),
+                ChannelMsg::ExtendedData { ref data, .. } => stderr.extend_from_slice(data),
+                ChannelMsg::ExitStatus { exit_status } => status = exit_status,
+                _ => {}
+            }
+        }
+        Ok(CommandOutput {
+            status,
+            stdout: String::from_utf8_lossy(&stdout).to_string(),
+            stderr: String::from_utf8_lossy(&stderr).to_string(),
+        })
+    }
+
+    /// Like `execute_streaming`, for commands that never end by themselves (`docker logs -f`).
+    /// The command runs in a terminal so the server stops it when the channel closes.
+    pub async fn execute_streaming_until<F>(
+        &self,
+        command: &str,
+        mut on_chunk: F,
+        cancel: tokio_util::sync::CancellationToken,
+    ) -> Result<()>
+    where
+        F: FnMut(String) + Send,
+    {
+        let mut channel = self.handle.channel_open_session().await?;
+        channel
+            .request_pty(false, "dumb", 200, 50, 0, 0, &[])
+            .await?;
+        channel.exec(true, command).await?;
+
+        loop {
+            tokio::select! {
+                _ = cancel.cancelled() => {
+                    let _ = channel.close().await;
+                    break;
+                }
+                msg = channel.wait() => {
+                    match msg {
+                        Some(ChannelMsg::Data { ref data }) => {
+                            on_chunk(strip_ansi_codes(&String::from_utf8_lossy(data)));
+                        }
+                        Some(_) => {}
+                        None => break,
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
 }
 
 pub struct SshConnection {
@@ -360,4 +512,27 @@ impl SshConnection {
     {
         self.session.execute_streaming(command, on_chunk).await
     }
+
+    pub async fn execute_full(&self, command: &str) -> Result<CommandOutput> {
+        self.session.execute_full(command).await
+    }
+
+    pub async fn execute_streaming_until<F>(
+        &self,
+        command: &str,
+        on_chunk: F,
+        cancel: tokio_util::sync::CancellationToken,
+    ) -> Result<()>
+    where
+        F: FnMut(String) + Send,
+    {
+        self.session
+            .execute_streaming_until(command, on_chunk, cancel)
+            .await
+    }
+}
+
+/// Quotes a value for a POSIX shell command line.
+pub fn shell_quote(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "'\\''"))
 }

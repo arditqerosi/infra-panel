@@ -4,7 +4,9 @@ import { invoke } from "@tauri-apps/api/core";
 import { DnsProvider, CreateDnsProvider, Domain } from "@/types";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
+import { Select } from "@/components/Select";
 import { Spinner } from "@/components/Spinner";
+import { TextField } from "@/components/TextField";
 
 export function DnsPage() {
   const navigate = useNavigate();
@@ -139,11 +141,10 @@ export function DnsPage() {
               <label className="block text-sm font-medium text-gray-900 dark:text-gray-300 mb-1">
                 Display Name
               </label>
-              <input
-                className="glass-input w-full"
+              <TextField
                 placeholder="e.g. My GoDaddy"
                 value={form.name}
-                onChange={(e) => setForm({ ...form, name: e.target.value })}
+                onChange={(value) => setForm({ ...form, name: value })}
                 required
               />
             </div>
@@ -151,23 +152,21 @@ export function DnsPage() {
               <label className="block text-sm font-medium text-gray-900 dark:text-gray-300 mb-1">
                 Provider
               </label>
-              <select
-                className="glass-input w-full"
+              <Select
                 value={form.provider}
-                onChange={(e) => setForm({ ...form, provider: e.target.value })}
-              >
-                <option value="godaddy">GoDaddy</option>
-              </select>
+                onChange={(provider) => setForm({ ...form, provider })}
+                options={[{ value: "godaddy", label: "GoDaddy" }]}
+              />
             </div>
             <div>
               <label className="block text-sm font-medium text-gray-900 dark:text-gray-300 mb-1">
                 API Key
               </label>
-              <input
-                className="glass-input w-full font-mono"
+              <TextField
+                mono
                 placeholder="GoDaddy API key"
                 value={form.api_key}
-                onChange={(e) => setForm({ ...form, api_key: e.target.value })}
+                onChange={(value) => setForm({ ...form, api_key: value })}
                 required
               />
             </div>
@@ -175,12 +174,12 @@ export function DnsPage() {
               <label className="block text-sm font-medium text-gray-900 dark:text-gray-300 mb-1">
                 API Secret
               </label>
-              <input
-                className="glass-input w-full font-mono"
+              <TextField
+                mono
                 type="password"
                 placeholder="GoDaddy API secret"
                 value={form.api_secret}
-                onChange={(e) => setForm({ ...form, api_secret: e.target.value })}
+                onChange={(value) => setForm({ ...form, api_secret: value })}
                 required
               />
             </div>
@@ -210,16 +209,9 @@ export function DnsPage() {
         <div className="flex gap-2 flex-wrap">
           {providers.map((p) => (
             <div key={p.id} className="flex items-center gap-2">
-              <button
-                onClick={() => handleSelectProvider(p)}
-                className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${
-                  activeProvider?.id === p.id
-                    ? "bg-indigo-600 text-white"
-                    : "glass text-gray-700 dark:text-gray-300 hover:bg-white/20"
-                }`}
-              >
+              <Button size="sm" variant="ghost" active={activeProvider?.id === p.id} onClick={() => handleSelectProvider(p)}>
                 {p.name}
-              </button>
+              </Button>
               <Button
                 variant="danger"
                 size="sm"

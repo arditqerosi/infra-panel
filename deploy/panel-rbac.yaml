@@ -1,0 +1,121 @@
+# The panel's own identity in a cluster: what it may do, and nothing else.
+# Use a kubeconfig for this service account in the app, never cluster-admin.
+#
+#   kubectl apply -f deploy/panel-rbac.yaml
+#   kubectl -n infra-panel create token infra-panel --duration=720h      # the token for the kubeconfig
+#
+# A read-only panel: delete the `infra-panel-operate` ClusterRole and its binding below.
+#
+# What it can never do, because no rule here grants it: delete a namespace, a volume or a
+# claim; apply manifests; change RBAC, network policies, secrets or config maps.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: infra-panel
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: infra-panel
+  namespace: infra-panel
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: infra-panel-read
+rules:
+  - apiGroups: [""]
+    resources: [pods, pods/log, services, events, nodes, namespaces, configmaps]
+    verbs: [get, list, watch]
+  # The node's disk figures come from the kubelet's summary (`nodes/proxy`). This also lets the
+  # holder read other kubelet endpoints: drop it if that is too much, and disk shows as unknown.
+  - apiGroups: [""]
+    resources: [nodes/proxy]
+    verbs: [get]
+  - apiGroups: [apps]
+    resources: [deployments, statefulsets, daemonsets, replicasets]
+    verbs: [get, list, watch]
+  - apiGroups: [batch]
+    resources: [jobs, cronjobs]
+    verbs: [get, list, watch]
+  - apiGroups: [autoscaling]
+    resources: [horizontalpodautoscalers]
+    verbs: [get, list, watch]
+  - apiGroups: [networking.k8s.io]
+    resources: [networkpolicies, ingresses]
+    verbs: [get, list, watch]
+  - apiGroups: [metrics.k8s.io]
+    resources: [pods, nodes]
+    verbs: [get, list]
+  - apiGroups: [keda.sh]
+    resources: [scaledobjects]
+    verbs: [get, list, watch]
+  - apiGroups: [cert-manager.io]
+    resources: [certificates]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: infra-panel-operate
+rules:
+  # Tunnels and in-cluster HTTP (Prometheus, Alertmanager) go through a port-forward.
+  - apiGroups: [""]
+    resources: [pods/portforward, pods/exec]
+    verbs: [create, get]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [delete]
+  # Restart (an annotation on the pod template) and scale.
+  - apiGroups: [apps]
+    resources: [deployments, statefulsets, daemonsets]
+    verbs: [patch]
+  - apiGroups: [apps]
+    resources: [deployments/scale, statefulsets/scale]
+    verbs: [get, patch]
+  # Run a Job again, run a CronJob now.
+  - apiGroups: [batch]
+    resources: [jobs]
+    verbs: [create, delete]
+  # Pause and resume autoscaling.
+  - apiGroups: [autoscaling]
+    resources: [horizontalpodautoscalers]
+    verbs: [patch]
+  - apiGroups: [keda.sh]
+    resources: [scaledobjects]
+    verbs: [patch]
+  # The deploy lock.
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    verbs: [get, create, update, delete]
+---
+# OPTIONAL, and the one rule to think about: the Config tab's secret view shows key names and
+# sizes only, but Kubernetes cannot grant "names only" — reading the keys means being allowed
+# to read the values. Without this role the secret view says "forbidden" and everything else
+# works. Leave it out unless that view is worth it.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: infra-panel-secrets-reader
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: infra-panel-read
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: infra-panel-read }
+subjects:
+  - { kind: ServiceAccount, name: infra-panel, namespace: infra-panel }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: infra-panel-operate
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: infra-panel-operate }
+subjects:
+  - { kind: ServiceAccount, name: infra-panel, namespace: infra-panel }
+# To grant the secret view, add a ClusterRoleBinding like the two above for
+# `infra-panel-secrets-reader`.

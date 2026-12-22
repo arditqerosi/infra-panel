@@ -1,0 +1,51 @@
+//! Credentials in the OS keychain (macOS Keychain, Windows Credential Manager, Linux Secret
+//! Service). One entry per secret; the account name says whose it is (`server:<id>:key`).
+
+const DEFAULT_SERVICE: &str = "com.arditqerosi.deployment";
+
+/// Tests and development runs set `DEPLOYMENT_KEYCHAIN_SERVICE` so they never touch real entries.
+fn service() -> String {
+    std::env::var("DEPLOYMENT_KEYCHAIN_SERVICE").unwrap_or_else(|_| DEFAULT_SERVICE.to_string())
+}
+
+fn entry(account: &str) -> Result<keyring::Entry, String> {
+    keyring::Entry::new(&service(), account).map_err(|e| format!("Keychain unavailable: {e}"))
+}
+
+pub fn set(account: &str, value: &[u8]) -> Result<(), String> {
+    entry(account)?
+        .set_secret(value)
+        .map_err(|e| format!("Could not save to the keychain: {e}"))
+}
+
+pub fn get(account: &str) -> Result<Option<Vec<u8>>, String> {
+    match entry(account)?.get_secret() {
+        Ok(value) => Ok(Some(value)),
+        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(e) => Err(format!("Could not read from the keychain: {e}")),
+    }
+}
+
+pub fn get_string(account: &str) -> Result<Option<String>, String> {
+    match get(account)? {
+        Some(bytes) => String::from_utf8(bytes)
+            .map(Some)
+            .map_err(|e| format!("Keychain entry is not text: {e}")),
+        None => Ok(None),
+    }
+}
+
+pub fn delete(account: &str) -> Result<(), String> {
+    match entry(account)?.delete_credential() {
+        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Err(e) => Err(format!("Could not delete from the keychain: {e}")),
+    }
+}
+
+/// True when a value written to the keychain can be read back.
+pub fn available() -> bool {
+    let account = "self-test";
+    let ok = set(account, b"ok").is_ok() && matches!(get(account), Ok(Some(v)) if v == b"ok");
+    let _ = delete(account);
+    ok
+}

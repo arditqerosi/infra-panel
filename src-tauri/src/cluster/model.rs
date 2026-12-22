@@ -1,0 +1,76 @@
+use serde::{Deserialize, Serialize};
+use sqlx::FromRow;
+
+pub const ACCESS_KUBECONFIG: &str = "kubeconfig";
+pub const ACCESS_SSH_TUNNEL: &str = "ssh_tunnel";
+
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
+pub struct Cluster {
+    pub id: String,
+    pub name: String,
+    /// `kubeconfig` (a file on this machine) or `ssh_tunnel` (the API is reached through a server)
+    pub access_kind: String,
+    pub kubeconfig_path: Option<String>,
+    pub context: Option<String>,
+    pub server_id: Option<String>,
+    /// `ssh_tunnel` only: a kubeconfig file read on the server at connect time. Empty = the
+    /// kubeconfig saved in the keychain.
+    pub remote_kubeconfig_path: Option<String>,
+    /// `production`, `staging` or `local`
+    pub environment: String,
+    pub read_only: bool,
+    /// Where the stack's repository is: on the server (`ssh_tunnel`) or on this machine.
+    pub repo_path: Option<String>,
+    pub profile_path: String,
+    /// Comma-separated; empty = every namespace
+    pub namespaces: Option<String>,
+    pub created_at: String,
+}
+
+impl Cluster {
+    pub fn namespace_list(&self) -> Option<Vec<String>> {
+        let list: Vec<String> = self
+            .namespaces
+            .as_deref()
+            .unwrap_or("")
+            .split(',')
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect();
+        (!list.is_empty()).then_some(list)
+    }
+
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct SaveCluster {
+    pub id: Option<String>,
+    pub name: String,
+    pub access_kind: String,
+    pub kubeconfig_path: Option<String>,
+    pub context: Option<String>,
+    pub server_id: Option<String>,
+    pub remote_kubeconfig_path: Option<String>,
+    /// `ssh_tunnel` only: the kubeconfig text itself, saved in the keychain. Empty on update =
+    /// keep the saved one.
+    pub kubeconfig: Option<String>,
+    pub environment: String,
+    pub read_only: bool,
+    pub repo_path: Option<String>,
+    pub profile_path: Option<String>,
+    pub namespaces: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ClusterStatus {
+    pub version: String,
+    pub nodes: usize,
+    pub api_url: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct KubeContext {
+    pub name: String,
+    pub cluster: String,
+    pub current: bool,
+}

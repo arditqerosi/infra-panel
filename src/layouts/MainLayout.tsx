@@ -1,5 +1,5 @@
 import { ReactNode, useEffect, useState } from "react";
-import { NavLink } from "react-router-dom";
+import { NavLink, useLocation } from "react-router-dom";
 import { Button } from "@/components/Button";
 
 interface Props {
@@ -42,10 +42,14 @@ export function MainLayout({ child }: Props) {
     document.documentElement.classList.toggle("dark", dark);
   }, [dark]);
 
+  // A cluster's tables need the room; the other pages keep their narrow column.
+  const wide = useLocation().pathname.startsWith("/clusters/");
+  const width = wide ? "max-w-[1500px]" : "max-w-5xl";
+
   return (
     <div className="min-h-screen light-bg">
       <header className="glass sticky top-0 z-50">
-        <div className="max-w-5xl mx-auto px-6 py-4 flex items-center justify-between">
+        <div className={`${width} mx-auto px-6 py-4 flex items-center justify-between`}>
           <div className="flex items-center gap-5">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center shadow-lg">
@@ -81,6 +85,18 @@ export function MainLayout({ child }: Props) {
                 Servers
               </NavLink>
               <NavLink
+                to="/clusters"
+                className={({ isActive }) =>
+                  `px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${
+                    isActive
+                      ? "bg-indigo-600 text-white"
+                      : "text-gray-600 dark:text-gray-300 hover:bg-white/20"
+                  }`
+                }
+              >
+                Clusters
+              </NavLink>
+              <NavLink
                 to="/dns"
                 className={({ isActive }) =>
                   `px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${
@@ -105,7 +121,7 @@ export function MainLayout({ child }: Props) {
         </div>
       </header>
 
-      <main className="max-w-5xl mx-auto px-6 py-8">{child}</main>
+      <main className={`${width} mx-auto px-6 py-8`}>{child}</main>
     </div>
   );
 }

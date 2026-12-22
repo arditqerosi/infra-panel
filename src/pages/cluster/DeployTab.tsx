@@ -1,0 +1,417 @@
+import { useEffect, useRef, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
+import { api } from "@/api";
+import { Button, Card, ConfirmModal, Spinner, TextField } from "@/components";
+import { Notice, SectionTitle, StatusBadge, td, th } from "@/components/infra/bits";
+import { formatAge, formatTime } from "@/lib/format";
+import { useCluster } from "@/pages/cluster/ClusterLayout";
+import type { ImageCheck, LockInfo, PipelineEvent, PipelineRun, RunDetail, RunKind, Version } from "@/types";
+
+interface Ask {
+  version: Version;
+  kind: RunKind;
+  skipImageCheck: boolean;
+}
+
+export function DeployTab() {
+  const { cluster, profile, profileError } = useCluster();
+  const pipeline = profile?.profile.pipeline;
+  const [versions, setVersions] = useState<Version[] | null>(null);
+  const [versionsError, setVersionsError] = useState<string | null>(null);
+  const [selected, setSelected] = useState<Version | null>(null);
+  const [checks, setChecks] = useState<ImageCheck[] | null>(null);
+  const [checksError, setChecksError] = useState<string | null>(null);
+  const [lock, setLock] = useState<LockInfo | null>(null);
+  const [runs, setRuns] = useState<PipelineRun[]>([]);
+  const [detail, setDetail] = useState<RunDetail | null>(null);
+  const [liveLines, setLiveLines] = useState<Record<string, string[]>>({});
+  const [openStep, setOpenStep] = useState<string | null>(null);
+  const [ask, setAsk] = useState<Ask | null>(null);
+  const [confirmUnlock, setConfirmUnlock] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [registry, setRegistry] = useState<{ user: string; token: string } | null>(null);
+  const logBox = useRef<HTMLPreElement>(null);
+
+  const running = detail?.run.status === "running";
+
+  function loadVersions() {
+    setVersions(null);
+    setVersionsError(null);
+    api.listVersions(cluster.id).then(setVersions).catch((e) => setVersionsError(String(e)));
+  }
+
+  function loadRuns() {
+    return api.listPipelineRuns(cluster.id).then((list) => {
+      setRuns(list);
+      return list;
+    });
+  }
+
+  function loadLock() {
+    api.deployLockStatus(cluster.id).then(setLock).catch(() => setLock(null));
+  }
+
+  useEffect(() => {
+    if (!profile) return;
+    setDetail(null);
+    setSelected(null);
+    loadLock();
+    loadRuns().then((list) => {
+      // A run that is still going (this tab was left and opened again): show it.
+      const active = list.find((run) => run.status === "running");
+      if (active) follow(active.id);
+    });
+    if (profile.profile.versions) loadVersions();
+  }, [cluster.id, profile]);
+
+  useEffect(() => {
+    if (!selected) return;
+    let cancelled = false;
+    setChecks(null);
+    setChecksError(null);
+    api
+      .checkVersionImages(cluster.id, selected.id)
+      .then((result) => !cancelled && setChecks(result))
+      .catch((e) => !cancelled && setChecksError(String(e)));
+    return () => {
+      cancelled = true;
+    };
+  }, [cluster.id, selected]);
+
+  // The steps and log of one run, pushed by the backend while it runs.
+  const stopFollowing = useRef<(() => void) | null>(null);
+  const following = useRef(0);
+  useEffect(
+    () => () => {
+      following.current += 1;
+      stopFollowing.current?.();
+    },
+    [],
+  );
+
+  async function subscribe(runId: string) {
+    // Two calls can overlap (listening starts asynchronously): only the latest keeps its listener.
+    const mine = ++following.current;
+    stopFollowing.current?.();
+    stopFollowing.current = null;
+    setLiveLines({});
+    const stop = await listen<PipelineEvent>(`pipeline:${runId}`, ({ payload }) => {
+      const stepId = payload.step_id;
+      if (stepId && payload.line != null) {
+        setLiveLines((old) => ({ ...old, [stepId]: [...(old[stepId] ?? []), payload.line!] }));
+      }
+      if (stepId && payload.status) {
+        if (payload.status === "running") setOpenStep(stepId);
+        setDetail((old) =>
+          old && { ...old, steps: old.steps.map((s) => (s.step_id === stepId ? { ...s, status: payload.status! } : s)) },
+        );
+      }
+      if (payload.done) {
+        api.getPipelineRun(runId).then(setDetail);
+        loadRuns();
+        loadLock();
+        if (profile?.profile.versions) loadVersions();
+      }
+    });
+    if (mine !== following.current) {
+      stop();
+      return;
+    }
+    stopFollowing.current = stop;
+  }
+
+  async function follow(runId: string) {
+    await subscribe(runId);
+    setDetail(await api.getPipelineRun(runId));
+  }
+
+  async function start(version: string, kind: RunKind, onlyStep?: string, skipImageCheck = false) {
+    setError(null);
+    const runId = crypto.randomUUID();
+    try {
+      // Listening starts before the run does, so its first line is not missed.
+      setDetail(null);
+      await subscribe(runId);
+      await api.startPipeline(cluster.id, version, kind, onlyStep, skipImageCheck, runId);
+      setDetail(await api.getPipelineRun(runId));
+      loadRuns();
+      loadLock();
+    } catch (e) {
+      stopFollowing.current?.();
+      setError(String(e));
+    }
+  }
+
+  useEffect(() => {
+    if (logBox.current) logBox.current.scrollTop = logBox.current.scrollHeight;
+  }, [liveLines, openStep]);
+
+  if (profileError) return <Notice kind="warning">Deploys need the stack's profile: {profileError}</Notice>;
+  if (!profile) return <Spinner />;
+  if (!pipeline) return <Notice>The profile has no pipeline, so there is nothing to deploy from here.</Notice>;
+
+  const currentIndex = versions?.findIndex((v) => v.current) ?? -1;
+  const selectedIndex = selected && versions ? versions.findIndex((v) => v.id === selected.id) : -1;
+  // The list is newest first: a version below the current one is older.
+  const isRollback = currentIndex >= 0 && selectedIndex > currentIndex;
+  const missing = checks?.filter((c) => !c.present) ?? [];
+  const keptSteps = pipeline.steps.filter((s) => s.rollback === "none");
+  const canWrite = !cluster.read_only;
+
+  const shownLog = (stepId: string) => {
+    const step = detail?.steps.find((s) => s.step_id === stepId);
+    return liveLines[stepId]?.join("\n") ?? step?.log ?? "";
+  };
+
+  return (
+    <div className="flex flex-col gap-6">
+      {lock && (
+        <Notice kind={lock.expired ? "warning" : "info"}>
+          <div className="flex items-center gap-3">
+            <span>
+              Deploy lock held by <b>{lock.holder}</b> since {formatTime(lock.since)}
+              {lock.expired ? " — it has expired (its holder stopped renewing it)." : "."}
+            </span>
+            {canWrite && !running && (
+              <Button size="sm" variant="danger" className="ml-auto" onClick={() => setConfirmUnlock(true)}>
+                Release by force
+              </Button>
+            )}
+          </div>
+        </Notice>
+      )}
+      {error && <Notice kind="error">{error}</Notice>}
+
+      {detail && (
+        <Card className="p-5 hover:!transform-none">
+          <SectionTitle
+            right={
+              <div className="flex items-center gap-2">
+                <StatusBadge status={detail.run.status} />
+                {running && canWrite && (
+                  <Button size="sm" variant="danger" onClick={() => api.stopPipeline(detail.run.id).catch((e) => setError(String(e)))} title="The step that is running finishes; the next ones are skipped">
+                    Stop after this step
+                  </Button>
+                )}
+                {!running && (
+                  <Button size="sm" variant="secondary" onClick={() => setDetail(null)}>
+                    Close
+                  </Button>
+                )}
+              </div>
+            }
+          >
+            {detail.run.kind === "rollback" ? "Rollback to" : detail.run.kind === "step" ? "One step on" : "Deploy of"}{" "}
+            <span className="font-mono text-base">{detail.run.version.slice(0, 12)}</span>
+          </SectionTitle>
+          {detail.run.error && <Notice kind="error">{detail.run.error}</Notice>}
+          <div className="mt-3 flex flex-col gap-1">
+            {detail.steps.map((step) => (
+              <div key={step.step_id}>
+                <div
+                  className="flex items-center gap-3 px-3 py-2 rounded-lg cursor-pointer hover:bg-white/10"
+                  onClick={() => setOpenStep(openStep === step.step_id ? null : step.step_id)}
+                >
+                  <StatusBadge status={step.status} />
+                  <span className="font-medium text-gray-800 dark:text-white">{step.name}</span>
+                  {step.status === "failed" && !running && canWrite && step.step_id !== "checkout" && (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      className="ml-auto"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        start(detail.run.version, "step", step.step_id);
+                      }}
+                    >
+                      Run this step again
+                    </Button>
+                  )}
+                </div>
+                {openStep === step.step_id && (
+                  <pre
+                    ref={logBox}
+                    className="mx-3 mb-2 max-h-80 overflow-auto rounded-xl p-3 font-mono text-xs leading-5 whitespace-pre-wrap break-all"
+                    style={{ backgroundColor: "#1a1b26", color: "#a9b1d6" }}
+                  >
+                    {shownLog(step.step_id) || (step.status === "pending" ? "Not started." : step.status === "skipped" ? "Skipped." : "No output.")}
+                  </pre>
+                )}
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
+
+      <Card className="p-5 hover:!transform-none">
+        <SectionTitle right={profile.profile.versions && <Button size="sm" variant="secondary" onClick={loadVersions}>Reload</Button>}>
+          Versions
+        </SectionTitle>
+        {!profile.profile.versions ? (
+          <Notice>The profile has no `versions` section, so the panel cannot list what can be deployed.</Notice>
+        ) : versionsError ? (
+          <Notice kind="error">{versionsError}</Notice>
+        ) : !versions ? (
+          <Spinner />
+        ) : (
+          <div className="max-h-96 overflow-auto">
+            <table className="w-full">
+              <tbody>
+                {versions.map((version) => (
+                  <tr
+                    key={version.id}
+                    className={`border-t border-white/10 cursor-pointer ${selected?.id === version.id ? "bg-indigo-500/20" : "hover:bg-white/10"}`}
+                    onClick={() => setSelected(version)}
+                  >
+                    <td className={`${td} font-mono text-xs whitespace-nowrap`}>{version.label}</td>
+                    <td className={td}>
+                      {version.subject}
+                      {version.current && <span className="ml-2 text-xs px-2 py-0.5 rounded-full bg-green-600 text-white">checked out</span>}
+                    </td>
+                    <td className={`${td} whitespace-nowrap`}>{version.author}</td>
+                    <td className={`${td} whitespace-nowrap`}>{formatAge(version.at)} ago</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {selected && (
+          <div className="mt-4 pt-4 border-t border-white/10 flex flex-col gap-3">
+            <p className="text-sm text-gray-700 dark:text-gray-200">
+              <span className="font-mono">{selected.label}</span> · {selected.subject}
+            </p>
+            {checksError ? (
+              <Notice kind="error">{checksError}</Notice>
+            ) : !checks ? (
+              <p className="text-sm text-gray-500 dark:text-gray-400">Asking the registry for this version's images…</p>
+            ) : checks.length === 0 ? (
+              <p className="text-sm text-gray-500 dark:text-gray-400">The profile names no images to check.</p>
+            ) : missing.length === 0 ? (
+              <p className="text-sm text-green-700 dark:text-green-300">All {checks.length} images are in the registry.</p>
+            ) : (
+              <Notice kind="warning">
+                {missing.length} of {checks.length} images are not in the registry for this version:
+                {"\n"}
+                {missing.map((c) => `${c.image}${c.error ? ` — ${c.error}` : ""}`).join("\n")}
+              </Notice>
+            )}
+            {missing.some((c) => c.error) && (
+              <div>
+                {registry ? (
+                  <div className="flex gap-2">
+                    <TextField className="flex-1" placeholder="Registry user" value={registry.user} onChange={(user) => setRegistry({ ...registry, user })} />
+                    <TextField className="flex-1" type="password" placeholder="Read-only token" value={registry.token} onChange={(token) => setRegistry({ ...registry, token })} />
+                    <Button
+                      onClick={async () => {
+                        await api.setRegistryCredentials(cluster.id, registry.user, registry.token);
+                        setRegistry(null);
+                        setSelected({ ...selected });
+                      }}
+                    >
+                      Save
+                    </Button>
+                  </div>
+                ) : (
+                  <Button size="sm" variant="secondary" onClick={() => setRegistry({ user: "", token: "" })}>
+                    Set a registry token (private images)
+                  </Button>
+                )}
+              </div>
+            )}
+            {canWrite ? (
+              <div className="flex gap-2">
+                <Button
+                  disabled={running || !checks || missing.length > 0}
+                  variant={isRollback ? "danger" : "primary"}
+                  onClick={() => setAsk({ version: selected, kind: isRollback ? "rollback" : "deploy", skipImageCheck: false })}
+                >
+                  {isRollback ? "Roll back to this version" : "Deploy this version"}
+                </Button>
+                {checks && missing.length > 0 && (
+                  <Button
+                    variant="secondary"
+                    disabled={running}
+                    onClick={() => setAsk({ version: selected, kind: isRollback ? "rollback" : "deploy", skipImageCheck: true })}
+                    title="For a registry the panel cannot ask. The rollout fails if an image really is missing."
+                  >
+                    Run without the image check
+                  </Button>
+                )}
+              </div>
+            ) : (
+              <Notice>This cluster is read-only: deploys are off.</Notice>
+            )}
+          </div>
+        )}
+      </Card>
+
+      <Card className="p-5 hover:!transform-none">
+        <SectionTitle>History</SectionTitle>
+        {runs.length === 0 ? (
+          <p className="text-sm text-gray-500 dark:text-gray-400">Nothing was run from this panel yet.</p>
+        ) : (
+          <table className="w-full">
+            <thead>
+              <tr>
+                <th className={th}>When</th>
+                <th className={th}>What</th>
+                <th className={th}>Version</th>
+                <th className={th}>Result</th>
+              </tr>
+            </thead>
+            <tbody>
+              {runs.map((run) => (
+                <tr key={run.id} className="border-t border-white/10 cursor-pointer hover:bg-white/10" onClick={() => follow(run.id)}>
+                  <td className={`${td} whitespace-nowrap`}>{formatTime(run.started_at)}</td>
+                  <td className={td}>{run.kind}</td>
+                  <td className={`${td} font-mono text-xs`}>{run.version.slice(0, 12)}</td>
+                  <td className={td}>
+                    <StatusBadge status={run.status} detail={run.error} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </Card>
+
+      {ask && (
+        <ConfirmModal
+          open
+          danger={ask.kind === "rollback" || cluster.environment === "production"}
+          title={`${ask.kind === "rollback" ? "Roll back" : "Deploy"} ${cluster.name} ${ask.kind === "rollback" ? "to" : "with"} ${ask.version.label}?`}
+          message={
+            (ask.kind === "rollback"
+              ? `The pipeline runs again with the older version. ${
+                  keptSteps.length > 0
+                    ? `It does NOT undo: ${keptSteps.map((s) => s.name ?? s.id).join(", ")}. The database keeps the newer schema, so the older code must be able to run on it.`
+                    : "Steps that change data are not undone."
+                }`
+              : `${pipeline.steps.length} steps run in order and stop at the first that fails.`) +
+            (cluster.environment === "production" ? " This is PRODUCTION." : "")
+          }
+          confirmText={ask.kind === "rollback" ? "Roll back" : "Deploy"}
+          onConfirm={() => {
+            start(ask.version.id, ask.kind, undefined, ask.skipImageCheck);
+            setAsk(null);
+          }}
+          onCancel={() => setAsk(null)}
+        />
+      )}
+      <ConfirmModal
+        open={confirmUnlock}
+        danger
+        title="Release the deploy lock by force?"
+        message={`Only do this when ${lock?.holder ?? "its holder"} is certainly not deploying any more. Two deploys at once can leave the cluster half on each version.`}
+        confirmText="Release"
+        onConfirm={() => {
+          setConfirmUnlock(false);
+          api.forceReleaseDeployLock(cluster.id).then(loadLock).catch((e) => setError(String(e)));
+        }}
+        onCancel={() => setConfirmUnlock(false)}
+      />
+    </div>
+  );
+}

@@ -6,15 +6,27 @@ import { FitAddon } from "@xterm/addon-fit";
 import { Button } from "@/components/Button";
 import "@xterm/xterm/css/xterm.css";
 
+/** A shell that is not the server's own PTY (a pod, a container): how to start it. */
+export interface ShellSource {
+  start: (cols: number, rows: number) => Promise<void>;
+  label: string;
+}
+
 interface Props {
-  serverId: string;
+  /** The server whose PTY this is. Not needed with `shell`. */
+  serverId?: string;
+  shell?: ShellSource;
   /** Unique per terminal tab. Used as the backend PTY session key. */
   sessionId: string;
   /** Whether this terminal's tab is currently visible. Triggers a refit. */
   active?: boolean;
 }
 
-export function InteractiveTerminal({ serverId, sessionId, active = true }: Props) {
+const PTY_COMMANDS = { write: "write_pty", resize: "resize_pty", close: "close_pty" };
+const SHELL_COMMANDS = { write: "shell_write", resize: "shell_resize", close: "shell_close" };
+
+export function InteractiveTerminal({ serverId, shell, sessionId, active = true }: Props) {
+  const commands = shell ? SHELL_COMMANDS : PTY_COMMANDS;
   const terminalRef = useRef<HTMLDivElement>(null);
   const wrapperRef = useRef<HTMLDivElement>(null);
   const xtermRef = useRef<Terminal | null>(null);
@@ -66,7 +78,7 @@ export function InteractiveTerminal({ serverId, sessionId, active = true }: Prop
     term.onData((data) => {
       if (connectedRef.current) {
         const encoder = new TextEncoder();
-        invoke("write_pty", {
+        invoke(commands.write, {
           sessionId,
           data: Array.from(encoder.encode(data)),
         }).catch(console.error);
@@ -77,7 +89,7 @@ export function InteractiveTerminal({ serverId, sessionId, active = true }: Prop
       if (fitAddonRef.current && xtermRef.current) {
         fitAddonRef.current.fit();
         if (connectedRef.current) {
-          invoke("resize_pty", {
+          invoke(commands.resize, {
             sessionId,
             cols: xtermRef.current.cols,
             rows: xtermRef.current.rows,
@@ -92,7 +104,7 @@ export function InteractiveTerminal({ serverId, sessionId, active = true }: Prop
       window.removeEventListener("resize", handleResize);
       term.dispose();
       if (connectedRef.current) {
-        invoke("close_pty", { sessionId }).catch(console.error);
+        invoke(commands.close, { sessionId }).catch(console.error);
       }
     };
   }, [sessionId]);
@@ -110,10 +122,21 @@ export function InteractiveTerminal({ serverId, sessionId, active = true }: Prop
           xtermRef.current.write(decoder.decode(new Uint8Array(event.payload)));
         }
       });
+      // A pod shell ends by itself (`exit`, the pod is replaced): show it as disconnected.
+      const unlistenExit = await listen(`pty-exit-${sessionId}`, () => {
+        if (cancelled || !connectedRef.current) return;
+        connectedRef.current = false;
+        setConnected(false);
+        xtermRef.current?.write("\r\n\x1b[33mSession ended\x1b[0m\r\n");
+      });
       if (cancelled) {
         unlistenFn();
+        unlistenExit();
       } else {
-        unlisten = unlistenFn;
+        unlisten = () => {
+          unlistenFn();
+          unlistenExit();
+        };
       }
     };
 
@@ -156,7 +179,7 @@ export function InteractiveTerminal({ serverId, sessionId, active = true }: Prop
     fitAddonRef.current.fit();
     xtermRef.current.focus();
     if (connectedRef.current) {
-      invoke("resize_pty", {
+      invoke(commands.resize, {
         sessionId,
         cols: xtermRef.current.cols,
         rows: xtermRef.current.rows,
@@ -172,12 +195,16 @@ export function InteractiveTerminal({ serverId, sessionId, active = true }: Prop
 
     try {
       fitAddonRef.current.fit();
-      await invoke("start_pty", {
-        sessionId,
-        serverId,
-        cols: xtermRef.current.cols,
-        rows: xtermRef.current.rows,
-      });
+      if (shell) {
+        await shell.start(xtermRef.current.cols, xtermRef.current.rows);
+      } else {
+        await invoke("start_pty", {
+          sessionId,
+          serverId,
+          cols: xtermRef.current.cols,
+          rows: xtermRef.current.rows,
+        });
+      }
       connectedRef.current = true;
       setConnected(true);
       xtermRef.current.focus();
@@ -190,7 +217,7 @@ export function InteractiveTerminal({ serverId, sessionId, active = true }: Prop
 
   const disconnect = async () => {
     try {
-      await invoke("close_pty", { sessionId });
+      await invoke(commands.close, { sessionId });
     } catch {
       // ignore
     }
@@ -227,7 +254,7 @@ export function InteractiveTerminal({ serverId, sessionId, active = true }: Prop
             />
           </div>
           <span className="text-sm text-gray-500 dark:text-gray-400 ml-2">
-            Interactive Terminal{" "}
+            {shell ? shell.label : "Interactive Terminal"}{" "}
             {connected ? "(connected)" : connecting ? "(connecting...)" : "(click green dot to connect)"}
           </span>
         </div>

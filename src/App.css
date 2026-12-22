@@ -155,3 +155,13 @@ body {
 .xterm-scrollable-element {
   overscroll-behavior: contain;
 }
+
+/* The open list of the Select component: solid, so the rows under it do not show through. */
+.select-list {
+  background: #ffffff;
+  border: 1px solid rgba(0, 0, 0, 0.15);
+}
+.dark .select-list {
+  background: #1f2030;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}

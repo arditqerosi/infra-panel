@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { invoke } from "@tauri-apps/api/core";
 import type { Project } from "@/types";
-import { Button, Card, Spinner } from "@/components";
+import { Button, Card, Spinner, TextField } from "@/components";
 
 export function EditProjectPage() {
   const { id, projectId } = useParams<{ id: string; projectId: string }>();
@@ -94,12 +94,10 @@ export function EditProjectPage() {
             <label className="block text-sm font-medium text-gray-900 dark:text-gray-300 mb-2">
               Project Name
             </label>
-            <input
-              type="text"
+            <TextField
               value={form.name}
-              onChange={(e) => setForm({ ...form, name: e.target.value })}
+              onChange={(value) => setForm({ ...form, name: value })}
               required
-              className="w-full px-4 py-3 rounded-xl glass-input text-gray-800 dark:text-white"
             />
           </div>
 
@@ -107,12 +105,11 @@ export function EditProjectPage() {
             <label className="block text-sm font-medium text-gray-900 dark:text-gray-300 mb-2">
               Deploy Path
             </label>
-            <input
-              type="text"
+            <TextField
+              mono
               value={form.deploy_path}
-              onChange={(e) => setForm({ ...form, deploy_path: e.target.value })}
+              onChange={(value) => setForm({ ...form, deploy_path: value })}
               required
-              className="w-full px-4 py-3 rounded-xl glass-input text-gray-800 dark:text-white font-mono"
             />
           </div>
 
@@ -120,12 +117,11 @@ export function EditProjectPage() {
             <label className="block text-sm font-medium text-gray-900 dark:text-gray-300 mb-2">
               GitHub Repo URL <span className="text-gray-400">(optional)</span>
             </label>
-            <input
-              type="text"
+            <TextField
+              mono
               value={form.repo_url}
-              onChange={(e) => setForm({ ...form, repo_url: e.target.value })}
+              onChange={(value) => setForm({ ...form, repo_url: value })}
               placeholder="https://github.com/user/repo.git"
-              className="w-full px-4 py-3 rounded-xl glass-input text-gray-800 dark:text-white font-mono"
             />
           </div>
 
@@ -134,11 +130,10 @@ export function EditProjectPage() {
               <label className="block text-sm font-medium text-gray-900 dark:text-gray-300 mb-2">
                 Branch
               </label>
-              <input
-                type="text"
+              <TextField
+                mono
                 value={form.branch}
-                onChange={(e) => setForm({ ...form, branch: e.target.value })}
-                className="w-full px-4 py-3 rounded-xl glass-input text-gray-800 dark:text-white font-mono"
+                onChange={(value) => setForm({ ...form, branch: value })}
               />
             </div>
           )}
@@ -147,11 +142,10 @@ export function EditProjectPage() {
             <label className="block text-sm font-medium text-gray-900 dark:text-gray-300 mb-2">
               Compose File
             </label>
-            <input
-              type="text"
+            <TextField
+              mono
               value={form.compose_file}
-              onChange={(e) => setForm({ ...form, compose_file: e.target.value })}
-              className="w-full px-4 py-3 rounded-xl glass-input text-gray-800 dark:text-white font-mono"
+              onChange={(value) => setForm({ ...form, compose_file: value })}
             />
           </div>
 
@@ -159,12 +153,11 @@ export function EditProjectPage() {
             <label className="block text-sm font-medium text-gray-900 dark:text-gray-300 mb-2">
               Pre-deploy Command <span className="text-gray-400">(optional)</span>
             </label>
-            <input
-              type="text"
+            <TextField
+              mono
               value={form.pre_deploy}
-              onChange={(e) => setForm({ ...form, pre_deploy: e.target.value })}
+              onChange={(value) => setForm({ ...form, pre_deploy: value })}
               placeholder="npm run build"
-              className="w-full px-4 py-3 rounded-xl glass-input text-gray-800 dark:text-white font-mono"
             />
           </div>
 
@@ -172,12 +165,11 @@ export function EditProjectPage() {
             <label className="block text-sm font-medium text-gray-900 dark:text-gray-300 mb-2">
               Post-deploy Command <span className="text-gray-400">(optional)</span>
             </label>
-            <input
-              type="text"
+            <TextField
+              mono
               value={form.post_deploy}
-              onChange={(e) => setForm({ ...form, post_deploy: e.target.value })}
+              onChange={(value) => setForm({ ...form, post_deploy: value })}
               placeholder="docker system prune -f"
-              className="w-full px-4 py-3 rounded-xl glass-input text-gray-800 dark:text-white font-mono"
             />
           </div>
 

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { CreateProject, Project } from "@/types";
 import { Button } from "@/components/Button";
+import { TextField } from "@/components/TextField";
 
 interface Props {
   serverId: string;
@@ -54,13 +55,11 @@ export function AddProjectForm({ serverId, onProjectAdded, onCancel, initialData
         <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
           Project Name
         </label>
-        <input
-          type="text"
+        <TextField
           value={form.name}
-          onChange={(e) => setForm({ ...form, name: e.target.value })}
+          onChange={(value) => setForm({ ...form, name: value })}
           placeholder="my-app"
           required
-          className="w-full px-4 py-2.5 rounded-xl glass-input text-gray-800 dark:text-white placeholder-gray-400"
         />
       </div>
 
@@ -68,13 +67,12 @@ export function AddProjectForm({ serverId, onProjectAdded, onCancel, initialData
         <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
           Deploy Path
         </label>
-        <input
-          type="text"
+        <TextField
+          mono
           value={form.deploy_path}
-          onChange={(e) => setForm({ ...form, deploy_path: e.target.value })}
+          onChange={(value) => setForm({ ...form, deploy_path: value })}
           placeholder="/opt/my-app"
           required
-          className="w-full px-4 py-2.5 rounded-xl glass-input text-gray-800 dark:text-white placeholder-gray-400 font-mono"
         />
       </div>
 
@@ -82,12 +80,11 @@ export function AddProjectForm({ serverId, onProjectAdded, onCancel, initialData
         <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
           GitHub Repo URL <span className="text-gray-400">(optional)</span>
         </label>
-        <input
-          type="text"
+        <TextField
+          mono
           value={form.repo_url}
-          onChange={(e) => setForm({ ...form, repo_url: e.target.value })}
+          onChange={(value) => setForm({ ...form, repo_url: value })}
           placeholder="https://github.com/user/repo.git"
-          className="w-full px-4 py-2.5 rounded-xl glass-input text-gray-800 dark:text-white placeholder-gray-400 font-mono"
         />
       </div>
 
@@ -96,12 +93,11 @@ export function AddProjectForm({ serverId, onProjectAdded, onCancel, initialData
           <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
             Branch
           </label>
-          <input
-            type="text"
+          <TextField
+            mono
             value={form.branch}
-            onChange={(e) => setForm({ ...form, branch: e.target.value })}
+            onChange={(value) => setForm({ ...form, branch: value })}
             placeholder="main"
-            className="w-full px-4 py-2.5 rounded-xl glass-input text-gray-800 dark:text-white placeholder-gray-400 font-mono"
           />
         </div>
       )}
@@ -110,12 +106,11 @@ export function AddProjectForm({ serverId, onProjectAdded, onCancel, initialData
         <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
           Compose File
         </label>
-        <input
-          type="text"
+        <TextField
+          mono
           value={form.compose_file}
-          onChange={(e) => setForm({ ...form, compose_file: e.target.value })}
+          onChange={(value) => setForm({ ...form, compose_file: value })}
           placeholder="docker-compose.yml"
-          className="w-full px-4 py-2.5 rounded-xl glass-input text-gray-800 dark:text-white placeholder-gray-400 font-mono"
         />
       </div>
 
@@ -123,12 +118,11 @@ export function AddProjectForm({ serverId, onProjectAdded, onCancel, initialData
         <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
           Pre-deploy Command <span className="text-gray-400">(optional)</span>
         </label>
-        <input
-          type="text"
+        <TextField
+          mono
           value={form.pre_deploy}
-          onChange={(e) => setForm({ ...form, pre_deploy: e.target.value })}
+          onChange={(value) => setForm({ ...form, pre_deploy: value })}
           placeholder="npm run build"
-          className="w-full px-4 py-2.5 rounded-xl glass-input text-gray-800 dark:text-white placeholder-gray-400 font-mono"
         />
       </div>
 
@@ -136,12 +130,11 @@ export function AddProjectForm({ serverId, onProjectAdded, onCancel, initialData
         <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
           Post-deploy Command <span className="text-gray-400">(optional)</span>
         </label>
-        <input
-          type="text"
+        <TextField
+          mono
           value={form.post_deploy}
-          onChange={(e) => setForm({ ...form, post_deploy: e.target.value })}
+          onChange={(value) => setForm({ ...form, post_deploy: value })}
           placeholder="docker system prune -f"
-          className="w-full px-4 py-2.5 rounded-xl glass-input text-gray-800 dark:text-white placeholder-gray-400 font-mono"
         />
       </div>
 
