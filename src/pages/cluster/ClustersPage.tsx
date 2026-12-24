@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "@/api";
 import { Button, Card, Spinner } from "@/components";
@@ -14,6 +14,8 @@ export const ENVIRONMENT_CLASSES: Record<string, string> = {
   local: "bg-emerald-600 text-white",
 };
 
+const RECHECK_EVERY = 30_000;
+
 export function ClustersPage() {
   const navigate = useNavigate();
   const [clusters, setClusters] = useState<Cluster[] | null>(null);
@@ -21,10 +23,11 @@ export function ClustersPage() {
   const [health, setHealth] = useState<Record<string, ClusterHealth | string>>({});
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const running = useRef(0);
 
   // Each card fills in as its cluster answers: a slow one does not hold up the others.
-  async function checkAll(list: Cluster[]) {
-    setChecking(true);
+  async function refresh(list: Cluster[]) {
+    running.current += 1;
     await Promise.all(
       list.map(({ id }) =>
         api
@@ -33,6 +36,12 @@ export function ClustersPage() {
           .then((result) => setHealth((old) => ({ ...old, [id]: result }))),
       ),
     );
+    running.current -= 1;
+  }
+
+  async function checkAll(list: Cluster[]) {
+    setChecking(true);
+    await refresh(list);
     setChecking(false);
   }
 
@@ -45,6 +54,20 @@ export function ClustersPage() {
       })
       .catch((e) => setError(String(e)));
   }, []);
+
+  // No watch runs for a cluster that was not opened, so the cards ask on a timer.
+  useEffect(() => {
+    if (!clusters) return;
+    const recheck = () => {
+      if (!document.hidden && running.current === 0) refresh(clusters);
+    };
+    const timer = setInterval(recheck, RECHECK_EVERY);
+    window.addEventListener("focus", recheck);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", recheck);
+    };
+  }, [clusters]);
 
   async function test(id: string) {
     setTests((old) => ({ ...old, [id]: { state: "testing" } }));

@@ -18,6 +18,8 @@ use tauri::{AppHandle, State};
 
 const EVERY: Duration = Duration::from_secs(60);
 
+const ANSWER_WITHIN: Duration = Duration::from_secs(10);
+
 #[derive(Debug, Serialize)]
 pub struct ClusterHealth {
     pub workloads: usize,
@@ -55,6 +57,11 @@ pub async fn cluster_health(
     cluster_id: String,
 ) -> CmdResult<ClusterHealth> {
     let conn = clusters.get(pool.inner(), &cluster_id).await?;
+    // A running watch keeps its last state when the cluster goes away, so ask the cluster itself.
+    tokio::time::timeout(ANSWER_WITHIN, conn.client.apiserver_version())
+        .await
+        .map_err(|_| format!("The cluster did not answer in {} s", ANSWER_WITHIN.as_secs()))?
+        .map_err(|e| format!("The cluster does not answer: {e}"))?;
     let snapshot = match watches.get(&cluster_id).await {
         Some(watch) => watch.snapshot(),
         None => {
