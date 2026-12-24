@@ -12,6 +12,7 @@ import {
   DiscoverProjectsModal,
   CronJobsPanel,
 } from "@/components";
+import { FilesPanel } from "@/components/FilesPanel";
 import { ContainersPanel } from "@/components/infra/ContainersPanel";
 
 export function ServerDetailPage() {
@@ -159,6 +160,9 @@ export function ServerDetailPage() {
           projects={projects}
           onDelete={handleProjectDeleted}
           onDeploy={() => {}}
+          onAdded={(project) => {
+            if (project.server_id === id) handleProjectAdded(project);
+          }}
         />
       )}
 
@@ -171,6 +175,10 @@ export function ServerDetailPage() {
 
       <div className="mt-8">
         <ContainersPanel serverId={id!} />
+      </div>
+
+      <div className="mt-8">
+        <FilesPanel key={id} serverId={id!} />
       </div>
 
       <div className="mt-8 mb-4">

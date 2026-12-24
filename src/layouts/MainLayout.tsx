@@ -1,6 +1,7 @@
-import { ReactNode, useEffect, useState } from "react";
+import { ReactNode, useCallback, useEffect, useState } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import { Button } from "@/components/Button";
+import { CommandPalette } from "@/components/CommandPalette";
 
 interface Props {
   child: ReactNode;
@@ -42,12 +43,15 @@ export function MainLayout({ child }: Props) {
     document.documentElement.classList.toggle("dark", dark);
   }, [dark]);
 
+  const toggleTheme = useCallback(() => setDark((now) => !now), []);
+
   // A cluster's tables need the room; the other pages keep their narrow column.
   const wide = useLocation().pathname.startsWith("/clusters/");
   const width = wide ? "max-w-[1500px]" : "max-w-5xl";
 
   return (
     <div className="min-h-screen light-bg">
+      <CommandPalette onToggleTheme={toggleTheme} />
       <header className="glass sticky top-0 z-50">
         <div className={`${width} mx-auto px-6 py-4 flex items-center justify-between`}>
           <div className="flex items-center gap-5">
@@ -108,13 +112,25 @@ export function MainLayout({ child }: Props) {
               >
                 DNS
               </NavLink>
+              <NavLink
+                to="/git"
+                className={({ isActive }) =>
+                  `px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${
+                    isActive
+                      ? "bg-indigo-600 text-white"
+                      : "text-gray-600 dark:text-gray-300 hover:bg-white/20"
+                  }`
+                }
+              >
+                Git
+              </NavLink>
             </nav>
           </div>
           <Button
             variant="secondary"
             size="icon"
             icon={dark ? SunIcon : MoonIcon}
-            onClick={() => setDark(!dark)}
+            onClick={toggleTheme}
             title={dark ? "Switch to light mode" : "Switch to dark mode"}
             className="hover:scale-105"
           />

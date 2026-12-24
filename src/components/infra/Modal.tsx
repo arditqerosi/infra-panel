@@ -1,4 +1,5 @@
 import { ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { Button } from "@/components/Button";
 
 interface Props {
@@ -9,7 +10,9 @@ interface Props {
 }
 
 export function Modal({ title, onClose, children, wide = false }: Props) {
-  return (
+  // At page level: a parent with a blur would otherwise become what "fixed" is measured from,
+  // and Enter in a field would submit the form around the dialog.
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center p-6">
       <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={onClose} />
       <div
@@ -23,6 +26,7 @@ export function Modal({ title, onClose, children, wide = false }: Props) {
         </div>
         <div className="p-5 overflow-auto">{children}</div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

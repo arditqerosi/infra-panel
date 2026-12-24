@@ -6,6 +6,7 @@ pub mod compose;
 pub mod kube;
 pub mod model;
 pub mod shell;
+pub mod terminal;
 
 use crate::events::Emitter;
 use async_trait::async_trait;
@@ -14,6 +15,7 @@ use shell::ShellHandle;
 use tokio_util::sync::CancellationToken;
 
 pub use commands::*;
+pub use terminal::*;
 
 #[async_trait]
 pub trait Runtime: Send + Sync {

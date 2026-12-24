@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::sync::atomic::AtomicU64;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, OnceCell};
 use tokio_util::sync::CancellationToken;
 
 pub fn kubeconfig_account(cluster_id: &str) -> String {
@@ -37,7 +37,8 @@ impl Drop for ClusterConn {
 
 #[derive(Default)]
 pub struct ClusterManager {
-    conns: Mutex<HashMap<String, Arc<ClusterConn>>>,
+    /// A cell per cluster: one that does not answer must not hold up the others.
+    conns: Mutex<HashMap<String, Arc<OnceCell<Arc<ClusterConn>>>>>,
 }
 
 pub type SharedClusterManager = Arc<ClusterManager>;
@@ -45,14 +46,18 @@ pub type SharedClusterManager = Arc<ClusterManager>;
 impl ClusterManager {
     /// The open connection to a cluster, made on first use.
     pub async fn get(&self, pool: &DbPool, cluster_id: &str) -> Result<Arc<ClusterConn>, String> {
-        let mut conns = self.conns.lock().await;
-        if let Some(conn) = conns.get(cluster_id) {
-            return Ok(conn.clone());
-        }
-        let cluster = repository::find(pool, cluster_id).await?;
-        let conn = Arc::new(connect(pool, cluster).await?);
-        conns.insert(cluster_id.to_string(), conn.clone());
-        Ok(conn)
+        let cell = self.conns.lock().await.entry(cluster_id.to_string()).or_default().clone();
+        cell.get_or_try_init(|| async {
+            let cluster = repository::find(pool, cluster_id).await?;
+            connect(pool, cluster).await.map(Arc::new)
+        })
+        .await
+        .cloned()
+    }
+
+    /// The connection when there already is one.
+    pub async fn connected(&self, cluster_id: &str) -> Option<Arc<ClusterConn>> {
+        self.conns.lock().await.get(cluster_id)?.get().cloned()
     }
 
     pub async fn disconnect(&self, cluster_id: &str) {

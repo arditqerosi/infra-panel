@@ -14,6 +14,8 @@ pub struct Project {
     pub post_deploy: Option<String>,
     pub auto_deploy: bool,
     pub discovered: bool,
+    /// `staging`, `production` … Projects with one name are one app in several environments.
+    pub environment: Option<String>,
     pub created_at: String,
 }
 
@@ -27,6 +29,7 @@ pub struct CreateProject {
     pub compose_file: Option<String>,
     pub pre_deploy: Option<String>,
     pub post_deploy: Option<String>,
+    pub environment: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -39,6 +42,8 @@ pub struct UpdateProject {
     pub compose_file: Option<String>,
     pub pre_deploy: Option<String>,
     pub post_deploy: Option<String>,
+    pub environment: Option<String>,
+    pub auto_deploy: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -33,6 +33,7 @@ export interface Project {
   post_deploy?: string;
   auto_deploy: boolean;
   discovered: boolean;
+  environment?: string | null;
   created_at: string;
 }
 
@@ -45,6 +46,7 @@ export interface CreateProject {
   compose_file?: string;
   pre_deploy?: string;
   post_deploy?: string;
+  environment?: string;
 }
 
 export interface UpdateProject {
@@ -56,6 +58,8 @@ export interface UpdateProject {
   compose_file?: string;
   pre_deploy?: string;
   post_deploy?: string;
+  environment?: string;
+  auto_deploy: boolean;
 }
 
 export interface DiscoveredProject {
@@ -538,4 +542,53 @@ export interface AuditPage {
 export interface RunPage {
   runs: PipelineRun[];
   total: number;
+}
+
+export interface ClusterHealth {
+  workloads: number;
+  nodes: number;
+  nodes_ready: number;
+  problems: string[];
+  /** Names of the alerts that fire; null = no Alertmanager. */
+  alerts: string[] | null;
+  alerts_error: string | null;
+  last_run: PipelineRun | null;
+}
+
+export interface GitAccount {
+  id: string;
+  provider: string;
+  name: string;
+  login: string;
+  created_at: string;
+}
+
+export interface GitRepo {
+  name: string;
+  clone_url: string;
+  ssh_url: string;
+  default_branch: string;
+  private: boolean;
+}
+
+export interface GitCommit {
+  hash: string;
+  subject: string;
+  author: string;
+  at: string;
+}
+
+export interface FileEntry {
+  name: string;
+  path: string;
+  is_dir: boolean;
+  size: number;
+  /** Unix seconds */
+  modified: number | null;
+  permissions: number | null;
+}
+
+export interface RemoteFolder {
+  path: string;
+  entries: FileEntry[];
 }

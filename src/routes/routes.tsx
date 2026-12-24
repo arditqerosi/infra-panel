@@ -7,6 +7,7 @@ import {
   EditProjectPage,
   DnsPage,
   DnsDomainPage,
+  GitAccountsPage,
   ClustersPage,
   ClusterFormPage,
   ClusterLayout,
@@ -18,6 +19,7 @@ import {
   TunnelsTab,
   ConfigTab,
   DataTab,
+  TerminalTab,
   AuditTab,
 } from "@/pages";
 
@@ -42,8 +44,10 @@ export function Routers() {
         <Route path="tunnels" element={<TunnelsTab />} />
         <Route path="config" element={<ConfigTab />} />
         <Route path="data" element={<DataTab />} />
+        <Route path="terminal" element={<TerminalTab />} />
         <Route path="audit" element={<AuditTab />} />
       </Route>
+      <Route path="/git" element={<GitAccountsPage />} />
       <Route path="/dns" element={<DnsPage />} />
       <Route path="/dns/:domain" element={<DnsDomainPage />} />
     </Routes>

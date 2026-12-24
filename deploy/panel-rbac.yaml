@@ -7,7 +7,8 @@
 # A read-only panel: delete the `infra-panel-operate` ClusterRole and its binding below.
 #
 # What it can never do, because no rule here grants it: delete a namespace, a volume or a
-# claim; apply manifests; change RBAC, network policies, secrets or config maps.
+# claim; create workloads from manifests; change RBAC, network policies, secrets or config maps.
+# Two optional roles below are created but not granted: reading secrets and editing workload YAML.
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -84,10 +85,10 @@ rules:
   - apiGroups: [keda.sh]
     resources: [scaledobjects]
     verbs: [patch]
-  # The deploy lock.
+  # The deploy lock (`patch` renews it while a deploy runs).
   - apiGroups: [coordination.k8s.io]
     resources: [leases]
-    verbs: [get, create, update, delete]
+    verbs: [get, create, update, patch, delete]
 ---
 # OPTIONAL, and the one rule to think about: the Config tab's secret view shows key names and
 # sizes only, but Kubernetes cannot grant "names only" — reading the keys means being allowed
@@ -101,6 +102,21 @@ rules:
   - apiGroups: [""]
     resources: [secrets]
     verbs: [get, list]
+---
+# OPTIONAL: editing a workload as YAML. Whoever may replace a workload can run any image and
+# mount any secret of its namespace, which is far more than the rest of this file grants. Without
+# this role the YAML can still be read, and applying an edit says "forbidden".
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: infra-panel-yaml-editor
+rules:
+  - apiGroups: [apps]
+    resources: [deployments, statefulsets, daemonsets]
+    verbs: [update]
+  - apiGroups: [batch]
+    resources: [jobs, cronjobs]
+    verbs: [update]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -117,5 +133,5 @@ metadata:
 roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: infra-panel-operate }
 subjects:
   - { kind: ServiceAccount, name: infra-panel, namespace: infra-panel }
-# To grant the secret view, add a ClusterRoleBinding like the two above for
-# `infra-panel-secrets-reader`.
+# To grant the secret view or YAML editing, add a ClusterRoleBinding like the two above for
+# `infra-panel-secrets-reader` or `infra-panel-yaml-editor`.

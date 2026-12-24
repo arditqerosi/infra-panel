@@ -4,6 +4,7 @@ use crate::cluster::repository as cluster_repository;
 use crate::cluster::service::{ensure_writable, SharedClusterManager};
 use crate::db::DbPool;
 use crate::error::{map_err, CmdResult};
+use crate::notify;
 use crate::events::{emit, Emitter};
 use crate::k8s::lease::{self, LockInfo};
 use crate::pipeline::executor::Executor;
@@ -251,6 +252,12 @@ pub async fn run(
     outcome
 }
 
+async fn cluster_name(pool: &DbPool, cluster_id: &str) -> String {
+    crate::cluster::repository::find(pool, cluster_id)
+        .await
+        .map_or_else(|_| "Cluster".to_string(), |cluster| cluster.name)
+}
+
 #[tauri::command]
 pub async fn start_pipeline(
     app: AppHandle,
@@ -288,7 +295,7 @@ pub async fn start_pipeline(
             })
             .collect();
         if !missing.is_empty() {
-            return Err(format!("Not in the registry: {}", missing.join(", ")));
+            return Err(format!("Not found in the registry, or not readable: {}", missing.join(", ")));
         }
     }
 
@@ -340,10 +347,11 @@ pub async fn start_pipeline(
         return Err(error);
     }
 
+    let cluster_name = cluster_name(pool.inner(), &cluster_id).await;
     let pool_bg = pool.inner().clone();
     let clusters_bg = clusters.inner().clone();
     let registry_bg = registry.inner().clone();
-    let emitter: Emitter = Arc::new(app);
+    let emitter: Emitter = Arc::new(app.clone());
     let run_bg = run.clone();
     tauri::async_runtime::spawn(async move {
         let event = format!("pipeline:{}", run_bg.id);
@@ -373,6 +381,8 @@ pub async fn start_pipeline(
             _ => Err(outcome.error.clone().unwrap_or_else(|| outcome.status.to_string())),
         };
         audit::record(&pool_bg, "cluster", &run_bg.cluster_id, "pipeline", &target, detail, &result).await;
+        let title = if result.is_ok() { "Pipeline finished" } else { "Pipeline failed" };
+        notify::send(&app, title, &format!("{cluster_name}: {target}"));
         emit(
             &emitter,
             &event,

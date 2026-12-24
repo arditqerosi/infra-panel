@@ -67,6 +67,8 @@ export function AlertsTab() {
     setAlerts(null);
     setIssuePage(null);
     loadAlerts();
+    const timer = setInterval(loadAlerts, 60_000);
+    return () => clearInterval(timer);
   }, [cluster.id, profile]);
 
   // The errors come from the tracker: ask once the typing has paused, not on every letter.

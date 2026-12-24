@@ -11,5 +11,6 @@ pub mod portforward;
 pub mod quantity;
 pub mod snapshot;
 pub mod watch;
+pub mod yaml;
 
 pub use commands::*;

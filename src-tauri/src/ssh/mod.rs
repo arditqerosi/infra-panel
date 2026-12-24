@@ -406,14 +406,29 @@ impl SshSession {
         Ok(channel.into_stream())
     }
 
+    pub async fn open_sftp(&self) -> Result<russh_sftp::client::SftpSession> {
+        let channel = self.handle.channel_open_session().await?;
+        channel.request_subsystem(true, "sftp").await?;
+        Ok(russh_sftp::client::SftpSession::new(channel.into_stream()).await?)
+    }
+
     pub fn is_closed(&self) -> bool {
         self.handle.is_closed()
     }
 
     /// Runs a command and returns its exit status with stdout and stderr kept apart.
     pub async fn execute_full(&self, command: &str) -> Result<CommandOutput> {
+        self.execute_with_input(command, &[]).await
+    }
+
+    /// Like `execute_full`, with `input` as the command's standard input.
+    pub async fn execute_with_input(&self, command: &str, input: &[u8]) -> Result<CommandOutput> {
         let mut channel = self.handle.channel_open_session().await?;
         channel.exec(true, command).await?;
+        if !input.is_empty() {
+            channel.data(input).await?;
+            channel.eof().await?;
+        }
 
         let mut stdout = Vec::new();
         let mut stderr = Vec::new();
@@ -515,6 +530,10 @@ impl SshConnection {
 
     pub async fn execute_full(&self, command: &str) -> Result<CommandOutput> {
         self.session.execute_full(command).await
+    }
+
+    pub async fn execute_with_input(&self, command: &str, input: &[u8]) -> Result<CommandOutput> {
+        self.session.execute_with_input(command, input).await
     }
 
     pub async fn execute_streaming_until<F>(

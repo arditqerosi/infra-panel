@@ -2,6 +2,7 @@ import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { CreateProject, Project } from "@/types";
 import { Button } from "@/components/Button";
+import { RepoPicker } from "@/components/RepoPicker";
 import { TextField } from "@/components/TextField";
 
 interface Props {
@@ -78,7 +79,7 @@ export function AddProjectForm({ serverId, onProjectAdded, onCancel, initialData
 
       <div>
         <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-          GitHub Repo URL <span className="text-gray-400">(optional)</span>
+          Repository URL <span className="text-gray-400">(optional)</span>
         </label>
         <TextField
           mono
@@ -86,6 +87,18 @@ export function AddProjectForm({ serverId, onProjectAdded, onCancel, initialData
           onChange={(value) => setForm({ ...form, repo_url: value })}
           placeholder="https://github.com/user/repo.git"
         />
+        <div className="mt-2">
+          <RepoPicker
+            onPick={(repo) =>
+              setForm({
+                ...form,
+                repo_url: repo.private ? repo.ssh_url : repo.clone_url,
+                branch: repo.default_branch || form.branch,
+                name: form.name || repo.name.slice(repo.name.lastIndexOf("/") + 1),
+              })
+            }
+          />
+        </div>
       </div>
 
       {form.repo_url && (

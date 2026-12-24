@@ -6,13 +6,15 @@ use crate::cluster::service::{ensure_writable, ClusterConn, SharedClusterManager
 use crate::db::DbPool;
 use crate::error::CmdResult;
 use crate::k8s::http::{self, encode};
+use crate::k8s::portforward::ServiceRef;
 use crate::profile::{self, model::Monitoring};
 use crate::secrets;
 use chrono::{Duration, Utc};
 use serde::Serialize;
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{Arc, OnceLock};
+use std::time::Instant;
 use tauri::State;
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -218,6 +220,63 @@ pub async fn list_alerts(
     Ok(parse_alerts(&answer))
 }
 
+/// The alerts that fire now and are not silenced. `None` = no Alertmanager to ask.
+pub async fn firing(pool: &DbPool, conn: &ClusterConn) -> Result<Option<Vec<Alert>>, String> {
+    if conn.cluster.repo_path.is_none() {
+        return Ok(None);
+    }
+    let Some(target) = alertmanager(pool, conn).await? else {
+        return Ok(None);
+    };
+    let answer: Value = http::json(&conn.client, &target, "GET", "/api/v2/alerts", &[], None).await?;
+    Ok(Some(parse_alerts(&answer).into_iter().filter(|a| a.state == "active").collect()))
+}
+
+/// Where the stack's Alertmanager is. Kept for a while: this is asked every minute, and reading
+/// the profile can take an SSH connection.
+async fn alertmanager(pool: &DbPool, conn: &ClusterConn) -> Result<Option<ServiceRef>, String> {
+    type Known = HashMap<String, (Instant, Option<ServiceRef>)>;
+    static KNOWN: OnceLock<tokio::sync::Mutex<Known>> = OnceLock::new();
+    let known = KNOWN.get_or_init(Default::default);
+    if let Some((at, target)) = known.lock().await.get(&conn.cluster.id) {
+        if at.elapsed() < std::time::Duration::from_secs(600) {
+            return Ok(target.clone());
+        }
+    }
+    let target = profile::load(pool, &conn.cluster, None)
+        .await?
+        .profile
+        .monitoring
+        .and_then(|m| m.alertmanager);
+    known.lock().await.insert(conn.cluster.id.clone(), (Instant::now(), target.clone()));
+    Ok(target)
+}
+
+pub async fn post_silence(
+    client: &kube::Client,
+    target: &ServiceRef,
+    labels: &BTreeMap<String, String>,
+    minutes: i64,
+    comment: &str,
+) -> Result<String, String> {
+    if labels.is_empty() {
+        return Err("A silence needs at least one label to match".to_string());
+    }
+    let now = Utc::now();
+    let body = json!({
+        "matchers": labels.iter().map(|(name, value)| json!({
+            "name": name, "value": value, "isRegex": false, "isEqual": true,
+        })).collect::<Vec<_>>(),
+        "startsAt": now.to_rfc3339(),
+        "endsAt": (now + Duration::minutes(minutes.clamp(5, 60 * 24 * 7))).to_rfc3339(),
+        "createdBy": "infra-panel",
+        "comment": if comment.trim().is_empty() { "Silenced from the panel" } else { comment.trim() },
+    });
+    http::json::<Value>(client, target, "POST", "/api/v2/silences", &[], Some(&body))
+        .await
+        .map(|answer| answer["silenceID"].as_str().unwrap_or_default().to_string())
+}
+
 /// Silences one alert (matched on all its labels) for a while.
 #[tauri::command]
 pub async fn silence_alert(
@@ -234,23 +293,7 @@ pub async fn silence_alert(
         .await?
         .alertmanager
         .ok_or("The profile names no Alertmanager")?;
-    if labels.is_empty() {
-        return Err("A silence needs at least one label to match".to_string());
-    }
-    let now = Utc::now();
-    let body = json!({
-        "matchers": labels.iter().map(|(name, value)| json!({
-            "name": name, "value": value, "isRegex": false, "isEqual": true,
-        })).collect::<Vec<_>>(),
-        "startsAt": now.to_rfc3339(),
-        "endsAt": (now + Duration::minutes(minutes.clamp(5, 60 * 24 * 7))).to_rfc3339(),
-        "createdBy": "infra-panel",
-        "comment": if comment.trim().is_empty() { "Silenced from the panel" } else { comment.trim() },
-    });
-    let result: Result<String, String> =
-        http::json::<Value>(&conn.client, &target, "POST", "/api/v2/silences", &[], Some(&body))
-            .await
-            .map(|answer| answer["silenceID"].as_str().unwrap_or_default().to_string());
+    let result = post_silence(&conn.client, &target, &labels, minutes, &comment).await;
     audit::record(
         pool.inner(),
         "cluster",

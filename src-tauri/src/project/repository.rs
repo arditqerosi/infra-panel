@@ -81,5 +81,11 @@ pub async fn migrate(pool: &DbPool) -> Result<()> {
         sqlx::query("DROP TABLE projects_old").execute(pool).await?;
     }
 
+    // Last: the rebuild above copies columns by position.
+    sqlx::query("ALTER TABLE projects ADD COLUMN environment TEXT")
+        .execute(pool)
+        .await
+        .ok();
+
     Ok(())
 }

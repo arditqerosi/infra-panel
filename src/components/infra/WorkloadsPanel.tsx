@@ -16,6 +16,8 @@ interface Props {
   metrics: MetricsSnapshot | null;
   readOnly: boolean;
   onChanged?: () => void;
+  /** The workload to open right away. */
+  initialOpenId?: string | null;
 }
 
 /** The version part of an image: its tag, or the start of its digest. */
@@ -26,11 +28,11 @@ function imageTag(image: string): string {
   return tag ? (tag.length > 14 ? tag.slice(0, 12) + "…" : tag) : "latest";
 }
 
-export function WorkloadsPanel({ scope, snapshot, metrics, readOnly, onChanged = () => {} }: Props) {
+export function WorkloadsPanel({ scope, snapshot, metrics, readOnly, onChanged = () => {}, initialOpenId = null }: Props) {
   const [namespace, setNamespace] = useState("");
   const [search, setSearch] = useState("");
   const [onlyProblems, setOnlyProblems] = useState(false);
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(initialOpenId);
 
   const usage = useMemo(() => {
     const map = new Map<string, InstanceUsage>();

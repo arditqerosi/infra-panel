@@ -92,6 +92,10 @@ async fn manifest_exists(
             token_request = token_request.basic_auth(user, Some(password));
         }
         let token_response = token_request.send().await.map_err(|e| e.to_string())?;
+        // GHCR answers the same for a private image and for one that does not exist.
+        if credentials.is_none() && matches!(token_response.status().as_u16(), 401 | 403) {
+            return Err("Private or not there: set a registry token to find out".to_string());
+        }
         if !token_response.status().is_success() {
             return Err(format!("The registry refused the sign-in ({})", token_response.status()));
         }

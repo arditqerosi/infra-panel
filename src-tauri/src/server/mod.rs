@@ -1,3 +1,5 @@
+pub mod files;
+pub use files::*;
 pub mod commands;
 pub mod model;
 pub mod repository;

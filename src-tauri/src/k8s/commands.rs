@@ -8,7 +8,7 @@ use crate::error::CmdResult;
 use crate::events::Emitter;
 use crate::k8s::config::{CertificateInfo, ConfigMapInfo, IngressInfo, PolicyRule, SecretInfo};
 use crate::k8s::watch::SharedWatchManager;
-use crate::k8s::{actions, autoscale, config};
+use crate::k8s::{actions, autoscale, config, yaml};
 use crate::runtime::model::{split_id, MetricsSnapshot, Snapshot};
 use std::sync::Arc;
 use tauri::{AppHandle, State};
@@ -215,4 +215,34 @@ pub async fn list_certificates(
 ) -> CmdResult<Vec<CertificateInfo>> {
     let conn = clusters.get(pool.inner(), &cluster_id).await?;
     config::certificates(&conn.client, conn.cluster.namespace_list().as_deref()).await
+}
+
+#[tauri::command]
+pub async fn get_workload_yaml(
+    pool: State<'_, DbPool>,
+    clusters: State<'_, SharedClusterManager>,
+    cluster_id: String,
+    workload_id: String,
+) -> CmdResult<String> {
+    let conn = clusters.get(pool.inner(), &cluster_id).await?;
+    yaml::read(&conn.client, &workload_id).await
+}
+
+/// With `dry_run` nothing changes: the answer is what the workload would become.
+#[tauri::command]
+pub async fn replace_workload_yaml(
+    pool: State<'_, DbPool>,
+    clusters: State<'_, SharedClusterManager>,
+    cluster_id: String,
+    workload_id: String,
+    yaml: String,
+    dry_run: bool,
+) -> CmdResult<String> {
+    let conn = writable(pool.inner(), clusters.inner(), &cluster_id).await?;
+    let result = yaml::replace(&conn.client, &workload_id, &yaml, dry_run).await;
+    if !dry_run {
+        let outcome = result.as_ref().map(|_| ()).map_err(Clone::clone);
+        audit::record(pool.inner(), "cluster", &cluster_id, "edit-yaml", &workload_id, None, &outcome).await;
+    }
+    result
 }

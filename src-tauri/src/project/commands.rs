@@ -39,8 +39,8 @@ pub async fn create_project(
     let is_discovered = discovered.unwrap_or(false);
 
     sqlx::query(
-        r#"INSERT INTO projects (id, server_id, name, repo_url, branch, deploy_path, compose_file, pre_deploy, post_deploy, auto_deploy, discovered, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)"#,
+        r#"INSERT INTO projects (id, server_id, name, repo_url, branch, deploy_path, compose_file, pre_deploy, post_deploy, auto_deploy, discovered, environment, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)"#,
     )
     .bind(&id)
     .bind(&data.server_id)
@@ -52,6 +52,7 @@ pub async fn create_project(
     .bind(&data.pre_deploy)
     .bind(&data.post_deploy)
     .bind(is_discovered)
+    .bind(&data.environment)
     .bind(&now)
     .execute(pool.inner())
     .await
@@ -69,6 +70,7 @@ pub async fn create_project(
         post_deploy: data.post_deploy,
         auto_deploy: false,
         discovered: is_discovered,
+        environment: data.environment,
         created_at: now,
     })
 }
@@ -84,7 +86,7 @@ pub async fn update_project(pool: State<'_, DbPool>, data: UpdateProject) -> Cmd
     let branch = data.branch.unwrap_or(existing.branch);
     let compose_file = data.compose_file.unwrap_or(existing.compose_file);
 
-    sqlx::query("UPDATE projects SET name = ?, repo_url = ?, branch = ?, deploy_path = ?, compose_file = ?, pre_deploy = ?, post_deploy = ? WHERE id = ?")
+    sqlx::query("UPDATE projects SET name = ?, repo_url = ?, branch = ?, deploy_path = ?, compose_file = ?, pre_deploy = ?, post_deploy = ?, environment = ?, auto_deploy = ? WHERE id = ?")
         .bind(&data.name)
         .bind(&data.repo_url)
         .bind(&branch)
@@ -92,6 +94,8 @@ pub async fn update_project(pool: State<'_, DbPool>, data: UpdateProject) -> Cmd
         .bind(&compose_file)
         .bind(&data.pre_deploy)
         .bind(&data.post_deploy)
+        .bind(&data.environment)
+        .bind(data.auto_deploy)
         .bind(&data.id)
         .execute(pool.inner())
         .await
@@ -107,8 +111,9 @@ pub async fn update_project(pool: State<'_, DbPool>, data: UpdateProject) -> Cmd
         compose_file,
         pre_deploy: data.pre_deploy,
         post_deploy: data.post_deploy,
-        auto_deploy: existing.auto_deploy,
+        auto_deploy: data.auto_deploy,
         discovered: existing.discovered,
+        environment: data.environment,
         created_at: existing.created_at,
     })
 }
@@ -120,6 +125,7 @@ pub async fn delete_project(pool: State<'_, DbPool>, id: String) -> CmdResult<()
         .execute(pool.inner())
         .await
         .map_err(map_err)?;
+    crate::project::env::forget(&id);
     Ok(())
 }
 

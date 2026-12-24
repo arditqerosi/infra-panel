@@ -1,9 +1,11 @@
 import { useState } from "react";
-import { InteractiveTerminal } from "@/components/InteractiveTerminal";
+import { InteractiveTerminal, type ShellSource } from "@/components/InteractiveTerminal";
 import { Button } from "@/components/Button";
 
 interface Props {
-  serverId: string;
+  serverId?: string;
+  /** A shell that is not the server's own: how each tab starts it. */
+  shellFor?: (sessionId: string) => ShellSource;
 }
 
 interface Session {
@@ -15,7 +17,7 @@ function newSession(label: string): Session {
   return { id: crypto.randomUUID(), label };
 }
 
-export function TerminalTabs({ serverId }: Props) {
+export function TerminalTabs({ serverId, shellFor }: Props) {
   const [sessions, setSessions] = useState<Session[]>(() => [newSession("Session 1")]);
   const [activeId, setActiveId] = useState<string>(() => sessions[0]?.id);
   const [counter, setCounter] = useState(1);
@@ -81,6 +83,7 @@ export function TerminalTabs({ serverId }: Props) {
         <div key={s.id} style={{ display: s.id === activeId ? "block" : "none" }}>
           <InteractiveTerminal
             serverId={serverId}
+            shell={shellFor?.(s.id)}
             sessionId={s.id}
             active={s.id === activeId}
           />

@@ -3,6 +3,7 @@ import { useParams, useNavigate } from "react-router-dom";
 import { invoke } from "@tauri-apps/api/core";
 import type { Project } from "@/types";
 import { Button, Card, Spinner, TextField } from "@/components";
+import { ProjectEnvPanel } from "@/components/ProjectEnvPanel";
 
 export function EditProjectPage() {
   const { id, projectId } = useParams<{ id: string; projectId: string }>();
@@ -18,6 +19,8 @@ export function EditProjectPage() {
     compose_file: "docker-compose.yml",
     pre_deploy: "",
     post_deploy: "",
+    environment: "",
+    auto_deploy: false,
   });
 
   useEffect(() => {
@@ -34,6 +37,8 @@ export function EditProjectPage() {
             compose_file: project.compose_file,
             pre_deploy: project.pre_deploy ?? "",
             post_deploy: project.post_deploy ?? "",
+            environment: project.environment ?? "",
+            auto_deploy: project.auto_deploy,
           });
         }
       } catch (e) {
@@ -60,6 +65,8 @@ export function EditProjectPage() {
           compose_file: form.compose_file || null,
           pre_deploy: form.pre_deploy || null,
           post_deploy: form.post_deploy || null,
+          environment: form.environment.trim() || null,
+          auto_deploy: form.auto_deploy && !!form.repo_url,
         },
       });
       navigate(`/servers/${id}`);
@@ -115,7 +122,7 @@ export function EditProjectPage() {
 
           <div>
             <label className="block text-sm font-medium text-gray-900 dark:text-gray-300 mb-2">
-              GitHub Repo URL <span className="text-gray-400">(optional)</span>
+              Repository URL <span className="text-gray-400">(optional)</span>
             </label>
             <TextField
               mono
@@ -173,6 +180,33 @@ export function EditProjectPage() {
             />
           </div>
 
+          <div>
+            <label className="block text-sm font-medium text-gray-900 dark:text-gray-300 mb-2">
+              Environment <span className="text-gray-400">(optional)</span>
+            </label>
+            <TextField
+              value={form.environment}
+              onChange={(value) => setForm({ ...form, environment: value })}
+              placeholder="production"
+            />
+          </div>
+
+          {form.repo_url && (
+            <div className="flex items-center gap-4">
+              <Button
+                variant="secondary"
+                active={form.auto_deploy}
+                aria-pressed={form.auto_deploy}
+                onClick={() => setForm({ ...form, auto_deploy: !form.auto_deploy })}
+              >
+                Auto-deploy: {form.auto_deploy ? "on" : "off"}
+              </Button>
+              <p className="text-sm text-gray-600 dark:text-gray-300">
+                Deploys a new commit on {form.branch} within about a minute, while this app is open.
+              </p>
+            </div>
+          )}
+
           {error && (
             <div className="p-4 rounded-xl status-error">
               <span className="text-sm">{error}</span>
@@ -188,6 +222,10 @@ export function EditProjectPage() {
             </Button>
           </div>
         </form>
+      </Card>
+
+      <Card className="p-8 mt-6">
+        <ProjectEnvPanel projectId={projectId!} />
       </Card>
     </div>
   );

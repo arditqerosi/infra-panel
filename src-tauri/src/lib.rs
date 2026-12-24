@@ -7,8 +7,12 @@ mod deployment;
 mod dns;
 mod error;
 mod events;
+mod files;
+mod git;
+mod health;
 mod k8s;
 mod monitoring;
+mod notify;
 mod pipeline;
 mod profile;
 mod project;
@@ -39,6 +43,8 @@ fn data_dir(app: &tauri::AppHandle) -> PathBuf {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             let app_handle = app.handle().clone();
             tauri::async_runtime::block_on(async move {
@@ -49,12 +55,21 @@ pub fn run() {
                     .await
                     .expect("Failed to initialize database");
                 server::service::migrate_credentials(&pool, &app_data_dir.join("deployment.db")).await;
+                tauri::async_runtime::spawn(deployment::auto::watch(app_handle.clone(), pool.clone()));
                 app_handle.manage(pool);
             });
             app.manage(create_session_manager());
             app.manage(create_pty_session_manager());
-            app.manage(cluster::service::SharedClusterManager::default());
-            app.manage(k8s::watch::SharedWatchManager::default());
+            let clusters = cluster::service::SharedClusterManager::default();
+            let watches = k8s::watch::SharedWatchManager::default();
+            tauri::async_runtime::spawn(health::watch(
+                app.handle().clone(),
+                app.state::<db::DbPool>().inner().clone(),
+                clusters.clone(),
+                watches.clone(),
+            ));
+            app.manage(clusters);
+            app.manage(watches);
             app.manage(tunnel::SharedTunnelManager::default());
             app.manage(runtime::shell::SharedShellManager::default());
             app.manage(runtime::SharedStreamRegistry::default());
@@ -75,6 +90,11 @@ pub fn run() {
             server::write_pty,
             server::resize_pty,
             server::close_pty,
+            server::list_files,
+            server::read_text_file,
+            server::write_text_file,
+            server::download_file,
+            server::upload_file,
             project::list_projects,
             project::get_project,
             project::create_project,
@@ -82,8 +102,11 @@ pub fn run() {
             project::delete_project,
             project::list_server_projects,
             project::discover_projects,
+            project::list_project_env,
+            project::set_project_env,
             deployment::list_deployments,
             deployment::trigger_deploy,
+            deployment::rollback_deploy,
             cron::list_cronjobs,
             cron::add_cronjob,
             cron::update_cronjob,
@@ -97,6 +120,13 @@ pub fn run() {
             dns::add_dns_record,
             dns::update_dns_record,
             dns::delete_dns_record,
+            files::save_text_file,
+            health::cluster_health,
+            git::list_git_accounts,
+            git::add_git_account,
+            git::delete_git_account,
+            git::list_git_repos,
+            git::latest_commit,
             audit::list_audit,
             cluster::list_clusters,
             cluster::get_cluster,
@@ -112,6 +142,7 @@ pub fn run() {
             runtime::runtime_logs_start,
             runtime::runtime_logs_stop,
             runtime::runtime_shell_start,
+            runtime::cluster_terminal_start,
             runtime::shell_write,
             runtime::shell_resize,
             runtime::shell_close,
@@ -123,6 +154,8 @@ pub fn run() {
             k8s::rerun_job,
             k8s::pause_autoscaler,
             k8s::resume_autoscaler,
+            k8s::get_workload_yaml,
+            k8s::replace_workload_yaml,
             k8s::list_secrets,
             k8s::list_configmaps,
             k8s::get_configmap_value,

@@ -212,7 +212,7 @@ spec:
 
     let snapshot = runtime.workloads().await.unwrap();
     assert!(snapshot.workloads.iter().all(|w| w.namespace == TEST_NAMESPACE));
-    let sleeper = &snapshot.workloads[0];
+    let sleeper = snapshot.workloads.iter().find(|w| w.name == "sleeper").unwrap();
     let container = &sleeper.instances[0].containers[0];
     assert_eq!(container.cpu_request_m, Some(10));
     assert_eq!(container.cpu_limit_m, Some(100));
@@ -849,4 +849,333 @@ async fn live_20_reaches_the_cluster_through_an_ssh_tunnel() {
     assert_eq!(lines.1, ["hello=success"]);
     assert!(lines.0.iter().any(|l| l.starts_with("hello from ") && l.ends_with("v=v1.2.3")), "{:?}", lines.0);
     println!("through SSH: {} workloads; step said: {:?}", snapshot.workloads.len(), lines.0);
+}
+
+fn shell_output(collector: &Collector, session: &str) -> String {
+    let bytes: Vec<u8> = collector
+        .named(&format!("pty-output-{session}"))
+        .iter()
+        .flat_map(|chunk| chunk.as_array().unwrap().iter().map(|b| b.as_u64().unwrap() as u8).collect::<Vec<u8>>())
+        .collect();
+    String::from_utf8_lossy(&bytes).to_string()
+}
+
+#[tokio::test]
+#[ignore]
+async fn live_15_edits_a_workload_as_yaml() {
+    use crate::k8s::yaml;
+    let conn = conn().await;
+    let id = "Deployment/panel-test/sleeper";
+    // An earlier run may have left the label.
+    let clean = serde_json::json!({ "metadata": { "labels": { "edited-by": null } } });
+    Api::<Deployment>::namespaced(conn.client.clone(), TEST_NAMESPACE)
+        .patch("sleeper", &PatchParams::default(), &Patch::Merge(&clean))
+        .await
+        .unwrap();
+    let before = yaml::read(&conn.client, id).await.unwrap();
+    assert!(before.contains("name: sleeper") && !before.contains("managedFields") && !before.contains("\nstatus:"));
+
+    let edited = before.replacen("metadata:\n", "metadata:\n  labels:\n    edited-by: panel\n", 1);
+    let edited = if serde_norway::from_str::<serde_json::Value>(&edited).is_ok() {
+        edited
+    } else {
+        before.replacen("  labels:\n", "  labels:\n    edited-by: panel\n", 1)
+    };
+    let checked = yaml::replace(&conn.client, id, &edited, true).await.unwrap();
+    assert!(checked.contains("edited-by: panel"));
+    assert!(!yaml::read(&conn.client, id).await.unwrap().contains("edited-by"), "a dry run changes nothing");
+
+    yaml::replace(&conn.client, id, &edited, false).await.unwrap();
+    assert!(yaml::read(&conn.client, id).await.unwrap().contains("edited-by: panel"));
+    // The same text again carries the old version: somebody else's change must not be lost.
+    let conflict = yaml::replace(&conn.client, id, &before, false).await.unwrap_err();
+    assert!(conflict.contains("modified"), "{conflict}");
+    let invalid = yaml::replace(&conn.client, id, &before.replace("replicas: ", "replicas: -"), true).await;
+    assert!(invalid.is_err());
+}
+
+#[tokio::test]
+#[ignore]
+async fn live_16_pauses_and_resumes_keda() {
+    let conn = conn().await;
+    let client = conn.client.clone();
+    if !crate::k8s::watch::has_keda(&client).await {
+        println!("KEDA is not installed: skipped");
+        return;
+    }
+    let runtime = test_runtime(&conn);
+    let id = "Deployment/panel-test/sleeper";
+    let api: Api<kube::api::DynamicObject> =
+        Api::namespaced_with(client.clone(), TEST_NAMESPACE, &crate::k8s::watch::scaled_object_resource());
+    apply_dynamic(
+        &api,
+        "sleeper",
+        r#"
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata: { name: sleeper, namespace: panel-test }
+spec:
+  scaleTargetRef: { name: sleeper }
+  minReplicaCount: 1
+  maxReplicaCount: 4
+  triggers:
+    - type: cron
+      metadata: { timezone: UTC, start: "0 0 1 1 *", end: "1 0 1 1 *", desiredReplicas: "1" }
+"#,
+    )
+    .await;
+    let find = || async { autoscale::find(&client, TEST_NAMESPACE, "Deployment", "sleeper").await.unwrap() };
+    until("KEDA to own the deployment", || async {
+        find().await.is_some_and(|o| o.describe().contains("KEDA") && !o.paused())
+    })
+    .await;
+    let owner = find().await.unwrap();
+    assert!(runtime.scale(id, 3).await.unwrap_err().contains("Pause autoscaling first"));
+
+    autoscale::pause(&client, TEST_NAMESPACE, &owner, 3).await.unwrap();
+    until("KEDA to hold 3", || async {
+        runtime.workloads().await.unwrap().workloads.iter().any(|w| {
+            w.id == id && w.ready == 3 && w.autoscaler.as_ref().is_some_and(|a| a.paused && a.kind == "KEDA")
+        })
+    })
+    .await;
+
+    let paused = find().await.unwrap();
+    assert!(paused.paused());
+    autoscale::resume(&client, TEST_NAMESPACE, &paused).await.unwrap();
+    until("KEDA to run again", || async { find().await.is_some_and(|o| !o.paused()) }).await;
+    api.delete("sleeper", &DeleteParams::default()).await.unwrap();
+    println!("KEDA: held 3 while paused, resumed");
+}
+
+async fn apply_dynamic(api: &Api<kube::api::DynamicObject>, name: &str, yaml: &str) {
+    let object: kube::api::DynamicObject = serde_norway::from_str(yaml).unwrap();
+    api.patch(name, &PatchParams::apply("panel-test").force(), &Patch::Apply(&object))
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+#[ignore]
+async fn live_17_silences_a_firing_alert() {
+    let conn = conn().await;
+    apply(
+        &Api::<Deployment>::namespaced(conn.client.clone(), TEST_NAMESPACE),
+        "alertmanager",
+        r#"
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: alertmanager, namespace: panel-test }
+spec:
+  selector: { matchLabels: { app: alertmanager } }
+  template:
+    metadata: { labels: { app: alertmanager } }
+    spec:
+      containers:
+        - name: alertmanager
+          image: prom/alertmanager:v0.28.1
+          ports: [ { containerPort: 9093 } ]
+          readinessProbe: { httpGet: { path: /-/ready, port: 9093 } }
+"#,
+    )
+    .await;
+    apply(
+        &Api::<k8s_openapi::api::core::v1::Service>::namespaced(conn.client.clone(), TEST_NAMESPACE),
+        "alertmanager",
+        r#"
+apiVersion: v1
+kind: Service
+metadata: { name: alertmanager, namespace: panel-test }
+spec: { selector: { app: alertmanager }, ports: [ { port: 9093 } ] }
+"#,
+    )
+    .await;
+    let runtime = test_runtime(&conn);
+    until("Alertmanager", || async {
+        runtime.workloads().await.unwrap().workloads.iter().any(|w| w.name == "alertmanager" && w.ready == 1)
+    })
+    .await;
+
+    let target: ServiceRef = "panel-test/alertmanager:9093".parse().unwrap();
+    let alert = serde_json::json!([{
+        "labels": { "alertname": "PanelTest", "severity": "critical", "pod": "a=\"b\"" },
+        "annotations": { "summary": "from the live test" },
+    }]);
+    let _: Result<serde_json::Value, String> =
+        http::json(&conn.client, &target, "POST", "/api/v2/alerts", &[], Some(&alert)).await;
+    let read = || async {
+        let answer: serde_json::Value =
+            http::json(&conn.client, &target, "GET", "/api/v2/alerts", &[], None).await.unwrap();
+        crate::monitoring::parse_alerts(&answer)
+    };
+    until("the alert to fire", || async { read().await.iter().any(|a| a.state == "active") }).await;
+    let labels = read().await[0].labels.clone();
+    let id = crate::monitoring::post_silence(&conn.client, &target, &labels, 30, "").await.unwrap();
+    assert!(!id.is_empty());
+    until("the silence", || async { read().await.iter().all(|a| a.state == "suppressed") }).await;
+    Api::<Deployment>::namespaced(conn.client.clone(), TEST_NAMESPACE)
+        .delete("alertmanager", &DeleteParams::default())
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+#[ignore]
+async fn live_18_a_local_terminal_uses_this_clusters_context() {
+    let pool = pool().await;
+    let mut cluster = cluster();
+    cluster.repo_path = Some(env!("CARGO_MANIFEST_DIR").to_string());
+    let collector = Arc::new(Collector::default());
+    let handle = crate::runtime::terminal::start(&pool, &cluster, 120, 30, collector.clone(), "term".into())
+        .await
+        .unwrap();
+    handle
+        .input
+        .send(ShellInput::Data(b"echo ctx=$(kubectl config current-context) dir=$(basename $PWD)\n".to_vec()))
+        .await
+        .unwrap();
+    let expected = format!("ctx={} dir=src-tauri", cluster.context.clone().unwrap());
+    until("kubectl's context", || async { shell_output(&collector, "term").contains(&expected) }).await;
+    handle.cancel.cancel();
+    until("the shell to end", || async { !collector.named("pty-exit-term").is_empty() }).await;
+
+    cluster.read_only = true;
+    assert!(crate::runtime::terminal::start(&pool, &cluster, 80, 24, collector, "ro".into()).await.is_err());
+}
+
+/// Needs a server with Docker, Compose, git and SFTP: PANEL_TEST_DOCKER_SSH_PORT, _KEY and _USER.
+#[tokio::test]
+#[ignore]
+async fn live_30_works_with_a_compose_server() {
+    use crate::deployment::{auto, service as deploy};
+    use crate::project::model::Project;
+    use crate::runtime::compose::{deploy_script, discover, ComposeRuntime};
+    use crate::server::{files, service};
+    use std::collections::BTreeMap;
+
+    let var = |name: &str| std::env::var(format!("PANEL_TEST_DOCKER_SSH_{name}"));
+    let (Ok(port), Ok(key), Ok(user)) = (var("PORT"), var("KEY"), var("USER")) else {
+        println!("PANEL_TEST_DOCKER_SSH_* not set: skipped");
+        return;
+    };
+    let pool = pool().await;
+    sqlx::query("INSERT INTO servers (id, name, host, port, username, auth_type, ssh_key_encrypted, created_at) VALUES ('live-docker', 'docker', '127.0.0.1', ?, ?, 'key', ?, '')")
+        .bind(port.parse::<i32>().unwrap())
+        .bind(user)
+        .bind(std::fs::read(key).unwrap())
+        .execute(&pool)
+        .await
+        .unwrap();
+    let server = service::find(&pool, "live-docker").await.unwrap();
+    let conn = service::ssh_connect(&server).await.unwrap();
+
+    // A repository with two commits, cloned the way a deployed project is.
+    let setup = conn
+        .execute_full(
+            r#"set -e; rm -rf ~/origin ~/shop; git init -q -b main ~/origin; cd ~/origin
+git config user.email t@example.com; git config user.name t
+cat > compose.yml <<'YAML'
+services:
+  web:
+    image: busybox:1.37
+    init: true
+    command: ["sh", "-c", "echo version one; sleep 3600"]
+    environment: { SECRET: "${SECRET-unset}", PLAIN: "${PLAIN-unset}" }
+YAML
+git add .; git commit -qm one; sed -i 's/version one/version two/' compose.yml; git commit -qam two
+git clone -q ~/origin ~/shop; cd ~/shop; git reset -q --hard HEAD~1; echo PLAIN=from-dotenv > .env; pwd"#,
+        )
+        .await
+        .unwrap();
+    assert_eq!(setup.status, 0, "{}", setup.stderr);
+    let project = Project {
+        id: "p".into(),
+        server_id: server.id.clone(),
+        name: "shop".into(),
+        repo_url: Some("origin".into()),
+        branch: "main".into(),
+        deploy_path: setup.stdout.trim().to_string(),
+        compose_file: "compose.yml".into(),
+        pre_deploy: None,
+        post_deploy: None,
+        auto_deploy: true,
+        discovered: false,
+        environment: None,
+        created_at: String::new(),
+    };
+
+    // Auto-deploy sees the commit that is not deployed yet, then nothing more.
+    let check = || async { auto::new_commit(&conn.execute(&auto::check_command(&project)).await.unwrap()) };
+    let newest = check().await.expect("a new commit");
+    let first = conn.execute("cd ~/shop && git rev-parse HEAD").await.unwrap().trim().to_string();
+
+    let secret = "it's \"$HOME\" \\ a$b\ntwo";
+    let variables = BTreeMap::from([("SECRET".to_string(), secret.to_string())]);
+    let deployed = |commit: Option<String>| {
+        let (conn, project, variables) = (&conn, &project, &variables);
+        async move {
+            assert!(deploy::write_variables(conn, project, variables).await.unwrap());
+            conn.execute_streaming(&deploy_script(project, commit.as_deref(), true), |_| {}).await.unwrap();
+            conn.execute("cd ~/shop && docker compose logs web --no-log-prefix").await.unwrap()
+        }
+    };
+    assert!(deployed(None).await.contains("version two"));
+    assert_eq!(check().await, None);
+    let seen = conn
+        .execute_full("cd ~/shop && docker compose exec -T web printenv PLAIN SECRET; stat -c %a .env.panel")
+        .await
+        .unwrap();
+    assert_eq!(seen.stdout, format!("from-dotenv\n{secret}\n600\n"));
+
+    // Rollback goes to the first commit's code.
+    assert!(deployed(Some(first.clone())).await.contains("version one"));
+    assert_eq!(conn.execute("cd ~/shop && git rev-parse HEAD").await.unwrap().trim(), first);
+    assert_ne!(first, newest);
+
+    // The containers panel.
+    let runtime = ComposeRuntime { server: service::find(&pool, "live-docker").await.unwrap() };
+    let snapshot = runtime.workloads().await.unwrap();
+    let web = snapshot.workloads.iter().find(|w| w.id == "ComposeService/shop/web").expect("the web service");
+    assert_eq!((web.status.as_str(), web.ready), ("healthy", 1));
+    let metrics = runtime.metrics().await.unwrap();
+    assert!(metrics.nodes[0].mem_capacity.unwrap() > 0 && metrics.nodes[0].disk_capacity.unwrap() > 0);
+    assert_eq!(metrics.instances[0].workload_id.as_deref(), Some("ComposeService/shop/web"));
+    runtime.scale(&web.id, 2).await.unwrap();
+    assert_eq!(runtime.workloads().await.unwrap().workloads[0].ready, 2);
+    runtime.restart(&web.id).await.unwrap();
+    assert!(discover(&conn).await.unwrap().iter().any(|p| p.deploy_path == project.deploy_path));
+
+    // Logs and a shell.
+    let collector = Arc::new(Collector::default());
+    let instance = runtime.workloads().await.unwrap().workloads[0].instances[0].name.clone();
+    let cancel = CancellationToken::new();
+    let target = LogTarget { instance: instance.clone(), namespace: None, container: None, tail: Some(5), previous: false };
+    let logs = runtime.logs(target, collector.clone(), "log".into(), cancel.clone());
+    let _ = tokio::time::timeout(Duration::from_secs(3), logs).await;
+    cancel.cancel();
+    assert!(collector.named("log").iter().any(|b| b["lines"].to_string().contains("version one")));
+    let target = ShellTarget { instance, namespace: None, container: None, cols: 80, rows: 24 };
+    let shell = runtime.shell(target, collector.clone(), "c".into()).await.unwrap();
+    shell.input.send(ShellInput::Data(b"echo in-$((40+2))\n".to_vec())).await.unwrap();
+    until("the container's shell", || async { shell_output(&collector, "c").contains("in-42") }).await;
+    shell.cancel.cancel();
+
+    // Files.
+    let session = service::ssh_session(&server).await.unwrap();
+    let sftp = session.open_sftp().await.unwrap();
+    let folder = files::list(&sftp, "shop").await.unwrap();
+    assert_eq!(folder.path, project.deploy_path);
+    assert!(folder.entries[0].is_dir && folder.entries.iter().any(|e| e.name == "compose.yml" && e.size > 0));
+    let env_file = format!("{}/.env", folder.path);
+    conn.execute(&format!("chmod 640 {env_file}")).await.unwrap();
+    assert_eq!(files::read_text(&sftp, &env_file).await.unwrap(), "PLAIN=from-dotenv\n");
+    files::write(&sftp, &env_file, "SHORT=ü\n".as_bytes()).await.unwrap();
+    assert_eq!(files::read_text(&sftp, &env_file).await.unwrap(), "SHORT=ü\n");
+    assert_eq!(conn.execute(&format!("stat -c %a {env_file}")).await.unwrap().trim(), "640");
+    assert!(files::list(&sftp, "/root/nothing").await.is_err());
+
+    // Without variables the file goes away again.
+    assert!(!deploy::write_variables(&conn, &project, &BTreeMap::new()).await.unwrap());
+    assert!(!folder.entries.is_empty() && files::read_text(&sftp, &format!("{}/.env.panel", folder.path)).await.is_err());
+    conn.execute("cd ~/shop && docker compose down -t 1").await.unwrap();
 }

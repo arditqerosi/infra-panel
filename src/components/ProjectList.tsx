@@ -1,20 +1,41 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { invoke } from "@tauri-apps/api/core";
-import type { Project, Deployment } from "@/types";
+import { api } from "@/api";
+import type { Project, Deployment, GitCommit } from "@/types";
 import { Button, Card, ConfirmModal, DeployLogModal } from "@/components";
+import { AddEnvironmentModal } from "@/components/AddEnvironmentModal";
+import { DeployHistoryModal } from "@/components/DeployHistoryModal";
+import { Notice } from "@/components/infra/bits";
 
 interface Props {
   projects: Project[];
   onDelete: (id: string) => void;
   onDeploy: (id: string) => void;
+  /** A new environment of a project, maybe on another server. */
+  onAdded: (project: Project) => void;
 }
 
-export function ProjectList({ projects, onDelete, onDeploy }: Props) {
+export function ProjectList({ projects, onDelete, onDeploy, onAdded }: Props) {
   const navigate = useNavigate();
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [deploying, setDeploying] = useState<string | null>(null);
+  const [copying, setCopying] = useState<Project | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [latest, setLatest] = useState<Record<string, GitCommit>>({});
+  const [history, setHistory] = useState<Project | null>(null);
   const [activeDeploymentId, setActiveDeploymentId] = useState<string | null>(null);
+
+  // Only an extra on the card: without a matching git account there is nothing to show.
+  const withRepo = projects.filter((p) => p.repo_url).map((p) => p.id).join(",");
+  useEffect(() => {
+    for (const id of withRepo.split(",").filter(Boolean)) {
+      api
+        .latestCommit(id)
+        .then((commit) => commit && setLatest((old) => ({ ...old, [id]: commit })))
+        .catch(() => {});
+    }
+  }, [withRepo]);
 
   async function handleDelete() {
     if (!deleteId) return;
@@ -29,12 +50,13 @@ export function ProjectList({ projects, onDelete, onDeploy }: Props) {
 
   async function handleDeploy(id: string) {
     setDeploying(id);
+    setError(null);
     try {
       const deployment = await invoke<Deployment>("trigger_deploy", { projectId: id });
       setActiveDeploymentId(deployment.id);
       onDeploy(id);
     } catch (e) {
-      console.error("Deploy failed:", e);
+      setError(String(e));
     }
     setDeploying(null);
   }
@@ -43,6 +65,7 @@ export function ProjectList({ projects, onDelete, onDeploy }: Props) {
 
   return (
     <>
+      {error && <Notice kind="error">{error}</Notice>}
       <div className="space-y-3">
         {projects.map((project) => (
           <Card key={project.id} className="p-4">
@@ -56,6 +79,16 @@ export function ProjectList({ projects, onDelete, onDeploy }: Props) {
                 <div>
                   <div className="flex items-center gap-2">
                     <h4 className="font-semibold text-gray-800 dark:text-white">{project.name}</h4>
+                    {project.environment && (
+                      <span className="text-xs px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-700 dark:text-indigo-200">
+                        {project.environment}
+                      </span>
+                    )}
+                    {project.auto_deploy && (
+                      <span className="text-xs px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-700 dark:text-emerald-200">
+                        auto-deploy
+                      </span>
+                    )}
                     {project.discovered && (
                       <span className="text-xs px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400">
                         discovered
@@ -73,6 +106,11 @@ export function ProjectList({ projects, onDelete, onDeploy }: Props) {
                       </span>
                     )}
                     <span>{project.compose_file}</span>
+                    {latest[project.id] && (
+                      <span className="truncate max-w-xs" title={`${latest[project.id].author}, ${latest[project.id].at}`}>
+                        {latest[project.id].hash.slice(0, 7)} {latest[project.id].subject}
+                      </span>
+                    )}
                   </div>
                 </div>
               </div>
@@ -84,6 +122,12 @@ export function ProjectList({ projects, onDelete, onDeploy }: Props) {
                   loading={deploying === project.id}
                 >
                   Deploy
+                </Button>
+                <Button variant="secondary" size="sm" onClick={() => setHistory(project)}>
+                  History
+                </Button>
+                <Button variant="secondary" size="sm" title="The same app on another server, folder or branch" onClick={() => setCopying(project)}>
+                  + Environment
                 </Button>
                 <Button
                   variant="secondary"
@@ -114,6 +158,28 @@ export function ProjectList({ projects, onDelete, onDeploy }: Props) {
         onCancel={() => setDeleteId(null)}
         danger
       />
+
+      {history && (
+        <DeployHistoryModal
+          project={history}
+          onClose={() => setHistory(null)}
+          onStarted={(deployment) => {
+            setHistory(null);
+            setActiveDeploymentId(deployment.id);
+          }}
+        />
+      )}
+
+      {copying && (
+        <AddEnvironmentModal
+          project={copying}
+          onClose={() => setCopying(null)}
+          onAdded={(project) => {
+            setCopying(null);
+            onAdded(project);
+          }}
+        />
+      )}
 
       {activeDeploymentId && (
         <DeployLogModal

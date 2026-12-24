@@ -62,5 +62,11 @@ pub async fn migrate(pool: &DbPool) -> Result<()> {
             .await?;
     }
 
+    // Nothing can still be running when the app starts: a deploy left open was cut off.
+    sqlx::query("UPDATE deployments SET status = 'failed', finished_at = ?, log = 'The app was closed while this ran' WHERE status IN ('running', 'pending')")
+        .bind(chrono::Utc::now().to_rfc3339())
+        .execute(pool)
+        .await?;
+
     Ok(())
 }

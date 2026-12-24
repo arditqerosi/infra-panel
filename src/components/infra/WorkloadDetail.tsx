@@ -5,6 +5,8 @@ import { ConfirmModal } from "@/components/ConfirmModal";
 import { InteractiveTerminal } from "@/components/InteractiveTerminal";
 import { TextField } from "@/components/TextField";
 import { LogViewer } from "@/components/infra/LogViewer";
+import { WorkloadLogs } from "@/components/infra/WorkloadLogs";
+import { WorkloadYaml } from "@/components/infra/WorkloadYaml";
 import { Modal } from "@/components/infra/Modal";
 import { Notice, StatusBadge, td, th } from "@/components/infra/bits";
 import { formatAge, formatBytes, formatCpu } from "@/lib/format";
@@ -33,7 +35,9 @@ export function WorkloadDetail({ scope, workload, usage, events, readOnly, onClo
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [logs, setLogs] = useState<Instance | null>(null);
-  const [shell, setShell] = useState<{ instance: Instance; sessionId: string } | null>(null);
+  const [shell, setShell] = useState<{ instance: Instance; container?: string; sessionId: string } | null>(null);
+  const [allLogs, setAllLogs] = useState(false);
+  const [yaml, setYaml] = useState(false);
 
   const isCluster = scope.kind === "cluster";
   const autoscaler = workload.autoscaler;
@@ -115,25 +119,35 @@ export function WorkloadDetail({ scope, workload, usage, events, readOnly, onClo
           </span>
           {workload.schedule && <span className="text-sm font-mono text-gray-600 dark:text-gray-300">{workload.schedule}</span>}
           <span className="text-sm text-gray-600 dark:text-gray-300">age {formatAge(workload.created_at)}</span>
-          {!readOnly && (
-            <div className="flex gap-2 ml-auto">
-              {workload.restartable && (
-                <Button size="sm" variant="secondary" onClick={() => setPending({ kind: "restart" })}>
-                  Restart
-                </Button>
-              )}
-              {workload.scalable && (
-                <Button size="sm" variant="secondary" onClick={() => setReplicas(String(workload.desired))}>
-                  Scale
-                </Button>
-              )}
-              {isCluster && (workload.kind === "Job" || workload.kind === "CronJob") && (
-                <Button size="sm" variant="secondary" onClick={() => setPending({ kind: "rerun" })}>
-                  {workload.kind === "CronJob" ? "Run now" : "Run again"}
-                </Button>
-              )}
-            </div>
-          )}
+          <div className="flex gap-2 ml-auto">
+            <Button size="sm" variant="secondary" disabled={workload.instances.length === 0} onClick={() => setAllLogs(true)}>
+              All logs
+            </Button>
+            {isCluster && (
+              <Button size="sm" variant="secondary" onClick={() => setYaml(true)}>
+                YAML
+              </Button>
+            )}
+            {!readOnly && (
+              <>
+                {workload.restartable && (
+                  <Button size="sm" variant="secondary" onClick={() => setPending({ kind: "restart" })}>
+                    Restart
+                  </Button>
+                )}
+                {workload.scalable && (
+                  <Button size="sm" variant="secondary" onClick={() => setReplicas(String(workload.desired))}>
+                    Scale
+                  </Button>
+                )}
+                {isCluster && (workload.kind === "Job" || workload.kind === "CronJob") && (
+                  <Button size="sm" variant="secondary" onClick={() => setPending({ kind: "rerun" })}>
+                    {workload.kind === "CronJob" ? "Run now" : "Run again"}
+                  </Button>
+                )}
+              </>
+            )}
+          </div>
         </div>
 
         {workload.status_detail && <Notice kind="warning">{workload.status_detail}</Notice>}
@@ -210,7 +224,7 @@ export function WorkloadDetail({ scope, workload, usage, events, readOnly, onClo
                             size="sm"
                             variant="secondary"
                             disabled={!instance.ready}
-                            onClick={() => setShell({ instance, sessionId: crypto.randomUUID() })}
+                            onClick={() => setShell({ instance, container: isCluster ? instance.containers[0]?.name : undefined, sessionId: crypto.randomUUID() })}
                           >
                             Shell
                           </Button>{" "}
@@ -282,16 +296,45 @@ export function WorkloadDetail({ scope, workload, usage, events, readOnly, onClo
         </Modal>
       )}
 
+      {allLogs && (
+        <Modal title={`Logs · ${workload.name}`} onClose={() => setAllLogs(false)} wide>
+          <WorkloadLogs scope={scope} name={workload.name} instances={workload.instances} />
+        </Modal>
+      )}
+
+      {yaml && (
+        <Modal title={`YAML · ${workload.name}`} onClose={() => setYaml(false)} wide>
+          <WorkloadYaml clusterId={scope.id} workloadId={workload.id} readOnly={readOnly} />
+        </Modal>
+      )}
+
       {shell && (
         <Modal title={`Shell · ${shell.instance.name}`} onClose={() => setShell(null)} wide>
+          {isCluster && shell.instance.containers.length > 1 && (
+            <div className="flex flex-wrap gap-2 mb-3">
+              {shell.instance.containers.map(({ name }) => (
+                <Button
+                  key={name}
+                  size="sm"
+                  variant="secondary"
+                  active={name === shell.container}
+                  onClick={() => setShell({ instance: shell.instance, container: name, sessionId: crypto.randomUUID() })}
+                >
+                  {name}
+                </Button>
+              ))}
+            </div>
+          )}
           <InteractiveTerminal
+            key={shell.sessionId}
             sessionId={shell.sessionId}
             shell={{
-              label: shell.instance.name,
+              label: shell.container ? `${shell.instance.name} / ${shell.container}` : shell.instance.name,
               start: (cols, rows) =>
                 api.shellStart(scope, shell.sessionId, {
                   instance: shell.instance.name,
                   namespace: shell.instance.namespace || undefined,
+                  container: shell.container,
                   cols,
                   rows,
                 }),

@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
-import { NavLink, Outlet, useNavigate, useOutletContext, useParams } from "react-router-dom";
+import { NavLink, Outlet, useLocation, useNavigate, useOutletContext, useParams } from "react-router-dom";
 import { api } from "@/api";
 import { Button, Card, Select, Spinner } from "@/components";
 import { Notice } from "@/components/infra/bits";
 import { ClusterLive, useClusterLive } from "@/lib/useClusterLive";
 import { ENVIRONMENT_CLASSES } from "@/pages/cluster/ClustersPage";
+import { CLUSTER_TABS } from "@/pages/cluster/tabs";
 import type { Cluster, LoadedProfile } from "@/types";
 
 export interface ClusterContext {
@@ -19,21 +20,11 @@ export function useCluster(): ClusterContext {
   return useOutletContext<ClusterContext>();
 }
 
-const TABS = [
-  ["", "Overview"],
-  ["workloads", "Workloads"],
-  ["metrics", "Metrics"],
-  ["alerts", "Alerts"],
-  ["deploy", "Deploy"],
-  ["tunnels", "Tunnels"],
-  ["config", "Config"],
-  ["data", "Data"],
-  ["audit", "Audit"],
-] as const;
-
 export function ClusterLayout() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  // The terminal is most needed when the cluster itself does not answer.
+  const onTerminal = useLocation().pathname.endsWith("/terminal");
   const [clusters, setClusters] = useState<Cluster[]>([]);
   const [profile, setProfile] = useState<LoadedProfile | null>(null);
   const [profileError, setProfileError] = useState<string | null>(null);
@@ -86,7 +77,7 @@ export function ClusterLayout() {
             {cluster.read_only && <span className="text-xs px-2 py-0.5 rounded-full bg-gray-500 text-white">read-only</span>}
           </div>
           <nav className="flex flex-col gap-1">
-            {TABS.map(([path, name]) => (
+            {CLUSTER_TABS.map(([path, name]) => (
               <NavLink
                 key={path}
                 to={path}
@@ -107,7 +98,9 @@ export function ClusterLayout() {
         </aside>
 
         <section className="min-w-0 flex-1">
-          {live.error ? (
+          {onTerminal ? (
+            <Outlet context={{ cluster, live, profile, profileError } satisfies ClusterContext} />
+          ) : live.error ? (
             <Notice kind="error">
               <div className="flex items-center gap-3">
                 <span>Cannot reach the cluster: {live.error}</span>

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { api } from "@/api";
+import { rememberWorkloads } from "@/lib/knownWorkloads";
 import type { MetricsSnapshot, Snapshot } from "@/types";
 
 export interface ClusterLive {
@@ -45,6 +46,10 @@ export function useClusterLive(clusterId: string): ClusterLive {
       listeners.then((stops) => stops.forEach((stop) => stop()));
     };
   }, [clusterId, attempt]);
+
+  useEffect(() => {
+    if (snapshot) rememberWorkloads(clusterId, snapshot);
+  }, [clusterId, snapshot]);
 
   return { snapshot, metrics, error, reconnect: () => setAttempt((n) => n + 1) };
 }

@@ -5,9 +5,15 @@ import type {
   AuditPage,
   CertificateInfo,
   Cluster,
+  ClusterHealth,
   ClusterStatus,
   ConfigMapInfo,
+  CreateProject,
+  Deployment,
   ErrorPage,
+  GitAccount,
+  GitCommit,
+  GitRepo,
   ImageCheck,
   IngressInfo,
   KubeContext,
@@ -17,12 +23,15 @@ import type {
   PipelineRun,
   RunPage,
   PolicyRule,
+  Project,
+  RemoteFolder,
   RunDetail,
   RunKind,
   SaveCluster,
   Scope,
   SecretInfo,
   Series,
+  Server,
   ServiceRef,
   Snapshot,
   TunnelInfo,
@@ -70,6 +79,41 @@ export const api = {
     sessionId: string,
     target: { instance: string; namespace?: string; container?: string; cols: number; rows: number },
   ) => invoke<void>("runtime_shell_start", { scope, sessionId, target }),
+
+  clusterTerminalStart: (clusterId: string, sessionId: string, cols: number, rows: number) =>
+    invoke<void>("cluster_terminal_start", { clusterId, sessionId, cols, rows }),
+  workloadYaml: (clusterId: string, workloadId: string) =>
+    invoke<string>("get_workload_yaml", { clusterId, workloadId }),
+  replaceWorkloadYaml: (clusterId: string, workloadId: string, yaml: string, dryRun: boolean) =>
+    invoke<string>("replace_workload_yaml", { clusterId, workloadId, yaml, dryRun }),
+  /** Asks where to save; false = the dialog was closed. */
+  saveTextFile: (suggestedName: string, contents: string) =>
+    invoke<boolean>("save_text_file", { suggestedName, contents }),
+  listDeployments: (projectId: string) => invoke<Deployment[]>("list_deployments", { projectId }),
+  rollbackDeploy: (projectId: string, commit: string) =>
+    invoke<Deployment>("rollback_deploy", { projectId, commit }),
+  createProject: (data: CreateProject) => invoke<Project>("create_project", { data, discovered: false }),
+  listProjectEnv: (projectId: string) => invoke<string[]>("list_project_env", { projectId }),
+  /** A null value removes the variable. Returns the names that are left. */
+  setProjectEnv: (projectId: string, name: string, value: string | null) =>
+    invoke<string[]>("set_project_env", { projectId, name, value }),
+
+  listServers: () => invoke<Server[]>("list_servers"),
+  listFiles: (serverId: string, path: string) => invoke<RemoteFolder>("list_files", { serverId, path }),
+  readTextFile: (serverId: string, path: string) => invoke<string>("read_text_file", { serverId, path }),
+  writeTextFile: (serverId: string, path: string, original: string, contents: string) =>
+    invoke<void>("write_text_file", { serverId, path, original, contents }),
+  downloadFile: (serverId: string, path: string) => invoke<boolean>("download_file", { serverId, path }),
+  uploadFile: (serverId: string, folder: string, overwrite: boolean) =>
+    invoke<string | null>("upload_file", { serverId, folder, overwrite }),
+
+  listGitAccounts: () => invoke<GitAccount[]>("list_git_accounts"),
+  addGitAccount: (provider: string, login: string, token: string) =>
+    invoke<GitAccount>("add_git_account", { provider, login, token }),
+  deleteGitAccount: (id: string) => invoke<void>("delete_git_account", { id }),
+  listGitRepos: (accountId: string) => invoke<GitRepo[]>("list_git_repos", { accountId }),
+  latestCommit: (projectId: string) => invoke<GitCommit | null>("latest_commit", { projectId }),
+  clusterHealth: (clusterId: string) => invoke<ClusterHealth>("cluster_health", { clusterId }),
 
   listSecrets: (clusterId: string) => invoke<SecretInfo[]>("list_secrets", { clusterId }),
   listConfigMaps: (clusterId: string) => invoke<ConfigMapInfo[]>("list_configmaps", { clusterId }),

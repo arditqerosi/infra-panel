@@ -268,6 +268,15 @@ impl WatchManager {
         handle
     }
 
+    /// The watch of a cluster when one runs.
+    pub async fn get(&self, cluster_id: &str) -> Option<Arc<WatchHandle>> {
+        self.watches.lock().await.get(cluster_id).cloned()
+    }
+
+    pub async fn running(&self) -> Vec<(String, Arc<WatchHandle>)> {
+        self.watches.lock().await.iter().map(|(id, handle)| (id.clone(), handle.clone())).collect()
+    }
+
     pub async fn stop(&self, cluster_id: &str) {
         self.watches.lock().await.remove(cluster_id);
     }

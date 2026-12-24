@@ -315,7 +315,8 @@ export function DeployTab() {
               <p className="text-sm text-green-700 dark:text-green-300">All {checks.length} images are in the registry.</p>
             ) : (
               <Notice kind="warning">
-                {missing.length} of {checks.length} images are not in the registry for this version:
+                {missing.length} of {checks.length} images{" "}
+                {missing.every((c) => c.error) ? "could not be checked" : "are missing or could not be checked"} for this version:
                 {"\n"}
                 {missing.map((c) => `${c.image}${c.error ? ` — ${c.error}` : ""}`).join("\n")}
               </Notice>

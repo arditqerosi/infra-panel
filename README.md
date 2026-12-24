@@ -8,13 +8,20 @@ A desktop app for running your own infrastructure: SSH servers, Docker Compose p
 
 - Save SSH servers (key or password auth) and test the connection
 - Interactive terminal with multiple sessions per server (xterm.js)
-- Docker Compose projects: add by hand or discover them on the server, deploy with live logs, keep a deployment history
+- Docker Compose projects: add by hand or discover them on the server, deploy with live logs, see the deploy history and roll back to an earlier commit
+- Auto-deploy: a project can deploy each new commit on its branch, while the app is open
+- Several environments of one project (staging, production), and variables per project kept in the OS keychain
+- Browse, edit, upload and download the server's files over SFTP
 - Manage the server's cron jobs
 
 **Clusters**
 
 - Connect with a local kubeconfig, or reach the API through one of your SSH servers
 - Workloads: live status, logs, shell into a container, restart, scale, delete a pod, rerun a job, pause or resume an autoscaler
+- Logs of all pods of a workload in one view, with download
+- View a workload as YAML and edit it: the change is checked by the cluster and shown as a diff before it is applied
+- Terminal in the stack's repository, with `kubectl` set to the cluster's context
+- Health of every cluster on one page: problems, firing alerts, last deploy
 - Metrics, plus history from the cluster's own Prometheus
 - Alerts from Alertmanager (with silencing) and application errors from a Sentry-compatible tracker
 - Deploy pipeline: pick a version (commit or tag), check its images exist in the registry, run the steps, with a deploy lock so two people cannot deploy at once
@@ -22,6 +29,15 @@ A desktop app for running your own infrastructure: SSH servers, Docker Compose p
 - Config view: secrets, config maps, network policies, ingresses, certificates
 - Data actions defined by the stack (list database dumps, show Kafka topics, and so on)
 - A cluster can be marked read-only
+
+**Git hosts**
+
+- GitHub, GitLab and Bitbucket accounts (access tokens), used to pick a repository and show its latest commit
+
+**Everywhere**
+
+- `Cmd+K` / `Ctrl+K` jumps to a cluster, workload, server or page
+- Desktop notifications when a deploy ends, an alert starts firing or a workload stays unhealthy
 
 **DNS**
 
@@ -78,6 +94,8 @@ cd src-tauri
 PANEL_TEST_CONTEXT=k3d-platform cargo test --lib live_ -- --ignored --test-threads=1
 ```
 
+Tests that need more (KEDA, an SSH server, a server with Docker) skip themselves; the comment above each one says what it needs.
+
 ## Build
 
 ```bash
@@ -111,7 +129,7 @@ kubectl apply -f deploy/panel-rbac.yaml
 kubectl -n infra-panel create token infra-panel --duration=720h
 ```
 
-Put the token in a kubeconfig and select that kubeconfig in the app. For a read-only setup, remove the `infra-panel-operate` ClusterRole and its binding from the file before applying it.
+Put the token in a kubeconfig and select that kubeconfig in the app. For a read-only setup, remove the `infra-panel-operate` ClusterRole and its binding from the file before applying it. Two optional roles, `infra-panel-secrets-reader` and `infra-panel-yaml-editor`, are created but not granted: read their comments before binding them.
 
 ## Stack profile
 
@@ -152,6 +170,7 @@ src-tauri/src/        Rust backend, one folder per domain
   cluster/ k8s/ runtime/                 Clusters; `runtime` is one interface over Kubernetes and Compose
   pipeline/ profile/                     Deploy pipeline and the stack profile
   monitoring/ dataops/ tunnel/ audit/    Prometheus and alerts, data actions, tunnels, audit log
+  git/ health/                           Git hosts, cluster health and notifications
   dns/                                   DNS providers
   ssh/ session/ secrets.rs db.rs         SSH, sessions, keychain, SQLite
 deploy/panel-rbac.yaml                   The app's service account and roles in a cluster

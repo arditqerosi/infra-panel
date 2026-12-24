@@ -8,14 +8,13 @@ use crate::runtime::model::{
     split_id, workload_id, ContainerInfo, ContainerUsage, Instance, InstanceUsage, LogTarget,
     MetricsSnapshot, NodeUsage, ShellTarget, Snapshot, Workload,
 };
-use crate::runtime::shell::{ShellHandle, ShellInput};
+use crate::runtime::shell::{self, ShellHandle};
 use crate::runtime::Runtime;
 use crate::server::model::Server;
 use crate::server::service::{ssh_connect, ssh_session};
 use crate::ssh::{shell_quote, SshConnection};
 use async_trait::async_trait;
 use std::collections::BTreeMap;
-use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 const PS_FORMAT: &str = r#"{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.State}}\t{{.Status}}\t{{.Label "com.docker.compose.project"}}\t{{.Label "com.docker.compose.service"}}\t{{.Label "com.docker.compose.project.working_dir"}}\t{{.Label "com.docker.compose.project.config_files"}}"#;
@@ -315,44 +314,11 @@ impl Runtime for ComposeRuntime {
             shell_quote(&target.instance),
             shell_quote(SHELL)
         );
-        let mut pty = session
+        let pty = session
             .start_pty_command(target.cols as u32, target.rows as u32, &command)
             .await
             .map_err(|e| e.to_string())?;
-
-        let cancel = CancellationToken::new();
-        let (input, mut inputs) = mpsc::channel::<ShellInput>(64);
-        let task_cancel = cancel.clone();
-        tokio::spawn(async move {
-            // The SSH session must outlive the terminal that runs on it.
-            let _session = session;
-            let output_event = format!("pty-output-{session_id}");
-            let mut buf = [0u8; 8192];
-            'session: loop {
-                if task_cancel.is_cancelled() {
-                    break;
-                }
-                while let Ok(input) = inputs.try_recv() {
-                    let sent = match input {
-                        ShellInput::Data(data) => pty.write(&data).await,
-                        ShellInput::Resize(cols, rows) => pty.resize(cols as u32, rows as u32).await,
-                    };
-                    if sent.is_err() {
-                        break 'session;
-                    }
-                }
-                // `read` gives up after a few milliseconds, so input is never kept waiting.
-                match pty.read(&mut buf).await {
-                    Ok(0) => {}
-                    Ok(n) => emitter.emit_json(&output_event, serde_json::json!(&buf[..n])),
-                    Err(_) => break,
-                }
-            }
-            emitter.emit_json(&format!("pty-exit-{session_id}"), serde_json::Value::Null);
-            task_cancel.cancel();
-        });
-
-        Ok(ShellHandle { input, cancel })
+        Ok(shell::over_ssh(session, pty, emitter, session_id))
     }
 
     async fn scale(&self, workload_id: &str, replicas: i32) -> Result<(), String> {
@@ -419,22 +385,35 @@ impl Runtime for ComposeRuntime {
     }
 }
 
-/// The command a Compose project is deployed with.
-pub fn deploy_script(project: &Project) -> String {
+/// The command a Compose project is deployed with. `commit` deploys that commit instead of the
+/// branch; `panel_env` makes Compose read the variables kept in this app as well.
+pub fn deploy_script(project: &Project, commit: Option<&str>, panel_env: bool) -> String {
     let mut script = String::new();
     script.push_str(&format!("cd {} && ", project.deploy_path));
     if let Some(ref pre) = project.pre_deploy {
         script.push_str(&format!("{} && ", pre));
     }
     if project.repo_url.is_some() {
-        script.push_str(&format!(
-            "git fetch origin && \\\ngit reset --hard origin/{} && ",
-            project.branch
-        ));
+        let target = match commit {
+            Some(commit) => commit.to_string(),
+            None => format!("origin/{}", project.branch),
+        };
+        script.push_str(&format!("git fetch origin && \\\ngit reset --hard {target} && "));
+    }
+    let mut compose = format!("docker compose -f {}", project.compose_file);
+    if panel_env {
+        // Naming any file turns off the default `.env` beside the Compose file, so it is named too.
+        let default_env = match project.compose_file.rsplit_once('/') {
+            Some((folder, _)) => format!("{folder}/.env"),
+            None => ".env".to_string(),
+        };
+        compose = format!(
+            "docker compose $([ -f {default_env} ] && echo \"--env-file {default_env}\") --env-file {} -f {}",
+            crate::project::env::ENV_FILE, project.compose_file
+        );
     }
     script.push_str(&format!(
-        "docker compose -f {} pull && \\\ndocker compose -f {} down && \\\ndocker compose -f {} up -d --build",
-        project.compose_file, project.compose_file, project.compose_file
+        "{compose} pull && \\\n{compose} down && \\\n{compose} up -d --build"
     ));
     if let Some(ref post) = project.post_deploy {
         script.push_str(&format!(" && {}", post));
@@ -570,11 +549,18 @@ ddd444\twatchtower\tcontainrrr/watchtower\trunning\tUp 5 days\t\t\t\t\n";
             post_deploy: Some("make smoke".into()),
             auto_deploy: false,
             discovered: false,
+            environment: None,
             created_at: String::new(),
         };
         assert_eq!(
-            deploy_script(&project),
+            deploy_script(&project, None, false),
             "cd /srv/shop && make backup && git fetch origin && \\\ngit reset --hard origin/main && docker compose -f compose.yml pull && \\\ndocker compose -f compose.yml down && \\\ndocker compose -f compose.yml up -d --build && make smoke"
         );
+
+        let commit = "a".repeat(40);
+        let rollback = deploy_script(&project, Some(&commit), true);
+        assert!(rollback.contains(&format!("git reset --hard {commit} && ")));
+        assert!(rollback.contains("--env-file .env.panel -f compose.yml up -d --build"));
+        assert_eq!(rollback.matches("[ -f .env ] && echo").count(), 3);
     }
 }
