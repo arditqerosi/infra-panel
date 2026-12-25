@@ -12,7 +12,7 @@ const sizeClasses = {
 export function Spinner({ size = "md", className = "" }: Props) {
   return (
     <span
-      className={`${sizeClasses[size]} border-indigo-500 border-t-transparent rounded-full animate-spin inline-block ${className}`}
+      className={`${sizeClasses[size]} border-accent border-t-transparent rounded-full animate-spin inline-block ${className}`}
     />
   );
 }

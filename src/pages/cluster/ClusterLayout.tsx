@@ -1,11 +1,9 @@
 import { useEffect, useState } from "react";
-import { NavLink, Outlet, useLocation, useNavigate, useOutletContext, useParams } from "react-router-dom";
+import { Outlet, useLocation, useNavigate, useOutletContext, useParams } from "react-router-dom";
 import { api } from "@/api";
-import { Button, Card, Select, Spinner } from "@/components";
-import { Notice } from "@/components/infra/bits";
+import { Button, Card, PageHeader, Spinner } from "@/components";
+import { EnvironmentTag, Notice, ReadOnlyTag } from "@/components/infra/bits";
 import { ClusterLive, useClusterLive } from "@/lib/useClusterLive";
-import { ENVIRONMENT_CLASSES } from "@/pages/cluster/ClustersPage";
-import { CLUSTER_TABS } from "@/pages/cluster/tabs";
 import type { Cluster, LoadedProfile } from "@/types";
 
 export interface ClusterContext {
@@ -54,78 +52,49 @@ export function ClusterLayout() {
     );
   }
 
-  const production = cluster.environment === "production";
-
   return (
     <div>
-      {production && (
-        <div className="mb-4 rounded-xl bg-red-600 text-white text-center text-sm font-semibold tracking-widest py-1.5">
-          PRODUCTION{cluster.read_only ? " · READ-ONLY" : ""}
-        </div>
-      )}
-      <div className="flex gap-6">
-        <aside className="w-52 shrink-0">
-          <Select
-            className="mb-2"
-            title="Switch cluster"
-            value={cluster.id}
-            onChange={(next) => navigate(`/clusters/${next}`)}
-            options={clusters.map((c) => ({ value: c.id, label: `${c.name} (${c.environment})` }))}
-          />
-          <div className="flex items-center gap-2 mb-4">
-            <span className={`text-xs px-2 py-0.5 rounded-full ${ENVIRONMENT_CLASSES[cluster.environment]}`}>{cluster.environment}</span>
-            {cluster.read_only && <span className="text-xs px-2 py-0.5 rounded-full bg-gray-500 text-white">read-only</span>}
-          </div>
-          <nav className="flex flex-col gap-1">
-            {CLUSTER_TABS.map(([path, name]) => (
-              <NavLink
-                key={path}
-                to={path}
-                end={path === ""}
-                className={({ isActive }) =>
-                  `px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
-                    isActive ? "bg-indigo-600 text-white" : "text-gray-100 hover:bg-white/20"
-                  }`
-                }
-              >
-                {name}
-              </NavLink>
-            ))}
-          </nav>
-          <Button variant="secondary" size="sm" className="mt-4 w-full" onClick={() => navigate(`/clusters/${cluster.id}/edit`)}>
-            Settings
-          </Button>
-        </aside>
-
-        <section className="min-w-0 flex-1">
-          {onTerminal ? (
-            <Outlet context={{ cluster, live, profile, profileError } satisfies ClusterContext} />
-          ) : live.error ? (
-            <Notice kind="error">
-              <div className="flex items-center gap-3">
-                <span>Cannot reach the cluster: {live.error}</span>
-                <Button size="sm" className="ml-auto" onClick={live.reconnect}>
-                  Try again
-                </Button>
+      <PageHeader
+        title={cluster.name}
+        tags={
+          <>
+            <EnvironmentTag environment={cluster.environment} />
+            {cluster.read_only && <ReadOnlyTag />}
+          </>
+        }
+      >
+        <Button variant="secondary" onClick={() => navigate(`/clusters/${cluster.id}/edit`)}>
+          Settings
+        </Button>
+      </PageHeader>
+      <section className="min-w-0">
+        {onTerminal ? (
+          <Outlet context={{ cluster, live, profile, profileError } satisfies ClusterContext} />
+        ) : live.error ? (
+          <Notice kind="error">
+            <div className="flex flex-wrap items-center gap-3">
+              <span>Cannot reach the cluster: {live.error}</span>
+              <Button size="sm" className="ml-auto" onClick={live.reconnect}>
+                Try again
+              </Button>
+            </div>
+          </Notice>
+        ) : !live.snapshot ? (
+          <Card className="p-12 text-center">
+            <Spinner size="lg" />
+            <p className="mt-4 text-muted">Connecting…</p>
+          </Card>
+        ) : (
+          <>
+            {live.snapshot.errors.length > 0 && (
+              <div className="mb-4">
+                <Notice kind="warning">{live.snapshot.errors.join("\n")}</Notice>
               </div>
-            </Notice>
-          ) : !live.snapshot ? (
-            <Card className="p-12 text-center">
-              <Spinner size="lg" />
-              <p className="mt-4 text-gray-600 dark:text-gray-300">Connecting…</p>
-            </Card>
-          ) : (
-            <>
-              {live.snapshot.errors.length > 0 && (
-                <div className="mb-4">
-                  <Notice kind="warning">{live.snapshot.errors.join("\n")}</Notice>
-                </div>
-              )}
-              <Outlet context={{ cluster, live, profile, profileError } satisfies ClusterContext} />
-            </>
-          )}
-        </section>
-      </div>
+            )}
+            <Outlet context={{ cluster, live, profile, profileError } satisfies ClusterContext} />
+          </>
+        )}
+      </section>
     </div>
   );
 }

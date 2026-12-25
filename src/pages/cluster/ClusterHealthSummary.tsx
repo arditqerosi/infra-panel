@@ -1,4 +1,5 @@
 import { Notice, StatusBadge } from "@/components/infra/bits";
+import { WorkloadShapes } from "@/components/infra/WorkloadShapes";
 import { formatAge } from "@/lib/format";
 import type { ClusterHealth } from "@/types";
 
@@ -23,7 +24,8 @@ export function ClusterHealthSummary({ health }: { health: ClusterHealth }) {
   const alerts = health.alerts ?? [];
   const bad = health.problems.length > 0 || alerts.length > 0 || health.nodes_ready < health.nodes;
   return (
-    <div className="mt-3 flex flex-col gap-2 text-sm text-gray-600 dark:text-gray-300">
+    <div className="flex flex-col gap-3 text-sm text-muted">
+      <WorkloadShapes workloads={health.shapes} />
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
         <StatusBadge status={bad ? "degraded" : "healthy"} />
         <span>

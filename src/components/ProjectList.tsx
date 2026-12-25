@@ -69,34 +69,34 @@ export function ProjectList({ projects, onDelete, onDeploy, onAdded }: Props) {
       <div className="space-y-3">
         {projects.map((project) => (
           <Card key={project.id} className="p-4">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-lg bg-gradient-to-br from-violet-400 to-purple-500 flex items-center justify-center">
-                  <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="flex min-w-0 items-center gap-3">
+                <div className="w-10 h-10 shrink-0 rounded-full bg-soft flex items-center justify-center">
+                  <svg className="w-5 h-5 text-softink" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" />
                   </svg>
                 </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h4 className="font-semibold text-gray-800 dark:text-white">{project.name}</h4>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h4 className="font-semibold text-ink">{project.name}</h4>
                     {project.environment && (
-                      <span className="text-xs px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-700 dark:text-indigo-200">
+                      <span className="text-xs px-2 py-0.5 rounded-full bg-soft text-softink">
                         {project.environment}
                       </span>
                     )}
                     {project.auto_deploy && (
-                      <span className="text-xs px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-700 dark:text-emerald-200">
+                      <span className="text-xs px-2 py-0.5 rounded-full bg-soft text-softink">
                         auto-deploy
                       </span>
                     )}
                     {project.discovered && (
-                      <span className="text-xs px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400">
+                      <span className="text-xs px-2 py-0.5 rounded-full bg-warnbg text-warnink">
                         discovered
                       </span>
                     )}
                   </div>
-                  <p className="text-sm text-gray-500 dark:text-gray-400 font-mono">{project.deploy_path}</p>
-                  <div className="flex items-center gap-3 mt-1 text-xs text-gray-400 dark:text-gray-500">
+                  <p className="text-sm text-muted font-mono break-all">{project.deploy_path}</p>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 text-xs text-muted">
                     {project.repo_url && (
                       <span className="flex items-center gap-1">
                         <svg className="w-3 h-3" fill="currentColor" viewBox="0 0 16 16">
@@ -114,7 +114,7 @@ export function ProjectList({ projects, onDelete, onDeploy, onAdded }: Props) {
                   </div>
                 </div>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <Button
                   variant="primary"
                   size="sm"

@@ -59,7 +59,7 @@ export function RepoPicker({ onPick }: Props) {
         <Modal title="Choose a repository" onClose={() => setOpen(false)}>
           {accounts?.length === 0 ? (
             <div className="flex flex-col gap-3">
-              <p className="text-sm text-gray-600 dark:text-gray-300">No git account is saved yet.</p>
+              <p className="text-sm text-muted">No git account is saved yet.</p>
               <Button onClick={() => navigate("/git")}>Add an account</Button>
             </div>
           ) : (

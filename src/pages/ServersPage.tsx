@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { invoke } from "@tauri-apps/api/core";
+import { inventoryChanged } from "@/lib/inventory";
 import type { Server } from "@/types";
-import { ServerList, Button, Card, Spinner } from "@/components";
+import { ServerList, Button, Card, PageHeader, Spinner } from "@/components";
 
 export function ServersPage() {
   const navigate = useNavigate();
@@ -29,21 +30,22 @@ export function ServersPage() {
     return (
       <Card className="p-12 text-center">
         <Spinner size="lg" />
-        <p className="mt-4 text-gray-600 dark:text-gray-300">Loading...</p>
+        <p className="mt-4 text-muted">Loading...</p>
       </Card>
     );
   }
 
   return (
     <div>
-      <div className="flex justify-end mb-6">
-        <Button onClick={() => navigate("/servers/add")} className="px-5 py-2.5">
-          + Add Server
-        </Button>
-      </div>
+      <PageHeader title="Servers">
+        <Button onClick={() => navigate("/servers/add")}>Add server</Button>
+      </PageHeader>
       <ServerList
         servers={servers}
-        onRefresh={loadServers}
+        onRefresh={() => {
+          loadServers();
+          inventoryChanged();
+        }}
         onSelectServer={(server) => {
           navigate(`/servers/${server.id}`);
         }}

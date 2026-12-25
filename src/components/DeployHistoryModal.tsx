@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "@/api";
 import { Button } from "@/components/Button";
+import { codeColors } from "@/components/CodeArea";
 import { ConfirmModal } from "@/components/ConfirmModal";
 import { Pagination } from "@/components/Pagination";
 import { Spinner } from "@/components/Spinner";
@@ -41,7 +42,7 @@ export function DeployHistoryModal({ project, onClose, onStarted }: Props) {
       ) : !deployments ? (
         <Spinner />
       ) : deployments.length === 0 ? (
-        <p className="text-sm text-gray-500 dark:text-gray-400">Not deployed from this app yet.</p>
+        <p className="text-sm text-muted">Not deployed from this app yet.</p>
       ) : (
         <table className="w-full">
           <thead>
@@ -54,7 +55,7 @@ export function DeployHistoryModal({ project, onClose, onStarted }: Props) {
             </tr>
           </thead>
           {pages.shown.map((deployment) => (
-            <tbody key={deployment.id} className="border-t border-white/10">
+            <tbody key={deployment.id} className="border-t border-line">
               <tr>
                 <td className={td}>
                   <StatusBadge status={deployment.status} />
@@ -85,8 +86,8 @@ export function DeployHistoryModal({ project, onClose, onStarted }: Props) {
                 <tr>
                   <td colSpan={5} className="px-3 pb-3">
                     <pre
-                      className="max-h-96 overflow-auto rounded-xl p-3 font-mono text-xs leading-5 whitespace-pre-wrap"
-                      style={{ backgroundColor: "#1a1b26", color: "#a9b1d6" }}
+                      className="max-h-96 overflow-auto rounded-2xl p-4 font-mono text-xs leading-5 whitespace-pre-wrap"
+                      style={codeColors}
                     >
                       {deployment.log}
                     </pre>

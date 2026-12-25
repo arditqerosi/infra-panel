@@ -17,10 +17,10 @@ interface Props {
   className?: string;
 }
 
-export const fieldLabel = "block text-sm font-medium text-gray-700 dark:text-gray-200 mb-1";
-export const fieldHint = "mt-1 text-xs text-gray-500 dark:text-gray-400";
+export const fieldLabel = "block text-sm font-medium text-ink mb-1";
+export const fieldHint = "mt-1 text-xs text-muted";
 const control =
-  "glass-input w-full px-3 py-2 rounded-xl text-sm text-gray-800 dark:text-white placeholder-gray-400";
+  "field w-full px-4 py-2 rounded-2xl text-sm text-ink placeholder:text-muted";
 
 /** The app's text input: one line, or a textarea when `rows` is given. */
 export function TextField({ value, onChange, label, hint, type = "text", rows, mono = false, className = "", ...rest }: Props) {

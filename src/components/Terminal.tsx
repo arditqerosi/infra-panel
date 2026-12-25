@@ -103,8 +103,8 @@ export function Terminal({ serverId }: Props) {
   }
 
   return (
-    <div className="glass-card rounded-2xl overflow-hidden">
-      <div className="px-4 py-2 border-b border-white/10 flex items-center justify-between">
+    <div className="bg-sheet border border-line rounded-3xl overflow-hidden">
+      <div className="px-4 py-2 border-b border-line flex items-center justify-between">
         <div className="flex items-center gap-2">
           <div className="flex gap-1.5">
             <span className="w-3 h-3 rounded-full bg-red-500" />
@@ -123,7 +123,7 @@ export function Terminal({ serverId }: Props) {
               title={connected ? "Connected" : connecting ? "Connecting..." : "Click to reconnect"}
             />
           </div>
-          <span className="text-sm text-gray-500 dark:text-gray-400 ml-2">
+          <span className="text-sm text-muted ml-2">
             Terminal {connected ? "(connected)" : connecting ? "(connecting...)" : "(disconnected - click dot to reconnect)"}
           </span>
         </div>

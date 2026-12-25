@@ -15,7 +15,7 @@ export interface PaginationProps {
 export function Pagination({ page, pageCount, total, onPrevious, onNext }: PaginationProps) {
   if (!onPrevious && !onNext) return null;
   return (
-    <div className="mt-3 flex items-center justify-end gap-3 text-xs text-gray-500 dark:text-gray-400">
+    <div className="mt-3 flex items-center justify-end gap-3 text-xs text-muted">
       <span>
         Page {page}
         {pageCount ? ` of ${pageCount}` : ""}

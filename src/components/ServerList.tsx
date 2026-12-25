@@ -84,9 +84,9 @@ export function ServerList({ servers, onRefresh, onSelectServer, onEditServer }:
   if (servers.length === 0) {
     return (
       <Card className="p-12 text-center">
-        <div className="w-16 h-16 mx-auto mb-4 rounded-2xl bg-gradient-to-br from-indigo-500/20 to-purple-500/20 flex items-center justify-center">
+        <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-soft flex items-center justify-center">
           <svg
-            className="w-8 h-8 text-indigo-500 dark:text-indigo-400"
+            className="w-8 h-8 text-accent"
             fill="none"
             stroke="currentColor"
             viewBox="0 0 24 24"
@@ -99,10 +99,10 @@ export function ServerList({ servers, onRefresh, onSelectServer, onEditServer }:
             />
           </svg>
         </div>
-        <h3 className="text-lg font-medium text-gray-800 dark:text-white mb-2">
+        <h3 className="text-lg font-medium text-ink mb-2">
           No servers yet
         </h3>
-        <p className="text-gray-500 dark:text-gray-400">
+        <p className="text-muted">
           Add your first server to get started
         </p>
       </Card>
@@ -113,17 +113,17 @@ export function ServerList({ servers, onRefresh, onSelectServer, onEditServer }:
     <div className="space-y-4">
       {servers.map((server) => (
         <Card key={server.id} className="p-5">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div
-              className="cursor-pointer flex-1 flex items-center gap-4"
+              className="cursor-pointer min-w-0 flex-1 flex items-center gap-4"
               onClick={() => onSelectServer(server)}
             >
               <ServerIcon status={getStatus(server.id)} />
               <div>
-                <h3 className="font-semibold text-gray-800 dark:text-white">
+                <h3 className="font-semibold text-ink">
                   {server.name}
                 </h3>
-                <p className="text-sm text-gray-500 dark:text-gray-400 font-mono">
+                <p className="text-sm text-muted font-mono">
                   {server.username}@{server.host}:{server.port}
                 </p>
               </div>

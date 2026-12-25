@@ -2,7 +2,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { invoke } from "@tauri-apps/api/core";
 import { api } from "@/api";
-import { Button, Card, ConfirmModal, Select, TextField } from "@/components";
+import { Button, Card, ConfirmModal, PageHeader, Select, TextField } from "@/components";
 import { fieldHint, fieldLabel } from "@/components/TextField";
 import { Notice } from "@/components/infra/bits";
 import type { KubeContext, SaveCluster, Server } from "@/types";
@@ -87,18 +87,18 @@ export function ClusterFormPage() {
   const overSsh = form.access_kind === "ssh_tunnel";
 
   return (
-    <div className="max-w-2xl mx-auto">
+    <div className="max-w-2xl">
       <Button variant="secondary" onClick={() => navigate(-1)} className="mb-6">
-        ← Back
+        Back
       </Button>
-      <Card className="p-6 hover:!transform-none">
-        <h2 className="text-xl font-bold text-gray-800 dark:text-white mb-5">{id ? "Edit cluster" : "Add cluster"}</h2>
+      <PageHeader title={id ? "Edit cluster" : "Add cluster"} />
+      <Card flat>
         <form onSubmit={submit} className="flex flex-col gap-4">
           <TextField label="Name" required value={form.name} onChange={(name) => set("name", name)} />
 
           <div>
             <span className={fieldLabel}>How this machine reaches the cluster</span>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <Button variant="secondary" active={!overSsh} onClick={() => set("access_kind", "kubeconfig")}>
                 Kubeconfig on this machine
               </Button>
@@ -132,7 +132,7 @@ export function ClusterFormPage() {
                     label: `${context.name}${context.current ? " (current)" : ""}`,
                   })),
                 ]}
-                hint={contextsError && <span className="text-red-600 dark:text-red-300">{contextsError}</span>}
+                hint={contextsError && <span className="text-badink">{contextsError}</span>}
               />
             </>
           )}
@@ -169,7 +169,7 @@ export function ClusterFormPage() {
             </>
           )}
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid gap-4 sm:grid-cols-2">
             <Select
               label="Environment"
               value={form.environment}

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "@/api";
-import { Button, Card, ConfirmModal, Select, Spinner, TextField } from "@/components";
+import { Button, Card, ConfirmModal, PageHeader, Select, Spinner, TextField } from "@/components";
 import { Notice, SectionTitle } from "@/components/infra/bits";
 import type { GitAccount } from "@/types";
 
@@ -55,18 +55,15 @@ export function GitAccountsPage() {
   }
 
   return (
-    <div className="flex flex-col gap-6">
-      <Card className="p-6 hover:!transform-none">
-        <SectionTitle>Git accounts</SectionTitle>
-        <p className="text-sm text-gray-600 dark:text-gray-300 mb-4">
-          Used to choose a repository and to show its latest commit. Servers still clone with their own key.
-        </p>
+    <div className="flex max-w-2xl flex-col gap-10">
+      <Card flat>
+        <PageHeader title="Git accounts" note="Used to choose a repository and to show its latest commit. Servers still clone with their own key." />
         {!accounts && !error && <Spinner />}
-        {accounts?.length === 0 && <p className="text-sm text-gray-500 dark:text-gray-400">No accounts yet.</p>}
+        {accounts?.length === 0 && <p className="text-sm text-muted">No accounts yet.</p>}
         {accounts?.map((account) => (
-          <div key={account.id} className="flex items-center gap-3 py-2 border-t border-white/10">
-            <span className="font-medium text-gray-800 dark:text-white">{account.name}</span>
-            <span className="text-sm text-gray-500 dark:text-gray-400">{PROVIDERS[account.provider]?.label}</span>
+          <div key={account.id} className="flex items-center gap-3 py-2 border-t border-line">
+            <span className="font-medium text-ink">{account.name}</span>
+            <span className="text-sm text-muted">{PROVIDERS[account.provider]?.label}</span>
             <Button size="sm" variant="danger" className="ml-auto" onClick={() => setRemoving(account)}>
               Remove
             </Button>
@@ -74,7 +71,7 @@ export function GitAccountsPage() {
         ))}
       </Card>
 
-      <Card className="p-6 hover:!transform-none">
+      <Card flat>
         <SectionTitle>Add an account</SectionTitle>
         <form onSubmit={add} className="flex flex-col gap-4">
           <Select

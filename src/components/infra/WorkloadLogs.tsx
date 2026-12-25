@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { api } from "@/api";
 import { Button } from "@/components/Button";
+import { codeColors } from "@/components/CodeArea";
 import { SearchInput } from "@/components/SearchInput";
 import { Notice } from "@/components/infra/bits";
 import type { Instance, LogBatch, Scope } from "@/types";
@@ -122,15 +123,15 @@ export function WorkloadLogs({ scope, name, instances }: Props) {
         <Button size="sm" variant="secondary" disabled={shown.length === 0} onClick={save}>
           Download
         </Button>
-        <span className="text-xs text-gray-500 dark:text-gray-400 ml-auto">
+        <span className="text-xs text-muted ml-auto">
           {shown.length} lines · {followed.length} of {sources.length} containers
         </span>
       </div>
       {saveError && <Notice kind="error">{saveError}</Notice>}
       <div
         ref={box}
-        className="h-[60vh] overflow-auto rounded-xl p-3 font-mono text-xs leading-5 whitespace-pre-wrap break-all"
-        style={{ backgroundColor: "#1a1b26", color: "#a9b1d6" }}
+        className="h-[60vh] overflow-auto rounded-2xl p-4 font-mono text-xs leading-5 whitespace-pre-wrap break-all"
+        style={codeColors}
       >
         {shown.map((line) => (
           <div key={line.id}>

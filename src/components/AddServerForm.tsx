@@ -45,7 +45,7 @@ export function AddServerForm({ onServerAdded, onCancel }: Props) {
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
       <div>
-        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+        <label className="block text-sm font-medium text-ink mb-2">
           Server Name
         </label>
         <TextField
@@ -56,9 +56,9 @@ export function AddServerForm({ onServerAdded, onCancel }: Props) {
         />
       </div>
 
-      <div className="grid grid-cols-4 gap-4">
-        <div className="col-span-3">
-          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+      <div className="grid gap-4 sm:grid-cols-4">
+        <div className="sm:col-span-3">
+          <label className="block text-sm font-medium text-ink mb-2">
             Host / IP Address
           </label>
           <TextField
@@ -70,7 +70,7 @@ export function AddServerForm({ onServerAdded, onCancel }: Props) {
           />
         </div>
         <div>
-          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+          <label className="block text-sm font-medium text-ink mb-2">
             Port
           </label>
           <TextField
@@ -82,7 +82,7 @@ export function AddServerForm({ onServerAdded, onCancel }: Props) {
       </div>
 
       <div>
-        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+        <label className="block text-sm font-medium text-ink mb-2">
           Username
         </label>
         <TextField
@@ -95,7 +95,7 @@ export function AddServerForm({ onServerAdded, onCancel }: Props) {
       </div>
 
       <div>
-        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+        <label className="block text-sm font-medium text-ink mb-2">
           Authentication Method
         </label>
         <div className="flex gap-2">
@@ -110,7 +110,7 @@ export function AddServerForm({ onServerAdded, onCancel }: Props) {
 
       {form.auth_type === "key" ? (
         <div>
-          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+          <label className="block text-sm font-medium text-ink mb-2">
             SSH Private Key
           </label>
           <TextField
@@ -123,15 +123,15 @@ export function AddServerForm({ onServerAdded, onCancel }: Props) {
             required
             rows={8}
           />
-          <p className="mt-2 text-xs text-gray-500 dark:text-gray-400 flex items-center gap-1">
+          <p className="mt-2 text-xs text-muted flex items-center gap-1">
             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
             </svg>
             Usually found at ~/.ssh/id_rsa or ~/.ssh/id_ed25519
           </p>
           <div className="mt-3">
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-              Key Passphrase <span className="text-gray-400">(if encrypted)</span>
+            <label className="block text-sm font-medium text-ink mb-2">
+              Key Passphrase <span className="text-muted">(if encrypted)</span>
             </label>
             <TextField
               type="password"
@@ -143,7 +143,7 @@ export function AddServerForm({ onServerAdded, onCancel }: Props) {
         </div>
       ) : (
         <div>
-          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+          <label className="block text-sm font-medium text-ink mb-2">
             Password
           </label>
           <TextField

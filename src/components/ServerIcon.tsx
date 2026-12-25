@@ -9,9 +9,9 @@ interface Props {
 export function ServerIcon({ status = "unknown" }: Props) {
   return (
     <div className="relative">
-      <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-emerald-400 to-cyan-500 flex items-center justify-center shadow-lg">
+      <div className="w-12 h-12 rounded-full bg-soft flex items-center justify-center">
         <svg
-          className="w-6 h-6 text-white"
+          className="w-6 h-6 text-softink"
           fill="none"
           stroke="currentColor"
           viewBox="0 0 24 24"

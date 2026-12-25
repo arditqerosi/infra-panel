@@ -2,12 +2,19 @@ import { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { api } from "@/api";
 import { Button, Card, ConfirmModal, Pagination, Spinner, TextField } from "@/components";
+import { codeColors } from "@/components/CodeArea";
 import { SearchInput } from "@/components/SearchInput";
 import { Notice, SectionTitle, StatusBadge, td, th } from "@/components/infra/bits";
 import { formatAge, formatTime } from "@/lib/format";
 import { PAGE_SIZE, pagerOf, usePaged } from "@/lib/usePaged";
 import { useCluster } from "@/pages/cluster/ClusterLayout";
 import type { ImageCheck, LockInfo, PipelineEvent, PipelineRun, RunDetail, RunKind, Version } from "@/types";
+
+const STEP_BAR: Record<string, string> = {
+  success: "bg-accent",
+  running: "bg-warn animate-pulse",
+  failed: "bg-bad",
+};
 
 interface Ask {
   version: Version;
@@ -174,8 +181,16 @@ export function DeployTab() {
     return liveLines[stepId]?.join("\n") ?? step?.log ?? "";
   };
 
+  const steps = detail?.steps ?? [];
+  // Until a step is chosen: the one that runs, else the one that failed, else the last.
+  const shownStep =
+    steps.find((s) => s.step_id === openStep) ??
+    steps.find((s) => s.status === "running") ??
+    steps.find((s) => s.status === "failed") ??
+    steps[steps.length - 1];
+
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-10">
       {lock && (
         <Notice kind={lock.expired ? "warning" : "info"}>
           <div className="flex items-center gap-3">
@@ -194,7 +209,7 @@ export function DeployTab() {
       {error && <Notice kind="error">{error}</Notice>}
 
       {detail && (
-        <Card className="p-5 hover:!transform-none">
+        <Card flat>
           <SectionTitle
             right={
               <div className="flex items-center gap-2">
@@ -216,45 +231,42 @@ export function DeployTab() {
             <span className="font-mono text-base">{detail.run.version.slice(0, 12)}</span>
           </SectionTitle>
           {detail.run.error && <Notice kind="error">{detail.run.error}</Notice>}
-          <div className="mt-3 flex flex-col gap-1">
+          <div className="mt-3 flex flex-wrap gap-2">
             {detail.steps.map((step) => (
-              <div key={step.step_id}>
-                <div
-                  className="flex items-center gap-3 px-3 py-2 rounded-lg cursor-pointer hover:bg-white/10"
-                  onClick={() => setOpenStep(openStep === step.step_id ? null : step.step_id)}
-                >
-                  <StatusBadge status={step.status} />
-                  <span className="font-medium text-gray-800 dark:text-white">{step.name}</span>
-                  {step.status === "failed" && !running && canWrite && step.step_id !== "checkout" && (
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      className="ml-auto"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        start(detail.run.version, "step", step.step_id);
-                      }}
-                    >
-                      Run this step again
-                    </Button>
-                  )}
-                </div>
-                {openStep === step.step_id && (
-                  <pre
-                    ref={logBox}
-                    className="mx-3 mb-2 max-h-80 overflow-auto rounded-xl p-3 font-mono text-xs leading-5 whitespace-pre-wrap break-all"
-                    style={{ backgroundColor: "#1a1b26", color: "#a9b1d6" }}
-                  >
-                    {shownLog(step.step_id) || (step.status === "pending" ? "Not started." : step.status === "skipped" ? "Skipped." : "No output.")}
-                  </pre>
-                )}
-              </div>
+              <Button
+                key={step.step_id}
+                variant="plain"
+                aria-pressed={shownStep?.step_id === step.step_id}
+                onClick={() => setOpenStep(step.step_id)}
+                className={`flex-[1_1_9rem] rounded-3xl p-4 text-left ${shownStep?.step_id === step.step_id ? "bg-soft" : "bg-well hover:bg-soft"}`}
+              >
+                <span className={`mb-3 block h-2.5 rounded-full ${STEP_BAR[step.status] ?? "bg-line"}`} />
+                <span className="mb-1 block text-sm font-medium text-ink">{step.name}</span>
+                <StatusBadge status={step.status} />
+              </Button>
             ))}
           </div>
+          {shownStep && (
+            <div className="mt-3">
+              <pre
+                ref={logBox}
+                className="min-h-28 max-h-80 overflow-auto rounded-3xl p-5 font-mono text-xs leading-5 whitespace-pre-wrap break-all"
+                style={codeColors}
+              >
+                {shownLog(shownStep.step_id) ||
+                  (shownStep.status === "pending" ? "Not started." : shownStep.status === "skipped" ? "Skipped." : "No output.")}
+              </pre>
+              {shownStep.status === "failed" && !running && canWrite && shownStep.step_id !== "checkout" && (
+                <Button size="sm" variant="secondary" className="mt-3" onClick={() => start(detail.run.version, "step", shownStep.step_id)}>
+                  Run this step again
+                </Button>
+              )}
+            </div>
+          )}
         </Card>
       )}
 
-      <Card className="p-5 hover:!transform-none">
+      <Card flat className="-m-1 overflow-x-auto p-1">
         <SectionTitle
           right={
             profile.profile.versions && (
@@ -282,13 +294,13 @@ export function DeployTab() {
                 {versionPages.shown.map((version) => (
                   <tr
                     key={version.id}
-                    className={`border-t border-white/10 cursor-pointer ${selected?.id === version.id ? "bg-indigo-500/20" : "hover:bg-white/10"}`}
+                    className={`border-t border-line cursor-pointer ${selected?.id === version.id ? "bg-soft" : "hover:bg-well"}`}
                     onClick={() => setSelected(version)}
                   >
                     <td className={`${td} font-mono text-xs whitespace-nowrap`}>{version.label}</td>
                     <td className={td}>
                       {version.subject}
-                      {version.current && <span className="ml-2 text-xs px-2 py-0.5 rounded-full bg-green-600 text-white">checked out</span>}
+                      {version.current && <span className="ml-2 text-xs px-2 py-0.5 rounded-full bg-soft text-softink">checked out</span>}
                     </td>
                     <td className={`${td} whitespace-nowrap`}>{version.author}</td>
                     <td className={`${td} whitespace-nowrap`}>{formatAge(version.at)} ago</td>
@@ -301,18 +313,18 @@ export function DeployTab() {
         )}
 
         {selected && (
-          <div className="mt-4 pt-4 border-t border-white/10 flex flex-col gap-3">
-            <p className="text-sm text-gray-700 dark:text-gray-200">
+          <div className="mt-4 pt-4 border-t border-line flex flex-col gap-3">
+            <p className="text-sm text-ink">
               <span className="font-mono">{selected.label}</span> · {selected.subject}
             </p>
             {checksError ? (
               <Notice kind="error">{checksError}</Notice>
             ) : !checks ? (
-              <p className="text-sm text-gray-500 dark:text-gray-400">Asking the registry for this version's images…</p>
+              <p className="text-sm text-muted">Asking the registry for this version's images…</p>
             ) : checks.length === 0 ? (
-              <p className="text-sm text-gray-500 dark:text-gray-400">The profile names no images to check.</p>
+              <p className="text-sm text-muted">The profile names no images to check.</p>
             ) : missing.length === 0 ? (
-              <p className="text-sm text-green-700 dark:text-green-300">All {checks.length} images are in the registry.</p>
+              <p className="text-sm text-softink">All {checks.length} images are in the registry.</p>
             ) : (
               <Notice kind="warning">
                 {missing.length} of {checks.length} images{" "}
@@ -371,7 +383,7 @@ export function DeployTab() {
         )}
       </Card>
 
-      <Card className="p-5 hover:!transform-none">
+      <Card flat className="-m-1 overflow-x-auto p-1">
         <SectionTitle
           right={
             <SearchInput
@@ -389,7 +401,7 @@ export function DeployTab() {
           History
         </SectionTitle>
         {runTotal === 0 ? (
-          <p className="text-sm text-gray-500 dark:text-gray-400">{runSearch ? "Nothing matches the search." : "Nothing was run from this panel yet."}</p>
+          <p className="text-sm text-muted">{runSearch ? "Nothing matches the search." : "Nothing was run from this panel yet."}</p>
         ) : (
           <table className="w-full">
             <thead>
@@ -402,7 +414,7 @@ export function DeployTab() {
             </thead>
             <tbody>
               {runs.map((run) => (
-                <tr key={run.id} className="border-t border-white/10 cursor-pointer hover:bg-white/10" onClick={() => follow(run.id)}>
+                <tr key={run.id} className="border-t border-line cursor-pointer hover:bg-well" onClick={() => follow(run.id)}>
                   <td className={`${td} whitespace-nowrap`}>{formatTime(run.started_at)}</td>
                   <td className={td}>{run.kind}</td>
                   <td className={`${td} font-mono text-xs`}>{run.version.slice(0, 12)}</td>

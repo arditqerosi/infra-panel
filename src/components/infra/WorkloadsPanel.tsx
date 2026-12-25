@@ -81,12 +81,12 @@ export function WorkloadsPanel({ scope, snapshot, metrics, readOnly, onChanged =
         <Button size="sm" variant="secondary" active={onlyProblems} onClick={() => setOnlyProblems(!onlyProblems)}>
           Only problems
         </Button>
-        <span className="ml-auto text-xs text-gray-500 dark:text-gray-300">
+        <span className="ml-auto text-xs text-muted">
           {rows.length} of {snapshot.workloads.length}
         </span>
       </div>
 
-      <Card className="overflow-x-auto hover:!transform-none">
+      <Card className="overflow-x-auto">
         <table className="w-full">
           <thead>
             <tr>
@@ -107,15 +107,15 @@ export function WorkloadsPanel({ scope, snapshot, metrics, readOnly, onChanged =
               return (
                 <tr
                   key={workload.id}
-                  className="border-t border-white/10 cursor-pointer hover:bg-white/10"
+                  className="border-t border-line cursor-pointer hover:bg-well"
                   onClick={() => setOpenId(workload.id)}
                 >
                   <td className={td}>
-                    <span className="font-medium text-gray-800 dark:text-white">{workload.name}</span>
-                    <span className="ml-2 text-xs text-gray-500 dark:text-gray-400">{workload.kind}</span>
+                    <span className="font-medium text-ink">{workload.name}</span>
+                    <span className="ml-2 text-xs text-muted">{workload.kind}</span>
                     {workload.autoscaler && (
                       <span
-                        className={`ml-2 text-xs px-1.5 py-0.5 rounded ${workload.autoscaler.paused ? "bg-amber-500/20 text-amber-700 dark:text-amber-200" : "bg-indigo-500/20 text-indigo-700 dark:text-indigo-200"}`}
+                        className={`ml-2 text-xs px-1.5 py-0.5 rounded ${workload.autoscaler.paused ? "bg-warnbg text-warnink" : "bg-soft text-softink"}`}
                       >
                         {workload.autoscaler.paused ? "autoscaling paused" : "autoscaled"}
                       </span>

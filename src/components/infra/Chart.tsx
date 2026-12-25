@@ -61,7 +61,7 @@ export function Chart({ series, unit, legend }: Props) {
     if (!box.current || names.length === 0) return;
     const dark = document.documentElement.classList.contains("dark");
     const axis = {
-      stroke: dark ? "#9ca3af" : "#4b5563",
+      stroke: dark ? "#a0b6bb" : "#50646a",
       font: "11px system-ui",
       grid: { stroke: dark ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.06)", width: 1 },
       ticks: { show: false },
@@ -118,7 +118,7 @@ export function Chart({ series, unit, legend }: Props) {
   }
 
   if (series.length === 0) {
-    return <p className="text-sm text-gray-500 dark:text-gray-400 py-8 text-center">No data in this period.</p>;
+    return <p className="text-sm text-muted py-8 text-center">No data in this period.</p>;
   }
 
   const times = data[0];
@@ -139,11 +139,11 @@ export function Chart({ series, unit, legend }: Props) {
               title={shown ? "Hide this line" : "Show this line"}
               onClick={() => toggle(name)}
               onMouseEnter={() => shown && plotRef.current?.setSeries(line + 1, { focus: true })}
-              className={`flex items-center gap-1.5 ${shown ? "text-gray-700 dark:text-gray-200" : "text-gray-400 dark:text-gray-500 line-through"}`}
+              className={`flex items-center gap-1.5 ${shown ? "text-ink" : "text-muted line-through"}`}
             >
               <span className="w-2.5 h-2.5 rounded-sm shrink-0 border" style={{ borderColor: color, background: shown ? color : "transparent" }} />
               <span>{name}</span>
-              {shown && <span className="font-mono font-normal text-gray-500 dark:text-gray-400">{value == null ? "–" : formatValue(value, unit)}</span>}
+              {shown && <span className="font-mono font-normal text-muted">{value == null ? "–" : formatValue(value, unit)}</span>}
             </Button>
           );
         })}
@@ -158,7 +158,7 @@ export function Chart({ series, unit, legend }: Props) {
           </>
         )}
       </div>
-      <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+      <p className="mt-1 text-xs text-muted">
         {at == null ? "Newest values" : new Date(times[index] * 1000).toLocaleString()}
       </p>
     </div>

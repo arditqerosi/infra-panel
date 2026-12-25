@@ -6,10 +6,10 @@ interface Props {
 }
 
 const statusColors: Record<Status, string> = {
-  success: "bg-green-500",
-  failed: "bg-red-500",
-  pending: "bg-yellow-500 animate-pulse",
-  unknown: "bg-gray-400",
+  success: "bg-fine",
+  failed: "bg-bad",
+  pending: "bg-warn animate-pulse",
+  unknown: "bg-muted",
 };
 
 const statusTitles: Record<Status, string> = {
@@ -27,7 +27,7 @@ const sizeClasses = {
 export function StatusDot({ status, size = "md" }: Props) {
   return (
     <span
-      className={`block ${sizeClasses[size]} rounded-full border-2 border-white dark:border-gray-800 ${statusColors[status]}`}
+      className={`block ${sizeClasses[size]} rounded-full border-2 border-sheet ${statusColors[status]}`}
       title={statusTitles[status]}
     />
   );

@@ -20,9 +20,20 @@ const EVERY: Duration = Duration::from_secs(60);
 
 const ANSWER_WITHIN: Duration = Duration::from_secs(10);
 
+/// As much of a workload as the list of clusters draws.
+#[derive(Debug, Serialize)]
+pub struct WorkloadShape {
+    pub id: String,
+    pub name: String,
+    pub desired: i32,
+    pub ready: i32,
+    pub status: String,
+}
+
 #[derive(Debug, Serialize)]
 pub struct ClusterHealth {
     pub workloads: usize,
+    pub shapes: Vec<WorkloadShape>,
     pub nodes: usize,
     pub nodes_ready: usize,
     /// `namespace/name: why`
@@ -81,6 +92,17 @@ pub async fn cluster_health(
     };
     Ok(ClusterHealth {
         workloads: snapshot.workloads.len(),
+        shapes: snapshot
+            .workloads
+            .iter()
+            .map(|w| WorkloadShape {
+                id: w.id.clone(),
+                name: w.name.clone(),
+                desired: w.desired,
+                ready: w.ready,
+                status: w.status.clone(),
+            })
+            .collect(),
         nodes: snapshot.nodes.len(),
         nodes_ready: snapshot.nodes.iter().filter(|n| n.ready).count(),
         problems: problems(&snapshot).into_values().collect(),

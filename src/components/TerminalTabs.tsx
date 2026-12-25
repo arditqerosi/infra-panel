@@ -47,10 +47,10 @@ export function TerminalTabs({ serverId, shellFor }: Props) {
           <div
             key={s.id}
             onClick={() => setActiveId(s.id)}
-            className={`group flex items-center gap-2 px-3 py-1.5 rounded-t-lg cursor-pointer text-sm whitespace-nowrap transition-colors ${
+            className={`group flex items-center gap-2 px-3 py-1.5 rounded-full cursor-pointer text-sm whitespace-nowrap transition-colors ${
               s.id === activeId
-                ? "bg-white/10 text-gray-800 dark:text-white"
-                : "text-gray-500 dark:text-gray-400 hover:bg-white/5"
+                ? "bg-well text-ink"
+                : "text-muted hover:bg-well"
             }`}
           >
             <span>{s.label}</span>
@@ -61,7 +61,7 @@ export function TerminalTabs({ serverId, shellFor }: Props) {
                   e.stopPropagation();
                   closeSession(s.id);
                 }}
-                className="opacity-50 hover:opacity-100 hover:text-red-400"
+                className="opacity-50 hover:opacity-100 hover:text-badink"
                 title="Close session"
               >
                 ✕
@@ -72,7 +72,7 @@ export function TerminalTabs({ serverId, shellFor }: Props) {
         <Button
           variant="plain"
           onClick={addSession}
-          className="px-2.5 py-1.5 rounded-t-lg text-gray-500 dark:text-gray-400 hover:bg-white/10 hover:text-gray-800 dark:hover:text-white text-lg leading-none"
+          className="px-2.5 py-1.5 rounded-full text-muted hover:bg-well hover:text-ink text-lg leading-none"
           title="New session"
         >
           +

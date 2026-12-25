@@ -28,7 +28,7 @@ export function AuditTab() {
   const entries = found.entries;
 
   return (
-    <Card className="p-5 hover:!transform-none overflow-x-auto">
+    <Card flat className="-m-1 overflow-x-auto p-1">
       <SectionTitle
         right={
           <div className="flex items-center gap-2">
@@ -50,9 +50,9 @@ export function AuditTab() {
         What was done from this panel
       </SectionTitle>
       {found.total === 0 && search ? (
-        <p className="text-sm text-gray-500 dark:text-gray-400">Nothing matches the search.</p>
+        <p className="text-sm text-muted">Nothing matches the search.</p>
       ) : found.total === 0 ? (
-        <p className="text-sm text-gray-500 dark:text-gray-400">Nothing yet. Every change made from here is written down, with its result.</p>
+        <p className="text-sm text-muted">Nothing yet. Every change made from here is written down, with its result.</p>
       ) : (
         <table className="w-full">
           <thead>
@@ -66,13 +66,13 @@ export function AuditTab() {
           </thead>
           <tbody>
             {entries.map((entry) => (
-              <tr key={entry.id} className="border-t border-white/10">
+              <tr key={entry.id} className="border-t border-line">
                 <td className={`${td} whitespace-nowrap`}>{formatTime(entry.at)}</td>
                 <td className={td}>{entry.action}</td>
                 <td className={`${td} font-mono text-xs`}>{entry.target}</td>
                 <td className={`${td} font-mono text-xs`}>{entry.detail ?? ""}</td>
                 <td className={td}>
-                  {entry.ok ? "ok" : <span className="text-red-600 dark:text-red-300" title={entry.error ?? ""}>failed: {entry.error}</span>}
+                  {entry.ok ? "ok" : <span className="text-badink" title={entry.error ?? ""}>failed: {entry.error}</span>}
                 </td>
               </tr>
             ))}

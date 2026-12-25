@@ -9,8 +9,8 @@ import { useCluster } from "@/pages/cluster/ClusterLayout";
 import type { Alert, ErrorPage } from "@/types";
 
 const SEVERITY: Record<string, string> = {
-  critical: "bg-red-600 text-white",
-  warning: "bg-amber-500 text-white",
+  critical: "bg-badbg text-badink",
+  warning: "bg-warnbg text-warnink",
 };
 
 export function AlertsTab() {
@@ -99,8 +99,8 @@ export function AlertsTab() {
   if (!profile) return <Spinner />;
 
   return (
-    <div className="flex flex-col gap-6">
-      <Card className="p-5 hover:!transform-none">
+    <div className="flex flex-col gap-10">
+      <Card flat className="-m-1 overflow-x-auto p-1">
         <SectionTitle
           right={
             monitoring?.alertmanager && (
@@ -122,7 +122,7 @@ export function AlertsTab() {
         ) : !alerts ? (
           <Spinner />
         ) : alerts.length === 0 ? (
-          <p className="text-sm text-gray-500 dark:text-gray-400">No alert is firing.</p>
+          <p className="text-sm text-muted">No alert is firing.</p>
         ) : (
           <table className="w-full">
             <thead>
@@ -136,13 +136,13 @@ export function AlertsTab() {
             </thead>
             <tbody>
               {alertPages.shown.map((alert) => (
-                <tr key={alert.fingerprint} className="border-t border-white/10">
+                <tr key={alert.fingerprint} className="border-t border-line">
                   <td className={td}>
-                    <p className="font-medium text-gray-800 dark:text-white">{alert.name}</p>
+                    <p className="font-medium text-ink">{alert.name}</p>
                     <p className="text-xs">{alert.summary || alert.description}</p>
                   </td>
                   <td className={td}>
-                    <span className={`text-xs px-2 py-0.5 rounded-full ${SEVERITY[alert.severity] ?? "bg-gray-500 text-white"}`}>{alert.severity}</span>
+                    <span className={`text-xs px-2 py-0.5 rounded-full ${SEVERITY[alert.severity] ?? "bg-well text-muted"}`}>{alert.severity}</span>
                   </td>
                   <td className={td}>{alert.state === "suppressed" ? "silenced" : alert.state}</td>
                   <td className={td}>{formatAge(alert.starts_at)}</td>
@@ -161,7 +161,7 @@ export function AlertsTab() {
         <Pagination {...alertPages.pager} />
       </Card>
 
-      <Card className="p-5 hover:!transform-none">
+      <Card flat className="-m-1 overflow-x-auto p-1">
         <SectionTitle
           right={
             hasToken && (
@@ -188,7 +188,7 @@ export function AlertsTab() {
           <Notice>The profile names no error tracker (monitoring.errors).</Notice>
         ) : hasToken === false ? (
           <div className="flex flex-col gap-3">
-            <p className="text-sm text-gray-600 dark:text-gray-300">
+            <p className="text-sm text-muted">
               The error tracker needs an API token (in GlitchTip or Sentry: Profile → Auth Tokens, scope
               event:read). It is kept in the OS keychain.
             </p>
@@ -204,7 +204,7 @@ export function AlertsTab() {
         ) : !issuePage ? (
           <Spinner />
         ) : issuePage.issues.length === 0 ? (
-          <p className="text-sm text-gray-500 dark:text-gray-400">{issueSearch ? "Nothing matches the search." : "No unresolved errors."}</p>
+          <p className="text-sm text-muted">{issueSearch ? "Nothing matches the search." : "No unresolved errors."}</p>
         ) : (
           <table className="w-full">
             <thead>
@@ -217,9 +217,9 @@ export function AlertsTab() {
             </thead>
             <tbody>
               {issuePage.issues.map((issue) => (
-                <tr key={issue.id} className="border-t border-white/10">
+                <tr key={issue.id} className="border-t border-line">
                   <td className={td}>
-                    <p className="font-medium text-gray-800 dark:text-white">{issue.title}</p>
+                    <p className="font-medium text-ink">{issue.title}</p>
                     <p className="text-xs font-mono">{issue.culprit}</p>
                   </td>
                   <td className={td}>{issue.project}</td>

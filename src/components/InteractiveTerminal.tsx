@@ -45,8 +45,8 @@ export function InteractiveTerminal({ serverId, shell, sessionId, active = true 
       scrollback: 5000,
       fontFamily: '"Fira Code", "Cascadia Code", Menlo, monospace',
       theme: {
-        background: "#1a1b26",
-        foreground: "#a9b1d6",
+        background: "#12262b",
+        foreground: "#cfe3e5",
         cursor: "#c0caf5",
         black: "#32344a",
         red: "#f7768e",
@@ -227,8 +227,8 @@ export function InteractiveTerminal({ serverId, shell, sessionId, active = true 
   };
 
   return (
-    <div className="glass-card rounded-2xl overflow-hidden flex flex-col">
-      <div className="px-4 py-2 border-b border-white/10 flex items-center justify-between">
+    <div className="bg-sheet border border-line rounded-3xl overflow-hidden flex flex-col">
+      <div className="px-4 py-2 border-b border-line flex items-center justify-between">
         <div className="flex items-center gap-2">
           <div className="flex gap-1.5">
             <Button
@@ -253,7 +253,7 @@ export function InteractiveTerminal({ serverId, shell, sessionId, active = true 
               title={connected ? "Connected" : connecting ? "Connecting..." : "Click to connect"}
             />
           </div>
-          <span className="text-sm text-gray-500 dark:text-gray-400 ml-2">
+          <span className="text-sm text-muted ml-2">
             {shell ? shell.label : "Interactive Terminal"}{" "}
             {connected ? "(connected)" : connecting ? "(connecting...)" : "(click green dot to connect)"}
           </span>
@@ -261,10 +261,10 @@ export function InteractiveTerminal({ serverId, shell, sessionId, active = true 
       </div>
 
       {error && (
-        <div className="px-4 py-2 bg-red-500/20 text-red-400 text-sm">{error}</div>
+        <div className="px-4 py-2 bg-badbg text-badink text-sm">{error}</div>
       )}
 
-      <div ref={wrapperRef} className="h-[480px]" style={{ padding: "8px", backgroundColor: "#1a1b26" }}>
+      <div ref={wrapperRef} className="h-[480px]" style={{ padding: "8px", backgroundColor: "#12262b" }}>
         <div
           ref={terminalRef}
           onClick={() => xtermRef.current?.focus()}

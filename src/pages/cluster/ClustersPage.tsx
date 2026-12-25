@@ -1,18 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { api } from "@/api";
-import { Button, Card, Spinner } from "@/components";
-import { Notice } from "@/components/infra/bits";
+import { Button, Card, PageHeader, Spinner } from "@/components";
+import { EnvironmentTag, Notice, ReadOnlyTag } from "@/components/infra/bits";
 import { ClusterHealthSummary } from "@/pages/cluster/ClusterHealthSummary";
 import type { Cluster, ClusterHealth, ClusterStatus } from "@/types";
 
 type Test = { state: "testing" } | { state: "ok"; status: ClusterStatus } | { state: "failed"; error: string };
-
-export const ENVIRONMENT_CLASSES: Record<string, string> = {
-  production: "bg-red-600 text-white",
-  staging: "bg-amber-500 text-white",
-  local: "bg-emerald-600 text-white",
-};
 
 const RECHECK_EVERY = 30_000;
 
@@ -90,67 +84,70 @@ export function ClustersPage() {
 
   return (
     <div>
-      <div className="flex justify-end gap-3 mb-6">
+      <PageHeader title="Clusters" note={clusters.length > 0 && "Each shape is a workload. A longer shape runs more pods."}>
         <Button variant="secondary" loading={checking} disabled={clusters.length === 0} onClick={() => checkAll(clusters)}>
           Check all
         </Button>
-        <Button onClick={() => navigate("/clusters/add")} className="px-5 py-2.5">
-          + Add Cluster
-        </Button>
-      </div>
+        <Button onClick={() => navigate("/clusters/add")}>Add cluster</Button>
+      </PageHeader>
       {clusters.length === 0 && (
         <Card className="p-10 text-center">
-          <p className="text-gray-600 dark:text-gray-300">
+          <p className="text-muted">
             No clusters yet. Add one from a kubeconfig on this machine, or reach one through a server over SSH.
           </p>
         </Card>
       )}
-      <div className="grid gap-4 md:grid-cols-2">
+      <div>
         {clusters.map((cluster) => {
           const result = tests[cluster.id];
           const state = health[cluster.id];
           return (
-            <Card key={cluster.id} className="p-5" onClick={() => navigate(`/clusters/${cluster.id}`)}>
-              <div className="flex items-center gap-3">
-                <h3 className="text-lg font-semibold text-gray-800 dark:text-white">{cluster.name}</h3>
-                <span className={`text-xs px-2 py-0.5 rounded-full ${ENVIRONMENT_CLASSES[cluster.environment]}`}>
-                  {cluster.environment}
-                </span>
-                {cluster.read_only && (
-                  <span className="text-xs px-2 py-0.5 rounded-full bg-gray-500 text-white">read-only</span>
-                )}
+            <section key={cluster.id} className="grid gap-x-10 gap-y-5 border-t border-line py-7 xl:grid-cols-[minmax(0,1fr)_minmax(0,3fr)]">
+              <div className="min-w-0">
+                <h2 className="text-xl font-semibold tracking-tight break-words">
+                  <Link to={`/clusters/${cluster.id}`} className="text-ink hover:underline">
+                    {cluster.name}
+                  </Link>
+                </h2>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <EnvironmentTag environment={cluster.environment} />
+                  {cluster.read_only && <ReadOnlyTag />}
+                </div>
+                <p className="mt-2 text-sm text-muted break-words">
+                  {cluster.access_kind === "ssh_tunnel" ? "Through a server (SSH)" : (cluster.context ?? "Current context")}
+                </p>
               </div>
-              <p className="mt-1 text-sm text-gray-500 dark:text-gray-400 font-mono">
-                {cluster.access_kind === "ssh_tunnel" ? "through a server (SSH)" : (cluster.context ?? "current context")}
-              </p>
-              {state === undefined ? (
-                <p className="mt-3 text-sm text-gray-500 dark:text-gray-400">Checking…</p>
-              ) : typeof state === "string" ? (
-                <div className="mt-3">
+              <div className="min-w-0">
+                {state === undefined ? (
+                  <p className="text-sm text-muted">Checking…</p>
+                ) : typeof state === "string" ? (
                   <Notice kind="error">{state}</Notice>
+                ) : (
+                  <ClusterHealthSummary health={state} />
+                )}
+                <div className="mt-4 flex flex-wrap items-center gap-2">
+                  <Button size="sm" onClick={() => navigate(`/clusters/${cluster.id}`)}>
+                    Open
+                  </Button>
+                  <Button size="sm" variant="secondary" loading={result?.state === "testing"} onClick={() => test(cluster.id)}>
+                    Test
+                  </Button>
+                  <Button size="sm" variant="secondary" onClick={() => navigate(`/clusters/${cluster.id}/edit`)}>
+                    Edit
+                  </Button>
+                  {result?.state === "ok" && (
+                    <span className="text-sm text-softink">
+                      {result.status.version} · {result.status.nodes} node{result.status.nodes === 1 ? "" : "s"}
+                    </span>
+                  )}
                 </div>
-              ) : (
-                <ClusterHealthSummary health={state} />
-              )}
-              <div className="mt-4 flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
-                <Button size="sm" variant="secondary" loading={result?.state === "testing"} onClick={() => test(cluster.id)}>
-                  Test
-                </Button>
-                <Button size="sm" variant="secondary" onClick={() => navigate(`/clusters/${cluster.id}/edit`)}>
-                  Edit
-                </Button>
-                {result?.state === "ok" && (
-                  <span className="text-sm text-green-700 dark:text-green-300">
-                    {result.status.version} · {result.status.nodes} node{result.status.nodes === 1 ? "" : "s"}
-                  </span>
+                {result?.state === "failed" && (
+                  <div className="mt-3">
+                    <Notice kind="error">{result.error}</Notice>
+                  </div>
                 )}
               </div>
-              {result?.state === "failed" && (
-                <div className="mt-3">
-                  <Notice kind="error">{result.error}</Notice>
-                </div>
-              )}
-            </Card>
+            </section>
           );
         })}
       </div>

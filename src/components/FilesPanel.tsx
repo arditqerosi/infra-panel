@@ -75,8 +75,8 @@ export function FilesPanel({ serverId }: { serverId: string }) {
   if (!folder) {
     return (
       <div>
-        <h3 className="text-lg font-semibold text-gray-800 dark:text-white mb-4">Files</h3>
-        <Card className="p-8 text-center hover:!transform-none">
+        <h3 className="text-lg font-semibold text-ink mb-4">Files</h3>
+        <Card className="p-8 text-center">
           {error && <Notice kind="error">{error}</Notice>}
           <Button loading={busy} className="mt-2" onClick={() => run(() => show(""))}>
             Browse files
@@ -88,7 +88,7 @@ export function FilesPanel({ serverId }: { serverId: string }) {
 
   return (
     <div>
-      <h3 className="text-lg font-semibold text-gray-800 dark:text-white mb-4">Files</h3>
+      <h3 className="text-lg font-semibold text-ink mb-4">Files</h3>
       <form
         className="flex flex-wrap items-center gap-2 mb-3"
         onSubmit={(event) => {
@@ -128,7 +128,7 @@ export function FilesPanel({ serverId }: { serverId: string }) {
       </form>
       {error && !file && <Notice kind="error">{error}</Notice>}
       {done && <Notice>{done}</Notice>}
-      <Card className="mt-3 overflow-x-auto hover:!transform-none">
+      <Card className="mt-3 overflow-x-auto">
         <table className="w-full">
           <thead>
             <tr>
@@ -141,7 +141,7 @@ export function FilesPanel({ serverId }: { serverId: string }) {
           </thead>
           <tbody>
             {pages.shown.map((entry) => (
-              <tr key={entry.path} className="border-t border-white/10">
+              <tr key={entry.path} className="border-t border-line">
                 <td className={td}>
                   <Button variant="plain" className="font-mono text-left hover:underline" disabled={busy} onClick={() => open(entry)}>
                     {entry.is_dir ? `${entry.name}/` : entry.name}

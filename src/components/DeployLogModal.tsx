@@ -45,8 +45,8 @@ export function DeployLogModal({ deploymentId, onClose }: Props) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm">
-      <div className="w-full max-w-3xl mx-4 rounded-2xl bg-gray-900 shadow-2xl flex flex-col overflow-hidden" style={{ maxHeight: "80vh" }}>
-        <div className="flex items-center justify-between px-5 py-4 border-b border-gray-700">
+      <div className="w-full max-w-3xl mx-4 rounded-3xl bg-[#12262b] shadow-2xl flex flex-col overflow-hidden" style={{ maxHeight: "80vh" }}>
+        <div className="flex items-center justify-between px-5 py-4 border-b border-white/10">
           <div className="flex items-center gap-3">
             <span className="text-sm font-semibold text-white">Deploy Log</span>
             {!done && (
@@ -75,7 +75,7 @@ export function DeployLogModal({ deploymentId, onClose }: Props) {
           )}
         </div>
 
-        <div className="flex-1 overflow-y-auto p-4 font-mono text-xs text-gray-200 bg-gray-950 space-y-0.5">
+        <div className="flex-1 overflow-y-auto p-4 font-mono text-xs text-gray-200 bg-black/20 space-y-0.5">
           {lines.map((line, i) => (
             <div key={i} className="whitespace-pre-wrap leading-5">
               {line}

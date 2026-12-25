@@ -544,8 +544,11 @@ export interface RunPage {
   total: number;
 }
 
+export type WorkloadShape = Pick<Workload, "id" | "name" | "desired" | "ready" | "status">;
+
 export interface ClusterHealth {
   workloads: number;
+  shapes: WorkloadShape[];
   nodes: number;
   nodes_ready: number;
   problems: string[];

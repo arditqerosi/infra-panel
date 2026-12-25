@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "@/api";
-import { Button, Card, Pagination, Spinner } from "@/components";
+import { Button, Card, Pagination, Spinner, Tabs } from "@/components";
 import { Modal } from "@/components/infra/Modal";
 import { SearchInput } from "@/components/SearchInput";
 import { Notice, td, th } from "@/components/infra/bits";
@@ -44,7 +44,7 @@ function Secrets({ clusterId }: { clusterId: string }) {
   if (!data) return <Loading error={error} />;
   return (
     <>
-      <p className="mb-3 text-sm text-gray-600 dark:text-gray-300">
+      <p className="mb-3 text-sm text-muted">
         Key names and sizes only. The panel never reads a secret's value into the window: a key that is missing or
         empty is what a failed deploy usually comes down to.
       </p>
@@ -59,17 +59,17 @@ function Secrets({ clusterId }: { clusterId: string }) {
         </thead>
         <tbody>
           {pages.shown.map((secret) => (
-            <tr key={`${secret.namespace}/${secret.name}`} className="border-t border-white/10">
+            <tr key={`${secret.namespace}/${secret.name}`} className="border-t border-line">
               <td className={td}>
                 <span className="font-medium">{secret.name}</span>
-                <span className="block text-xs text-gray-500 dark:text-gray-400">
+                <span className="block text-xs text-muted">
                   {secret.namespace} · {secret.kind}
                 </span>
               </td>
               <td className={`${td} font-mono text-xs`}>
                 {secret.keys.map((key) => (
-                  <span key={key.name} className={`inline-block mr-3 ${key.bytes === 0 ? "text-red-600 dark:text-red-300" : ""}`}>
-                    {key.name} <span className="text-gray-500 dark:text-gray-400">({key.bytes === 0 ? "empty" : `${key.bytes} B`})</span>
+                  <span key={key.name} className={`inline-block mr-3 ${key.bytes === 0 ? "text-badink" : ""}`}>
+                    {key.name} <span className="text-muted">({key.bytes === 0 ? "empty" : `${key.bytes} B`})</span>
                   </span>
                 ))}
               </td>
@@ -102,10 +102,10 @@ function ConfigMaps({ clusterId }: { clusterId: string }) {
         </thead>
         <tbody>
           {pages.shown.map((map) => (
-            <tr key={`${map.namespace}/${map.name}`} className="border-t border-white/10">
+            <tr key={`${map.namespace}/${map.name}`} className="border-t border-line">
               <td className={td}>
                 <span className="font-medium">{map.name}</span>
-                <span className="block text-xs text-gray-500 dark:text-gray-400">{map.namespace}</span>
+                <span className="block text-xs text-muted">{map.namespace}</span>
               </td>
               <td className={td}>
                 {map.keys.map((key) => (
@@ -132,7 +132,7 @@ function ConfigMaps({ clusterId }: { clusterId: string }) {
       <Pagination {...pages.pager} />
       {open && (
         <Modal title={open.title} onClose={() => setOpen(null)} wide>
-          <pre className="font-mono text-xs whitespace-pre-wrap break-all text-gray-800 dark:text-gray-100">{open.value}</pre>
+          <pre className="font-mono text-xs whitespace-pre-wrap break-all text-ink">{open.value}</pre>
         </Modal>
       )}
     </>
@@ -148,7 +148,7 @@ function Network({ clusterId }: { clusterId: string }) {
   const denied = data.filter((rule) => rule.deny_all);
   return (
     <>
-      <div className="flex items-center gap-2 mb-3">
+      <div className="flex flex-wrap items-center gap-2 mb-3">
         <Button size="sm" variant="secondary" active={direction === "ingress"} onClick={() => setDirection("ingress")}>
           Who may call it
         </Button>
@@ -156,7 +156,7 @@ function Network({ clusterId }: { clusterId: string }) {
           What it may call
         </Button>
         {denied.length > 0 && (
-          <span className="ml-auto text-xs text-gray-600 dark:text-gray-300">
+          <span className="ml-auto text-xs text-muted">
             Default-deny: {[...new Set(denied.map((rule) => `${rule.namespace} (${rule.direction})`))].join(", ")}
           </span>
         )}
@@ -173,10 +173,10 @@ function Network({ clusterId }: { clusterId: string }) {
         </thead>
         <tbody>
           {pages.shown.map((rule, index) => (
-            <tr key={index} className="border-t border-white/10">
+            <tr key={index} className="border-t border-line">
               <td className={`${td} font-medium`}>
                 {rule.target}
-                <span className="block text-xs font-normal text-gray-500 dark:text-gray-400">{rule.namespace}</span>
+                <span className="block text-xs font-normal text-muted">{rule.namespace}</span>
               </td>
               <td className={`${td} font-mono text-xs`}>{rule.peers.join(", ") || "anyone"}</td>
               <td className={`${td} font-mono text-xs`}>{rule.ports.join(", ") || "any"}</td>
@@ -210,10 +210,10 @@ function Ingress({ clusterId }: { clusterId: string }) {
         </thead>
         <tbody>
           {ingressPages.shown.map((ingress) => (
-            <tr key={`${ingress.namespace}/${ingress.name}`} className="border-t border-white/10">
+            <tr key={`${ingress.namespace}/${ingress.name}`} className="border-t border-line">
               <td className={`${td} font-medium`}>
                 {ingress.name}
-                <span className="block text-xs font-normal text-gray-500 dark:text-gray-400">
+                <span className="block text-xs font-normal text-muted">
                   {ingress.namespace}
                   {ingress.class ? ` · ${ingress.class}` : ""}
                 </span>
@@ -253,11 +253,11 @@ function Ingress({ clusterId }: { clusterId: string }) {
         </thead>
         <tbody>
           {certificatePages.shown.map((certificate) => (
-            <tr key={`${certificate.namespace}/${certificate.name}`} className="border-t border-white/10">
+            <tr key={`${certificate.namespace}/${certificate.name}`} className="border-t border-line">
               <td className={`${td} font-medium`}>{certificate.name}</td>
               <td className={`${td} font-mono text-xs`}>{certificate.dns_names.join(", ")}</td>
               <td className={td}>{certificate.issuer}</td>
-              <td className={td}>{certificate.ready ? "yes" : <span className="text-red-600 dark:text-red-300">no</span>}</td>
+              <td className={td}>{certificate.ready ? "yes" : <span className="text-badink">no</span>}</td>
               <td className={td}>{formatTime(certificate.not_after)}</td>
             </tr>
           ))}
@@ -280,14 +280,10 @@ export function ConfigTab() {
   const [view, setView] = useState<View>("network");
   return (
     <div>
-      <div className="flex gap-2 mb-4">
-        {VIEWS.map(([id, name]) => (
-          <Button key={id} size="sm" variant="secondary" active={view === id} onClick={() => setView(id)}>
-            {name}
-          </Button>
-        ))}
+      <div className="mb-6">
+        <Tabs tabs={VIEWS} value={view} onChange={setView} />
       </div>
-      <Card className="p-5 hover:!transform-none overflow-x-auto">
+      <Card flat className="-m-1 overflow-x-auto p-1">
         {view === "secrets" && <Secrets clusterId={cluster.id} />}
         {view === "configmaps" && <ConfigMaps clusterId={cluster.id} />}
         {view === "network" && <Network clusterId={cluster.id} />}

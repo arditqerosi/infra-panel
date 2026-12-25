@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { DnsRecord } from "@/types";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
+import { PageHeader } from "@/components/PageHeader";
 import { Select } from "@/components/Select";
 import { Spinner } from "@/components/Spinner";
 import { SearchInput } from "@/components/SearchInput";
@@ -160,34 +161,28 @@ export function DnsDomainPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center gap-4">
-        <Button variant="secondary" size="sm" onClick={() => navigate("/dns")}>
-          ← Back
+      <PageHeader title={domain} note="DNS records">
+        <Button variant="secondary" onClick={() => navigate("/dns")}>
+          Back
         </Button>
-        <div className="flex-1">
-          <h2 className="text-2xl font-bold text-gray-900 dark:text-white">{domain}</h2>
-          <p className="text-sm text-gray-500 dark:text-gray-400 mt-0.5">DNS Records</p>
-        </div>
-        <Button onClick={openAdd} variant="primary" size="sm">
-          + Add Record
-        </Button>
-      </div>
+        <Button onClick={openAdd}>Add record</Button>
+      </PageHeader>
 
       {error && (
-        <div className="glass-card border border-red-400 bg-red-500/10 text-red-400 px-4 py-3 rounded-xl text-sm">
+        <div className="bg-badbg text-badink px-4 py-3 rounded-xl text-sm">
           {error}
         </div>
       )}
 
       {showForm && (
         <Card className="p-6">
-          <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">
+          <h3 className="text-lg font-semibold text-ink mb-4">
             {editState ? "Edit Record" : "Add Record"}
           </h3>
           <form onSubmit={handleSave} className="space-y-4">
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid gap-4 sm:grid-cols-2">
               <div>
-                <label className="block text-sm font-medium text-gray-900 dark:text-gray-300 mb-1">
+                <label className="block text-sm font-medium text-ink mb-1">
                   Type
                 </label>
                 <Select
@@ -197,7 +192,7 @@ export function DnsDomainPage() {
                 />
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-900 dark:text-gray-300 mb-1">
+                <label className="block text-sm font-medium text-ink mb-1">
                   Name
                 </label>
                 <TextField
@@ -210,7 +205,7 @@ export function DnsDomainPage() {
               </div>
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-900 dark:text-gray-300 mb-1">
+              <label className="block text-sm font-medium text-ink mb-1">
                 Value
               </label>
               <TextField
@@ -231,9 +226,9 @@ export function DnsDomainPage() {
                 required
               />
             </div>
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid gap-4 sm:grid-cols-2">
               <div>
-                <label className="block text-sm font-medium text-gray-900 dark:text-gray-300 mb-1">
+                <label className="block text-sm font-medium text-ink mb-1">
                   TTL (seconds)
                 </label>
                 <TextField
@@ -245,7 +240,7 @@ export function DnsDomainPage() {
               </div>
               {needsPriority && (
                 <div>
-                  <label className="block text-sm font-medium text-gray-900 dark:text-gray-300 mb-1">
+                  <label className="block text-sm font-medium text-ink mb-1">
                     Priority
                   </label>
                   <TextField
@@ -280,7 +275,7 @@ export function DnsDomainPage() {
           <Spinner />
         </div>
       ) : records.length === 0 ? (
-        <Card className="p-8 text-center text-gray-500 dark:text-gray-400">
+        <Card className="p-8 text-center text-muted">
           No DNS records found for this domain.
         </Card>
       ) : (
@@ -294,20 +289,20 @@ export function DnsDomainPage() {
             setPage(0);
           }}
         />
-        <Card className="overflow-hidden">
+        <Card className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="border-b border-white/10">
-                <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide w-16">
+              <tr className="border-b border-line">
+                <th className="text-left px-4 py-3 text-xs font-semibold text-muted w-16">
                   Type
                 </th>
-                <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">
+                <th className="text-left px-4 py-3 text-xs font-semibold text-muted">
                   Name
                 </th>
-                <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">
+                <th className="text-left px-4 py-3 text-xs font-semibold text-muted">
                   Value
                 </th>
-                <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide w-20">
+                <th className="text-left px-4 py-3 text-xs font-semibold text-muted w-20">
                   TTL
                 </th>
                 <th className="px-4 py-3 w-24" />
@@ -316,7 +311,7 @@ export function DnsDomainPage() {
             <tbody>
               {pagedRecords.length === 0 && (
                 <tr>
-                  <td colSpan={5} className="px-4 py-6 text-center text-gray-500 dark:text-gray-400">
+                  <td colSpan={5} className="px-4 py-6 text-center text-muted">
                     No records match "{query}".
                   </td>
                 </tr>
@@ -327,21 +322,21 @@ export function DnsDomainPage() {
                 return (
                   <tr
                     key={key}
-                    className="border-b border-white/5 hover:bg-white/5 transition-colors"
+                    className="border-b border-line hover:bg-well transition-colors"
                   >
                     <td className="px-4 py-3">
-                      <span className="inline-block px-2 py-0.5 rounded text-xs font-bold bg-indigo-500/20 text-indigo-400">
+                      <span className="inline-block px-2 py-0.5 rounded text-xs font-bold bg-soft text-softink">
                         {r.record_type}
                       </span>
                     </td>
-                    <td className="px-4 py-3 font-mono text-gray-900 dark:text-gray-200">
+                    <td className="px-4 py-3 font-mono text-ink">
                       {r.name}
                     </td>
-                    <td className="px-4 py-3 font-mono text-gray-700 dark:text-gray-300 max-w-xs truncate">
+                    <td className="px-4 py-3 font-mono text-ink max-w-xs truncate">
                       {r.priority != null ? `[${r.priority}] ` : ""}
                       {r.data}
                     </td>
-                    <td className="px-4 py-3 text-gray-500 dark:text-gray-400">{r.ttl ?? "—"}</td>
+                    <td className="px-4 py-3 text-muted">{r.ttl ?? "—"}</td>
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-2 justify-end">
                         <Button variant="ghost" size="sm" onClick={() => openEdit(r)}>
@@ -364,7 +359,7 @@ export function DnsDomainPage() {
           </table>
         </Card>
         {pageCount > 1 && (
-          <div className="flex items-center justify-between text-sm text-gray-500 dark:text-gray-400">
+          <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted">
             <span>
               {currentPage * PAGE_SIZE + 1}–
               {Math.min((currentPage + 1) * PAGE_SIZE, filteredRecords.length)} of{" "}

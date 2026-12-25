@@ -34,16 +34,16 @@ export function ProjectEnvPanel({ projectId }: { projectId: string }) {
 
   return (
     <div>
-      <h2 className="text-xl font-semibold text-gray-900 dark:text-white mb-2">Environment variables</h2>
-      <p className="text-sm text-gray-600 dark:text-gray-300 mb-4">
+      <h2 className="text-xl font-semibold text-ink mb-2">Environment variables</h2>
+      <p className="text-sm text-muted mb-4">
         {
           "Kept in the OS keychain. Each deploy writes them to .env.panel on the server, and Compose fills them in where the Compose file says ${NAME}."
         }
       </p>
       {names.map((existing) => (
-        <div key={existing} className="flex items-center gap-3 py-2 border-t border-white/10">
-          <span className="font-mono text-sm text-gray-800 dark:text-white">{existing}</span>
-          <span className="text-sm text-gray-400">••••••</span>
+        <div key={existing} className="flex items-center gap-3 py-2 border-t border-line">
+          <span className="font-mono text-sm text-ink">{existing}</span>
+          <span className="text-sm text-muted">••••••</span>
           <Button size="sm" variant="secondary" className="ml-auto" onClick={() => setName(existing)}>
             Replace
           </Button>
@@ -52,9 +52,9 @@ export function ProjectEnvPanel({ projectId }: { projectId: string }) {
           </Button>
         </div>
       ))}
-      <div className="flex items-end gap-3 mt-4">
+      <div className="flex flex-wrap items-end gap-3 mt-4">
         <TextField className="w-56" mono label="Name" placeholder="DATABASE_URL" value={name} onChange={setName} />
-        <TextField className="flex-1" mono type="password" label="Value" value={value} onChange={setValue} />
+        <TextField className="min-w-48 flex-1" mono type="password" label="Value" value={value} onChange={setValue} />
         <Button loading={busy} disabled={!name.trim()} onClick={() => change(name.trim(), value)}>
           {names.includes(name.trim()) ? "Replace" : "Add"}
         </Button>

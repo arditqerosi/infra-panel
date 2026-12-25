@@ -117,7 +117,7 @@ export function CronJobsPanel({ serverId }: Props) {
   return (
     <div>
       <div className="flex items-center justify-between mb-4">
-        <h3 className="text-lg font-semibold text-gray-800 dark:text-white">Cron Jobs</h3>
+        <h3 className="text-lg font-semibold text-ink">Cron Jobs</h3>
         <div className="flex gap-2">
           <Button variant="secondary" size="sm" onClick={load}>
             Refresh
@@ -129,7 +129,7 @@ export function CronJobsPanel({ serverId }: Props) {
       </div>
 
       {error && (
-        <div className="mb-4 p-3 rounded-lg bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-400 text-sm font-mono">
+        <div className="mb-4 p-3 rounded-lg bg-badbg text-badink text-sm font-mono">
           {error}
         </div>
       )}
@@ -142,11 +142,11 @@ export function CronJobsPanel({ serverId }: Props) {
         <>
           {showAdd && (
             <Card className="p-4 mb-3">
-              <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-3">
+              <p className="text-xs font-semibold text-muted mb-3">
                 New Cron Job
               </p>
               <div className="flex flex-col gap-2">
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   <div className="w-48">
                     <TextField
                       mono
@@ -155,14 +155,14 @@ export function CronJobsPanel({ serverId }: Props) {
                       onChange={(value) => setNewForm({ ...newForm, schedule: value })}
                     />
                     {newForm.schedule && (
-                      <p className="mt-1 text-xs text-indigo-500 dark:text-indigo-400 font-medium">
+                      <p className="mt-1 text-xs text-accent font-medium">
                         {cronHint(newForm.schedule) || ""}
                       </p>
                     )}
                   </div>
                   <TextField
                     mono
-                    className="flex-1"
+                    className="min-w-56 flex-1"
                     placeholder="/path/to/script.sh >> /var/log/job.log 2>&1"
                     value={newForm.command}
                     onChange={(value) => setNewForm({ ...newForm, command: value })}
@@ -182,7 +182,7 @@ export function CronJobsPanel({ serverId }: Props) {
 
           {jobs.length === 0 && !showAdd ? (
             <Card className="p-8 text-center">
-              <p className="text-gray-500 dark:text-gray-400 mb-4 text-sm">No cron jobs found</p>
+              <p className="text-muted mb-4 text-sm">No cron jobs found</p>
               <Button size="sm" onClick={() => setShowAdd(true)}>
                 + Add First Job
               </Button>
@@ -193,7 +193,7 @@ export function CronJobsPanel({ serverId }: Props) {
                 <Card key={job.id} className={`p-4 transition-opacity ${!job.enabled ? "opacity-50" : ""}`}>
                   {editId === job.id ? (
                     <div className="flex flex-col gap-2">
-                      <div className="flex gap-2">
+                      <div className="flex flex-wrap gap-2">
                         <div className="w-48">
                           <TextField
                             mono
@@ -201,14 +201,14 @@ export function CronJobsPanel({ serverId }: Props) {
                             onChange={(value) => setEditForm({ ...editForm, schedule: value })}
                           />
                           {editForm.schedule && (
-                            <p className="mt-1 text-xs text-indigo-500 dark:text-indigo-400 font-medium">
+                            <p className="mt-1 text-xs text-accent font-medium">
                               {cronHint(editForm.schedule) || ""}
                             </p>
                           )}
                         </div>
                         <TextField
                           mono
-                          className="flex-1"
+                          className="min-w-56 flex-1"
                           value={editForm.command}
                           onChange={(value) => setEditForm({ ...editForm, command: value })}
                         />
@@ -223,33 +223,33 @@ export function CronJobsPanel({ serverId }: Props) {
                       </div>
                     </div>
                   ) : (
-                    <div className="flex items-center gap-3">
+                    <div className="flex flex-wrap items-center gap-3">
                       <div
                         role="switch"
                         aria-checked={job.enabled}
                         onClick={() => saving !== job.id && handleToggle(job.id)}
                         className={`w-10 h-5 rounded-full transition-colors flex-shrink-0 cursor-pointer select-none ${
                           saving === job.id ? "opacity-50 pointer-events-none" : ""
-                        } ${job.enabled ? "bg-emerald-500" : "bg-gray-300 dark:bg-gray-600"}`}
+                        } ${job.enabled ? "bg-accent" : "bg-line"}`}
                         title={job.enabled ? "Disable" : "Enable"}
                       >
                         <span
-                          className={`block w-4 h-4 mt-0.5 mx-0.5 rounded-full bg-white shadow transition-transform ${
+                          className={`block w-4 h-4 mt-0.5 mx-0.5 rounded-full bg-sheet transition-transform ${
                             job.enabled ? "translate-x-5" : "translate-x-0"
                           }`}
                         />
                       </div>
 
-                      <code className="text-xs font-mono text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-900/20 px-2 py-1 rounded flex-shrink-0">
+                      <code className="text-xs font-mono bg-soft text-softink px-2 py-1 rounded flex-shrink-0">
                         {job.schedule}
                       </code>
 
-                      <div className="flex-1 min-w-0">
-                        <p className="text-sm font-mono text-gray-700 dark:text-gray-300 truncate">
+                      <div className="flex-[1_1_12rem] min-w-0">
+                        <p className="text-sm font-mono text-ink truncate">
                           {job.command}
                         </p>
                         {cronHint(job.schedule) && (
-                          <p className="text-xs text-gray-400 dark:text-gray-500 mt-0.5">
+                          <p className="text-xs text-muted mt-0.5">
                             {cronHint(job.schedule)}
                           </p>
                         )}

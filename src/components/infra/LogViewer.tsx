@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { api } from "@/api";
 import { Button } from "@/components/Button";
+import { codeColors } from "@/components/CodeArea";
 import { SearchInput } from "@/components/SearchInput";
 import { Notice } from "@/components/infra/bits";
 import type { LogBatch, Scope } from "@/types";
@@ -71,12 +72,12 @@ export function LogViewer({ scope, instance, namespace, containers }: Props) {
         <Button size="sm" variant="secondary" active={follow} onClick={() => setFollow(!follow)}>
           Follow
         </Button>
-        <span className="text-xs text-gray-500 dark:text-gray-400 ml-auto">{shown.length} lines</span>
+        <span className="text-xs text-muted ml-auto">{shown.length} lines</span>
       </div>
       <div
         ref={box}
-        className="h-[60vh] overflow-auto rounded-xl p-3 font-mono text-xs leading-5 whitespace-pre-wrap break-all"
-        style={{ backgroundColor: "#1a1b26", color: "#a9b1d6" }}
+        className="h-[60vh] overflow-auto rounded-2xl p-4 font-mono text-xs leading-5 whitespace-pre-wrap break-all"
+        style={codeColors}
       >
         {shown.map((line, index) => (
           <div key={index}>{line}</div>

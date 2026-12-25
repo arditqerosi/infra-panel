@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { invoke } from "@tauri-apps/api/core";
 import type { Project } from "@/types";
-import { Button, Card, Spinner, TextField } from "@/components";
+import { PageHeader, Button, Card, Spinner, TextField } from "@/components";
 import { ProjectEnvPanel } from "@/components/ProjectEnvPanel";
 
 export function EditProjectPage() {
@@ -86,19 +86,17 @@ export function EditProjectPage() {
   }
 
   return (
-    <div>
+    <div className="max-w-2xl">
       <Button variant="secondary" onClick={() => navigate(`/servers/${id}`)} className="mb-6">
-        ← Back
+        Back
       </Button>
 
-      <Card className="p-8">
-        <h2 className="text-xl font-semibold text-gray-900 dark:text-white mb-6">
-          Edit Project
-        </h2>
+      <PageHeader title="Edit project" />
+      <Card flat>
 
         <form onSubmit={handleSubmit} className="space-y-5">
           <div>
-            <label className="block text-sm font-medium text-gray-900 dark:text-gray-300 mb-2">
+            <label className="block text-sm font-medium text-ink mb-2">
               Project Name
             </label>
             <TextField
@@ -109,7 +107,7 @@ export function EditProjectPage() {
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-900 dark:text-gray-300 mb-2">
+            <label className="block text-sm font-medium text-ink mb-2">
               Deploy Path
             </label>
             <TextField
@@ -121,8 +119,8 @@ export function EditProjectPage() {
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-900 dark:text-gray-300 mb-2">
-              Repository URL <span className="text-gray-400">(optional)</span>
+            <label className="block text-sm font-medium text-ink mb-2">
+              Repository URL <span className="text-muted">(optional)</span>
             </label>
             <TextField
               mono
@@ -134,7 +132,7 @@ export function EditProjectPage() {
 
           {form.repo_url && (
             <div>
-              <label className="block text-sm font-medium text-gray-900 dark:text-gray-300 mb-2">
+              <label className="block text-sm font-medium text-ink mb-2">
                 Branch
               </label>
               <TextField
@@ -146,7 +144,7 @@ export function EditProjectPage() {
           )}
 
           <div>
-            <label className="block text-sm font-medium text-gray-900 dark:text-gray-300 mb-2">
+            <label className="block text-sm font-medium text-ink mb-2">
               Compose File
             </label>
             <TextField
@@ -157,8 +155,8 @@ export function EditProjectPage() {
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-900 dark:text-gray-300 mb-2">
-              Pre-deploy Command <span className="text-gray-400">(optional)</span>
+            <label className="block text-sm font-medium text-ink mb-2">
+              Pre-deploy Command <span className="text-muted">(optional)</span>
             </label>
             <TextField
               mono
@@ -169,8 +167,8 @@ export function EditProjectPage() {
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-900 dark:text-gray-300 mb-2">
-              Post-deploy Command <span className="text-gray-400">(optional)</span>
+            <label className="block text-sm font-medium text-ink mb-2">
+              Post-deploy Command <span className="text-muted">(optional)</span>
             </label>
             <TextField
               mono
@@ -181,8 +179,8 @@ export function EditProjectPage() {
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-900 dark:text-gray-300 mb-2">
-              Environment <span className="text-gray-400">(optional)</span>
+            <label className="block text-sm font-medium text-ink mb-2">
+              Environment <span className="text-muted">(optional)</span>
             </label>
             <TextField
               value={form.environment}
@@ -201,7 +199,7 @@ export function EditProjectPage() {
               >
                 Auto-deploy: {form.auto_deploy ? "on" : "off"}
               </Button>
-              <p className="text-sm text-gray-600 dark:text-gray-300">
+              <p className="text-sm text-muted">
                 Deploys a new commit on {form.branch} within about a minute, while this app is open.
               </p>
             </div>
@@ -224,7 +222,7 @@ export function EditProjectPage() {
         </form>
       </Card>
 
-      <Card className="p-8 mt-6">
+      <Card flat className="mt-10 border-t border-line pt-8">
         <ProjectEnvPanel projectId={projectId!} />
       </Card>
     </div>

@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { DnsProvider, CreateDnsProvider, Domain } from "@/types";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
+import { PageHeader } from "@/components/PageHeader";
 import { Select } from "@/components/Select";
 import { Spinner } from "@/components/Spinner";
 import { TextField } from "@/components/TextField";
@@ -113,32 +114,24 @@ export function DnsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-2xl font-bold text-gray-900 dark:text-white">DNS Management</h2>
-          <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-            Manage DNS records via your domain registrar API
-          </p>
-        </div>
-        <Button onClick={() => setShowAddProvider(true)} variant="primary" size="sm">
-          + Add Provider
-        </Button>
-      </div>
+      <PageHeader title="DNS" note="Records of your domains, changed through the registrar's API.">
+        <Button onClick={() => setShowAddProvider(true)}>Add provider</Button>
+      </PageHeader>
 
       {error && (
-        <div className="glass-card border border-red-400 bg-red-500/10 text-red-400 px-4 py-3 rounded-xl text-sm">
+        <div className="bg-badbg text-badink px-4 py-3 rounded-xl text-sm">
           {error}
         </div>
       )}
 
       {showAddProvider && (
         <Card className="p-6">
-          <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">
+          <h3 className="text-lg font-semibold text-ink mb-4">
             Add DNS Provider
           </h3>
           <form onSubmit={handleAddProvider} className="space-y-4">
             <div>
-              <label className="block text-sm font-medium text-gray-900 dark:text-gray-300 mb-1">
+              <label className="block text-sm font-medium text-ink mb-1">
                 Display Name
               </label>
               <TextField
@@ -149,7 +142,7 @@ export function DnsPage() {
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-900 dark:text-gray-300 mb-1">
+              <label className="block text-sm font-medium text-ink mb-1">
                 Provider
               </label>
               <Select
@@ -159,7 +152,7 @@ export function DnsPage() {
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-900 dark:text-gray-300 mb-1">
+              <label className="block text-sm font-medium text-ink mb-1">
                 API Key
               </label>
               <TextField
@@ -171,7 +164,7 @@ export function DnsPage() {
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-900 dark:text-gray-300 mb-1">
+              <label className="block text-sm font-medium text-ink mb-1">
                 API Secret
               </label>
               <TextField
@@ -183,9 +176,9 @@ export function DnsPage() {
                 required
               />
             </div>
-            <p className="text-xs text-gray-500 dark:text-gray-400">
+            <p className="text-xs text-muted">
               Get API credentials at{" "}
-              <span className="font-mono text-indigo-400">developer.godaddy.com</span> →
+              <span className="font-mono text-accent">developer.godaddy.com</span> →
               API Keys
             </p>
             <div className="flex gap-3">
@@ -227,8 +220,7 @@ export function DnsPage() {
 
       {providers.length === 0 && !showAddProvider && (
         <Card className="p-10 text-center">
-          <div className="text-4xl mb-3">🌐</div>
-          <p className="text-gray-600 dark:text-gray-400 mb-4">
+          <p className="text-muted mb-4">
             No DNS providers configured. Add your GoDaddy API credentials to get started.
           </p>
           <Button onClick={() => setShowAddProvider(true)} variant="primary" size="sm">
@@ -239,7 +231,7 @@ export function DnsPage() {
 
       {activeProvider && (
         <div>
-          <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-3">
+          <h3 className="text-lg font-semibold text-ink mb-3">
             Domains
           </h3>
           {loadingDomains ? (
@@ -247,7 +239,7 @@ export function DnsPage() {
               <Spinner />
             </div>
           ) : domains.length === 0 ? (
-            <Card className="p-6 text-center text-gray-500 dark:text-gray-400">
+            <Card className="p-6 text-center text-muted">
               No active domains found on this account.
             </Card>
           ) : (
@@ -255,7 +247,7 @@ export function DnsPage() {
               {domains.map((d) => (
                 <Card
                   key={d.name}
-                  className="px-5 py-4 flex items-center justify-between hover:bg-white/10 transition-colors cursor-pointer"
+                  className="px-5 py-4 flex items-center justify-between hover:bg-well transition-colors cursor-pointer"
                   onClick={() =>
                     navigate(`/dns/${d.name}`, {
                       state: { providerId: activeProvider.id },
@@ -263,13 +255,10 @@ export function DnsPage() {
                   }
                 >
                   <div className="flex items-center gap-3">
-                    <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center text-white text-xs font-bold">
-                      DNS
-                    </div>
                     <div>
-                      <p className="font-medium text-gray-900 dark:text-white">{d.name}</p>
+                      <p className="font-medium text-ink">{d.name}</p>
                       {d.expires && (
-                        <p className="text-xs text-gray-500 dark:text-gray-400">
+                        <p className="text-xs text-muted">
                           Expires {new Date(d.expires).toLocaleDateString()}
                         </p>
                       )}
@@ -279,13 +268,13 @@ export function DnsPage() {
                     <span
                       className={`text-xs px-2 py-0.5 rounded-full font-medium ${
                         d.status === "ACTIVE"
-                          ? "bg-green-500/20 text-green-400"
-                          : "bg-gray-500/20 text-gray-400"
+                          ? "bg-soft text-softink"
+                          : "bg-well text-muted"
                       }`}
                     >
                       {d.status}
                     </span>
-                    <span className="text-gray-400 dark:text-gray-500 text-sm">→</span>
+                    <span className="text-muted text-sm">→</span>
                   </div>
                 </Card>
               ))}

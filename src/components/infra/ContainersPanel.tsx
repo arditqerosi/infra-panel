@@ -41,7 +41,7 @@ export function ContainersPanel({ serverId }: { serverId: string }) {
   return (
     <div>
       <div className="flex items-center justify-between mb-4">
-        <h3 className="text-lg font-semibold text-gray-800 dark:text-white">Containers</h3>
+        <h3 className="text-lg font-semibold text-ink">Containers</h3>
         <Button size="sm" variant="secondary" loading={loading} onClick={load}>
           Reload
         </Button>
@@ -53,8 +53,8 @@ export function ContainersPanel({ serverId }: { serverId: string }) {
         </Card>
       )}
       {host && (
-        <Card className="p-5 mb-4 hover:!transform-none">
-          <div className="grid grid-cols-3 gap-4">
+        <Card className="p-5 mb-4">
+          <div className="grid gap-4 sm:grid-cols-3">
             <UsageBar
               value={host.load != null && host.cpu_capacity_m ? Math.min(100, (host.load * 100000) / host.cpu_capacity_m) : null}
               label={`Load ${host.load?.toFixed(2) ?? "–"} on ${host.cpu_capacity_m ? host.cpu_capacity_m / 1000 : "?"} cores`}
@@ -73,7 +73,7 @@ export function ContainersPanel({ serverId }: { serverId: string }) {
       {snapshot &&
         (snapshot.workloads.length === 0 ? (
           <Card className="p-8 text-center">
-            <p className="text-gray-500 dark:text-gray-400">No containers on this server.</p>
+            <p className="text-muted">No containers on this server.</p>
           </Card>
         ) : (
           <WorkloadsPanel scope={scope} snapshot={snapshot} metrics={metrics} readOnly={false} onChanged={load} />

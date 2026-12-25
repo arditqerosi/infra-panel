@@ -34,8 +34,8 @@ function PanelChart({ clusterId, panel, minutes, reload }: { clusterId: string; 
   }, [clusterId, panel.query, minutes, reload]);
 
   return (
-    <Card className="p-4 hover:!transform-none">
-      <p className="font-medium text-gray-800 dark:text-white mb-2" title={panel.query}>
+    <Card className="p-4">
+      <p className="font-medium text-ink mb-2" title={panel.query}>
         {panel.title}
       </p>
       {error ? <Notice kind="error">{error}</Notice> : series ? <Chart series={series} unit={panel.unit} legend={panel.legend} /> : <div className="py-10 text-center"><Spinner /></div>}
@@ -61,11 +61,11 @@ export function MetricsTab() {
   const pages = usePaged(top, 15);
 
   return (
-    <div className="flex flex-col gap-6">
-      <Card className="p-5 hover:!transform-none">
+    <div className="flex flex-col gap-10">
+      <Card flat className="-m-1 overflow-x-auto p-1">
         <SectionTitle
           right={
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <SearchInput className="w-56" placeholder="Search pods" value={pages.search} onChange={pages.setSearch} />
               <Button size="sm" variant="secondary" active={sort === "cpu"} onClick={() => setSort("cpu")}>
                 By CPU
@@ -79,7 +79,7 @@ export function MetricsTab() {
           Now
         </SectionTitle>
         {!metrics ? (
-          <p className="text-sm text-gray-500 dark:text-gray-400">Waiting for the first measurement…</p>
+          <p className="text-sm text-muted">Waiting for the first measurement…</p>
         ) : metrics.error ? (
           <Notice kind="warning">{metrics.error}</Notice>
         ) : (
@@ -94,7 +94,7 @@ export function MetricsTab() {
             </thead>
             <tbody>
               {pages.shown.map((instance) => (
-                <tr key={`${instance.namespace}/${instance.name}`} className="border-t border-white/10">
+                <tr key={`${instance.namespace}/${instance.name}`} className="border-t border-line">
                   <td className={`${td} font-mono text-xs`}>{instance.name}</td>
                   <td className={td}>{instance.namespace}</td>
                   <td className={td}>
@@ -115,7 +115,7 @@ export function MetricsTab() {
           </table>
         )}
         <Pagination {...pages.pager} />
-        <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">
+        <p className="mt-3 text-xs text-muted">
           From the cluster's metrics API, measured again every 15 seconds (it has no change stream).
         </p>
       </Card>
@@ -124,7 +124,7 @@ export function MetricsTab() {
         <SectionTitle
           right={
             hasPrometheus && (
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 {RANGES.map(([value, name]) => (
                   <Button key={value} size="sm" variant="secondary" active={minutes === value} onClick={() => setMinutes(value)}>
                     {name}
@@ -137,7 +137,7 @@ export function MetricsTab() {
             )
           }
         >
-          <span className="text-white">History</span>
+          History
         </SectionTitle>
         {profileError ? (
           <Notice kind="warning">History needs the stack's profile: {profileError}</Notice>

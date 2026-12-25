@@ -65,23 +65,23 @@ export function DiscoverProjectsModal({ open, serverId, onImport, onClose }: Pro
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center">
-      <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={handleClose} />
+      <div className="absolute inset-0 bg-black/40" onClick={handleClose} />
       <Card className="relative p-6 max-w-lg w-full mx-4 shadow-2xl max-h-[80vh] flex flex-col">
-        <h3 className="text-lg font-semibold text-gray-800 dark:text-white mb-1">
+        <h3 className="text-lg font-semibold text-ink mb-1">
           Discover Projects
         </h3>
-        <p className="text-sm text-gray-500 dark:text-gray-400 mb-4">
+        <p className="text-sm text-muted mb-4">
           Scan server for existing Docker Compose projects
         </p>
 
         {!scanned && !scanning && (
           <div className="text-center py-8">
-            <div className="w-16 h-16 mx-auto mb-4 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 flex items-center justify-center">
-              <svg className="w-8 h-8 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-soft flex items-center justify-center">
+              <svg className="w-8 h-8 text-softink" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
               </svg>
             </div>
-            <p className="text-gray-600 dark:text-gray-300 mb-4">
+            <p className="text-muted mb-4">
               Search for docker-compose files in /home, /opt, /srv, /var, /root
             </p>
             <Button onClick={handleScan}>Start Scan</Button>
@@ -91,7 +91,7 @@ export function DiscoverProjectsModal({ open, serverId, onImport, onClose }: Pro
         {scanning && (
           <div className="text-center py-12">
             <Spinner size="lg" />
-            <p className="mt-4 text-gray-600 dark:text-gray-300">Scanning server...</p>
+            <p className="mt-4 text-muted">Scanning server...</p>
           </div>
         )}
 
@@ -99,23 +99,23 @@ export function DiscoverProjectsModal({ open, serverId, onImport, onClose }: Pro
           <div className="flex-1 overflow-y-auto space-y-2">
             {discovered.length === 0 ? (
               <div className="text-center py-8">
-                <p className="text-gray-500 dark:text-gray-400">No compose projects found</p>
+                <p className="text-muted">No compose projects found</p>
               </div>
             ) : (
               discovered.map((dp) => (
                 <div
                   key={dp.deploy_path}
-                  className="flex items-center justify-between p-3 rounded-xl bg-white/5 dark:bg-white/5 border border-gray-200/20 dark:border-white/10"
+                  className="flex items-center justify-between p-3 rounded-xl bg-well border border-line"
                 >
                   <div>
-                    <h4 className="font-medium text-gray-800 dark:text-white">{dp.name}</h4>
-                    <p className="text-xs text-gray-500 dark:text-gray-400 font-mono">{dp.deploy_path}</p>
+                    <h4 className="font-medium text-ink">{dp.name}</h4>
+                    <p className="text-xs text-muted font-mono">{dp.deploy_path}</p>
                     {dp.services.length > 0 && (
                       <div className="flex gap-1 mt-1 flex-wrap">
                         {dp.services.map((s) => (
                           <span
                             key={s}
-                            className="text-xs px-1.5 py-0.5 rounded bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400"
+                            className="text-xs px-1.5 py-0.5 rounded bg-soft text-softink"
                           >
                             {s}
                           </span>
@@ -142,7 +142,7 @@ export function DiscoverProjectsModal({ open, serverId, onImport, onClose }: Pro
           </div>
         )}
 
-        <div className="flex justify-end mt-4 pt-3 border-t border-gray-200/20 dark:border-white/10">
+        <div className="flex justify-end mt-4 pt-3 border-t border-line">
           <Button variant="secondary" onClick={handleClose}>
             Close
           </Button>

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { invoke } from "@tauri-apps/api/core";
 import type { Server, AuthType } from "@/types";
-import { Button, Card, Spinner, TextField } from "@/components";
+import { PageHeader, Button, Card, Spinner, TextField } from "@/components";
 
 export function EditServerPage() {
   const { id } = useParams<{ id: string }>();
@@ -82,19 +82,17 @@ export function EditServerPage() {
   }
 
   return (
-    <div>
+    <div className="max-w-2xl">
       <Button variant="secondary" onClick={() => navigate("/servers")} className="mb-6">
-        ← Back
+        Back
       </Button>
 
-      <Card className="p-8">
-        <h2 className="text-xl font-semibold text-gray-800 dark:text-white mb-6">
-          Edit Server
-        </h2>
+      <PageHeader title="Edit server" />
+      <Card flat>
 
         <form onSubmit={handleSubmit} className="space-y-5">
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+            <label className="block text-sm font-medium text-ink mb-2">
               Server Name
             </label>
             <TextField
@@ -104,9 +102,9 @@ export function EditServerPage() {
             />
           </div>
 
-          <div className="grid grid-cols-4 gap-4">
-            <div className="col-span-3">
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+          <div className="grid gap-4 sm:grid-cols-4">
+            <div className="sm:col-span-3">
+              <label className="block text-sm font-medium text-ink mb-2">
                 Host / IP Address
               </label>
               <TextField
@@ -117,7 +115,7 @@ export function EditServerPage() {
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+              <label className="block text-sm font-medium text-ink mb-2">
                 Port
               </label>
               <TextField
@@ -129,7 +127,7 @@ export function EditServerPage() {
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+            <label className="block text-sm font-medium text-ink mb-2">
               Username
             </label>
             <TextField
@@ -141,7 +139,7 @@ export function EditServerPage() {
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+            <label className="block text-sm font-medium text-ink mb-2">
               Authentication Method
             </label>
             <div className="flex gap-2">
@@ -156,7 +154,7 @@ export function EditServerPage() {
 
           {form.auth_type === "key" ? (
             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+              <label className="block text-sm font-medium text-ink mb-2">
                 New SSH Private Key (leave empty to keep current)
               </label>
               <TextField
@@ -168,8 +166,8 @@ export function EditServerPage() {
               />
               {form.ssh_private_key && (
                 <div className="mt-3">
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                    Key Passphrase <span className="text-gray-400">(if encrypted)</span>
+                  <label className="block text-sm font-medium text-ink mb-2">
+                    Key Passphrase <span className="text-muted">(if encrypted)</span>
                   </label>
                   <TextField
                     type="password"
@@ -182,7 +180,7 @@ export function EditServerPage() {
             </div>
           ) : (
             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+              <label className="block text-sm font-medium text-ink mb-2">
                 New Password (leave empty to keep current)
               </label>
               <TextField

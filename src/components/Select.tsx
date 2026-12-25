@@ -66,12 +66,12 @@ export function Select({ value, onChange, options, placeholder = "Choose…", la
           aria-expanded={open}
           onClick={toggle}
           onKeyDown={onKeyDown}
-          className="glass-input w-full px-3 py-2 rounded-xl text-sm text-left flex items-center gap-2"
+          className="field w-full px-4 py-2 rounded-2xl text-sm text-left flex items-center gap-2"
         >
-          <span className={`flex-1 truncate ${selected ? "text-gray-800 dark:text-white" : "text-gray-400"}`}>
+          <span className={`flex-1 truncate ${selected ? "text-ink" : "text-muted"}`}>
             {selected?.label ?? placeholder}
           </span>
-          <svg className={`w-4 h-4 shrink-0 text-gray-500 dark:text-gray-400 transition-transform ${open ? "rotate-180" : ""}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <svg className={`w-4 h-4 shrink-0 text-muted transition-transform ${open ? "rotate-180" : ""}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
           </svg>
         </button>
@@ -88,14 +88,14 @@ export function Select({ value, onChange, options, placeholder = "Choose…", la
                   choose(option);
                 }}
                 className={`px-3 py-2 text-sm cursor-pointer flex items-center gap-2 ${
-                  index === active ? "bg-indigo-500 text-white" : "text-gray-800 dark:text-gray-100"
+                  index === active ? "bg-accent text-onaccent" : "text-ink"
                 }`}
               >
                 <span className="flex-1 truncate">{option.label}</span>
                 {option.value === value && <span aria-hidden="true">✓</span>}
               </li>
             ))}
-            {options.length === 0 && <li className="px-3 py-2 text-sm text-gray-500 dark:text-gray-400">Nothing to choose</li>}
+            {options.length === 0 && <li className="px-3 py-2 text-sm text-muted">Nothing to choose</li>}
           </ul>
         )}
       </div>

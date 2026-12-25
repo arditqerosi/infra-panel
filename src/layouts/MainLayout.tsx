@@ -1,37 +1,22 @@
 import { ReactNode, useCallback, useEffect, useState } from "react";
-import { NavLink, useLocation } from "react-router-dom";
+import { useLocation } from "react-router-dom";
+import { api } from "@/api";
 import { Button } from "@/components/Button";
 import { CommandPalette } from "@/components/CommandPalette";
+import { Sidebar } from "@/layouts/Sidebar";
+import { onInventoryChanged } from "@/lib/inventory";
+import type { Cluster } from "@/types";
 
 interface Props {
   child: ReactNode;
 }
 
-const SunIcon = (
-  <svg
-    className="w-5 h-5 text-yellow-300"
-    fill="currentColor"
-    viewBox="0 0 20 20"
-  >
-    <path
-      fillRule="evenodd"
-      d="M10 2a1 1 0 011 1v1a1 1 0 11-2 0V3a1 1 0 011-1zm4 8a4 4 0 11-8 0 4 4 0 018 0zm-.464 4.95l.707.707a1 1 0 001.414-1.414l-.707-.707a1 1 0 00-1.414 1.414zm2.12-10.607a1 1 0 010 1.414l-.706.707a1 1 0 11-1.414-1.414l.707-.707a1 1 0 011.414 0zM17 11a1 1 0 100-2h-1a1 1 0 100 2h1zm-7 4a1 1 0 011 1v1a1 1 0 11-2 0v-1a1 1 0 011-1zM5.05 6.464A1 1 0 106.465 5.05l-.708-.707a1 1 0 00-1.414 1.414l.707.707zm1.414 8.486l-.707.707a1 1 0 01-1.414-1.414l.707-.707a1 1 0 011.414 1.414zM4 11a1 1 0 100-2H3a1 1 0 000 2h1z"
-      clipRule="evenodd"
-    />
-  </svg>
-);
-
-const MoonIcon = (
-  <svg
-    className="w-5 h-5 text-taupe-300"
-    fill="currentColor"
-    viewBox="0 0 20 20"
-  >
-    <path d="M17.293 13.293A8 8 0 016.707 2.707a8.001 8.001 0 1010.586 10.586z" />
-  </svg>
-);
-
 export function MainLayout({ child }: Props) {
+  const { pathname } = useLocation();
+  const [clusters, setClusters] = useState<Cluster[]>([]);
+  const [searching, setSearching] = useState(false);
+  /** The sidebar on a narrow window, where it slides over the page. */
+  const [menu, setMenu] = useState(false);
   const [dark, setDark] = useState(() => {
     if (typeof window !== "undefined") {
       return window.matchMedia("(prefers-color-scheme: dark)").matches;
@@ -45,99 +30,66 @@ export function MainLayout({ child }: Props) {
 
   const toggleTheme = useCallback(() => setDark((now) => !now), []);
 
-  // A cluster's tables need the room; the other pages keep their narrow column.
-  const wide = useLocation().pathname.startsWith("/clusters/");
-  const width = wide ? "max-w-[1500px]" : "max-w-5xl";
+  useEffect(() => {
+    setMenu(false);
+    const load = () => api.listClusters().then(setClusters).catch(() => {});
+    load();
+    return onInventoryChanged(load);
+  }, [pathname]);
 
+  useEffect(() => {
+    if (!menu) return;
+    const onKey = (event: KeyboardEvent) => event.key === "Escape" && setMenu(false);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [menu]);
+
+  const openCluster = clusters.find(({ id }) => pathname === `/clusters/${id}` || pathname.startsWith(`/clusters/${id}/`));
+  const production = openCluster?.environment === "production";
+
+  // The breakpoint is CSS only: a terminal refits on the window's resize event, and by then
+  // the layout must already have its new width.
   return (
-    <div className="min-h-screen light-bg">
-      <CommandPalette onToggleTheme={toggleTheme} />
-      <header className="glass sticky top-0 z-50">
-        <div className={`${width} mx-auto px-6 py-4 flex items-center justify-between`}>
-          <div className="flex items-center gap-5">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center shadow-lg">
-                <svg
-                  className="w-6 h-6 text-white"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M5 12h14M5 12a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v4a2 2 0 01-2 2M5 12a2 2 0 00-2 2v4a2 2 0 002 2h14a2 2 0 002-2v-4a2 2 0 00-2-2m-2-4h.01M17 16h.01"
-                  />
-                </svg>
-              </div>
-              <h1 className="text-xl font-bold text-gray-800 dark:text-white">
-                Deployment
-              </h1>
-            </div>
-            <nav className="flex items-center gap-1">
-              <NavLink
-                to="/servers"
-                className={({ isActive }) =>
-                  `px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${
-                    isActive
-                      ? "bg-indigo-600 text-white"
-                      : "text-gray-600 dark:text-gray-300 hover:bg-white/20"
-                  }`
-                }
-              >
-                Servers
-              </NavLink>
-              <NavLink
-                to="/clusters"
-                className={({ isActive }) =>
-                  `px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${
-                    isActive
-                      ? "bg-indigo-600 text-white"
-                      : "text-gray-600 dark:text-gray-300 hover:bg-white/20"
-                  }`
-                }
-              >
-                Clusters
-              </NavLink>
-              <NavLink
-                to="/dns"
-                className={({ isActive }) =>
-                  `px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${
-                    isActive
-                      ? "bg-indigo-600 text-white"
-                      : "text-gray-600 dark:text-gray-300 hover:bg-white/20"
-                  }`
-                }
-              >
-                DNS
-              </NavLink>
-              <NavLink
-                to="/git"
-                className={({ isActive }) =>
-                  `px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${
-                    isActive
-                      ? "bg-indigo-600 text-white"
-                      : "text-gray-600 dark:text-gray-300 hover:bg-white/20"
-                  }`
-                }
-              >
-                Git
-              </NavLink>
-            </nav>
-          </div>
-          <Button
-            variant="secondary"
-            size="icon"
-            icon={dark ? SunIcon : MoonIcon}
-            onClick={toggleTheme}
-            title={dark ? "Switch to light mode" : "Switch to dark mode"}
-            className="hover:scale-105"
-          />
-        </div>
-      </header>
+    <div className="min-h-screen bg-ground lg:flex">
+      <CommandPalette open={searching} setOpen={setSearching} onToggleTheme={toggleTheme} />
 
-      <main className={`${width} mx-auto px-6 py-8`}>{child}</main>
+      <div className="sticky top-0 z-30 flex items-center gap-2 bg-ground px-3 py-2 lg:hidden">
+        <Button variant="plain" aria-expanded={menu} onClick={() => setMenu(true)} className="flex min-h-10 items-center gap-2.5 rounded-full px-3 text-sm text-ink hover:bg-soft">
+          <svg aria-hidden="true" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" viewBox="0 0 24 24">
+            <path d="M4 7h16M4 12h16M4 17h16" />
+          </svg>
+          Menu
+        </Button>
+        <span className="truncate text-sm font-semibold text-ink">{openCluster?.name}</span>
+      </div>
+
+      {menu && <div className="fixed inset-0 z-40 bg-black/40 lg:hidden" onClick={() => setMenu(false)} />}
+      <aside
+        className={`fixed inset-y-0 left-0 z-40 w-64 shrink-0 overflow-y-auto bg-ground transition-[translate,visibility] duration-200 motion-reduce:transition-none lg:visible lg:sticky lg:top-0 lg:z-auto lg:h-screen lg:w-60 lg:translate-x-0 ${
+          menu ? "translate-x-0" : "invisible -translate-x-full"
+        }`}
+      >
+        <Sidebar
+          clusters={clusters}
+          dark={dark}
+          onToggleTheme={toggleTheme}
+          onSearch={() => {
+            setMenu(false);
+            setSearching(true);
+          }}
+        />
+      </aside>
+
+      {/* min-w-0: without it a terminal or a wide table would stop the page from getting narrower. */}
+      <div className="min-w-0 flex-1 px-2 pb-2 lg:py-3 lg:pl-0 lg:pr-3">
+        <main
+          className={`min-h-[calc(100vh-4rem)] rounded-3xl border-2 bg-sheet p-4 sm:p-6 lg:min-h-[calc(100vh-1.5rem)] lg:p-9 ${
+            production ? "border-prod" : "border-transparent"
+          }`}
+        >
+          <div className="mx-auto max-w-[1400px]">{child}</div>
+        </main>
+      </div>
     </div>
   );
 }

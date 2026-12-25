@@ -17,4 +17,6 @@ export { CronJobsPanel } from "@/components/CronJobsPanel";
 export { SearchInput } from "@/components/SearchInput";
 export { Select } from "@/components/Select";
 export { TextField } from "@/components/TextField";
+export { PageHeader } from "@/components/PageHeader";
+export { Tabs } from "@/components/Tabs";
 export { Pagination } from "@/components/Pagination";

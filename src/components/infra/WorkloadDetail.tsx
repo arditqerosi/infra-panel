@@ -114,12 +114,12 @@ export function WorkloadDetail({ scope, workload, usage, events, readOnly, onClo
       <div className="flex flex-col gap-5">
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
           <StatusBadge status={workload.status} detail={workload.status_detail} />
-          <span className="text-sm text-gray-600 dark:text-gray-300">
+          <span className="text-sm text-muted">
             {workload.ready}/{workload.desired} ready
           </span>
-          {workload.schedule && <span className="text-sm font-mono text-gray-600 dark:text-gray-300">{workload.schedule}</span>}
-          <span className="text-sm text-gray-600 dark:text-gray-300">age {formatAge(workload.created_at)}</span>
-          <div className="flex gap-2 ml-auto">
+          {workload.schedule && <span className="text-sm font-mono text-muted">{workload.schedule}</span>}
+          <span className="text-sm text-muted">age {formatAge(workload.created_at)}</span>
+          <div className="flex flex-wrap gap-2 sm:ml-auto">
             <Button size="sm" variant="secondary" disabled={workload.instances.length === 0} onClick={() => setAllLogs(true)}>
               All logs
             </Button>
@@ -200,10 +200,10 @@ export function WorkloadDetail({ scope, workload, usage, events, readOnly, onClo
               {workload.instances.map((instance) => {
                 const used = usage.get(`${instance.namespace}/${instance.name}`);
                 return (
-                  <tr key={instance.id} className="border-t border-white/10">
+                  <tr key={instance.id} className="border-t border-line">
                     <td className={`${td} font-mono text-xs`}>{instance.name}</td>
                     <td className={td}>
-                      <span className={instance.ready ? "" : "text-orange-600 dark:text-orange-300"}>{instance.status}</span>
+                      <span className={instance.ready ? "" : "text-warnink"}>{instance.status}</span>
                     </td>
                     <td className={td}>{instance.restarts}</td>
                     <td className={td}>
@@ -251,9 +251,9 @@ export function WorkloadDetail({ scope, workload, usage, events, readOnly, onClo
         </div>
 
         <div>
-          <p className="text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400 mb-1">Images</p>
+          <p className="text-xs text-muted mb-1">Images</p>
           {workload.images.map((image) => (
-            <p key={image} className="font-mono text-xs text-gray-700 dark:text-gray-200 break-all">
+            <p key={image} className="font-mono text-xs text-ink break-all">
               {image}
             </p>
           ))}
@@ -261,10 +261,10 @@ export function WorkloadDetail({ scope, workload, usage, events, readOnly, onClo
 
         {events.length > 0 && (
           <div>
-            <p className="text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400 mb-1">Events</p>
+            <p className="text-xs text-muted mb-1">Events</p>
             {events.slice(0, 15).map((event, index) => (
-              <p key={index} className="text-xs text-gray-700 dark:text-gray-200">
-                <span className={event.kind === "Warning" ? "text-orange-600 dark:text-orange-300" : ""}>
+              <p key={index} className="text-xs text-ink">
+                <span className={event.kind === "Warning" ? "text-warnink" : ""}>
                   {formatAge(event.at)} · {event.reason}
                 </span>{" "}
                 {event.object_name}: {event.message}

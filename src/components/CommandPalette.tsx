@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Dispatch, SetStateAction, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "@/api";
 import { SearchInput } from "@/components/SearchInput";
@@ -21,10 +21,15 @@ function matches(item: Item, words: string[]): boolean {
   return words.every((word) => text.includes(word));
 }
 
+interface Props {
+  open: boolean;
+  setOpen: Dispatch<SetStateAction<boolean>>;
+  onToggleTheme: () => void;
+}
+
 /** Cmd+K / Ctrl+K: go to a server, a cluster, one of its screens or a workload. */
-export function CommandPalette({ onToggleTheme }: { onToggleTheme: () => void }) {
+export function CommandPalette({ open, setOpen, onToggleTheme }: Props) {
   const navigate = useNavigate();
-  const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [active, setActive] = useState(0);
   const [servers, setServers] = useState<Server[]>([]);
@@ -44,7 +49,7 @@ export function CommandPalette({ onToggleTheme }: { onToggleTheme: () => void })
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, []);
+  }, [setOpen]);
 
   useEffect(() => {
     if (!open) return;
@@ -111,8 +116,8 @@ export function CommandPalette({ onToggleTheme }: { onToggleTheme: () => void })
 
   return (
     <div className="fixed inset-0 z-[60] flex items-start justify-center pt-[15vh] p-6">
-      <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setOpen(false)} />
-      <div ref={box} onKeyDown={onKeyDown} className="relative glass rounded-2xl shadow-2xl w-full max-w-xl p-3">
+      <div className="absolute inset-0 bg-black/40" onClick={() => setOpen(false)} />
+      <div ref={box} onKeyDown={onKeyDown} className="relative bg-sheet rounded-3xl shadow-2xl w-full max-w-xl p-3">
         <SearchInput
           placeholder="Go to a server, cluster or workload"
           value={search}
@@ -129,18 +134,18 @@ export function CommandPalette({ onToggleTheme }: { onToggleTheme: () => void })
               aria-selected={index === active}
               onMouseEnter={() => setActive(index)}
               onClick={() => choose(item)}
-              className={`px-3 py-2 rounded-lg text-sm cursor-pointer flex gap-3 ${
-                index === active ? "bg-indigo-500 text-white" : "text-gray-800 dark:text-gray-100"
+              className={`px-3 py-2 rounded-full text-sm cursor-pointer flex gap-3 ${
+                index === active ? "bg-accent text-onaccent" : "text-ink"
               }`}
             >
               <span className="w-20 shrink-0 opacity-60">{item.group}</span>
               <span className="truncate">{item.label}</span>
             </li>
           ))}
-          {shown.length === 0 && <li className="px-3 py-2 text-sm text-gray-500 dark:text-gray-400">Nothing matches.</li>}
+          {shown.length === 0 && <li className="px-3 py-2 text-sm text-muted">Nothing matches.</li>}
         </ul>
         {found.length > shown.length && (
-          <p className="px-3 pt-1 text-xs text-gray-500 dark:text-gray-400">{found.length - shown.length} more. Keep typing.</p>
+          <p className="px-3 pt-1 text-xs text-muted">{found.length - shown.length} more. Keep typing.</p>
         )}
       </div>
     </div>

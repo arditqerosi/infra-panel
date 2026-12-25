@@ -53,7 +53,7 @@ export function AddProjectForm({ serverId, onProjectAdded, onCancel, initialData
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
       <div>
-        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+        <label className="block text-sm font-medium text-ink mb-1">
           Project Name
         </label>
         <TextField
@@ -65,7 +65,7 @@ export function AddProjectForm({ serverId, onProjectAdded, onCancel, initialData
       </div>
 
       <div>
-        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+        <label className="block text-sm font-medium text-ink mb-1">
           Deploy Path
         </label>
         <TextField
@@ -78,8 +78,8 @@ export function AddProjectForm({ serverId, onProjectAdded, onCancel, initialData
       </div>
 
       <div>
-        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-          Repository URL <span className="text-gray-400">(optional)</span>
+        <label className="block text-sm font-medium text-ink mb-1">
+          Repository URL <span className="text-muted">(optional)</span>
         </label>
         <TextField
           mono
@@ -103,7 +103,7 @@ export function AddProjectForm({ serverId, onProjectAdded, onCancel, initialData
 
       {form.repo_url && (
         <div>
-          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+          <label className="block text-sm font-medium text-ink mb-1">
             Branch
           </label>
           <TextField
@@ -116,7 +116,7 @@ export function AddProjectForm({ serverId, onProjectAdded, onCancel, initialData
       )}
 
       <div>
-        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+        <label className="block text-sm font-medium text-ink mb-1">
           Compose File
         </label>
         <TextField
@@ -128,8 +128,8 @@ export function AddProjectForm({ serverId, onProjectAdded, onCancel, initialData
       </div>
 
       <div>
-        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-          Pre-deploy Command <span className="text-gray-400">(optional)</span>
+        <label className="block text-sm font-medium text-ink mb-1">
+          Pre-deploy Command <span className="text-muted">(optional)</span>
         </label>
         <TextField
           mono
@@ -140,8 +140,8 @@ export function AddProjectForm({ serverId, onProjectAdded, onCancel, initialData
       </div>
 
       <div>
-        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-          Post-deploy Command <span className="text-gray-400">(optional)</span>
+        <label className="block text-sm font-medium text-ink mb-1">
+          Post-deploy Command <span className="text-muted">(optional)</span>
         </label>
         <TextField
           mono
