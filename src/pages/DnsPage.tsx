@@ -268,7 +268,7 @@ export function DnsPage() {
                     <span
                       className={`text-xs px-2 py-0.5 rounded-full font-medium ${
                         d.status === "ACTIVE"
-                          ? "bg-soft text-softink"
+                          ? "bg-finebg text-fineink"
                           : "bg-well text-muted"
                       }`}
                     >

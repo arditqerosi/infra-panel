@@ -11,8 +11,8 @@ import { useCluster } from "@/pages/cluster/ClusterLayout";
 import type { ImageCheck, LockInfo, PipelineEvent, PipelineRun, RunDetail, RunKind, Version } from "@/types";
 
 const STEP_BAR: Record<string, string> = {
-  success: "bg-accent",
-  running: "bg-warn animate-pulse",
+  success: "bg-fine",
+  running: "bg-busy animate-pulse",
   failed: "bg-bad",
 };
 
@@ -300,7 +300,7 @@ export function DeployTab() {
                     <td className={`${td} font-mono text-xs whitespace-nowrap`}>{version.label}</td>
                     <td className={td}>
                       {version.subject}
-                      {version.current && <span className="ml-2 text-xs px-2 py-0.5 rounded-full bg-soft text-softink">checked out</span>}
+                      {version.current && <span className="ml-2 text-xs px-2 py-0.5 rounded-full bg-tag text-tagink">checked out</span>}
                     </td>
                     <td className={`${td} whitespace-nowrap`}>{version.author}</td>
                     <td className={`${td} whitespace-nowrap`}>{formatAge(version.at)} ago</td>
@@ -324,7 +324,7 @@ export function DeployTab() {
             ) : checks.length === 0 ? (
               <p className="text-sm text-muted">The profile names no images to check.</p>
             ) : missing.length === 0 ? (
-              <p className="text-sm text-softink">All {checks.length} images are in the registry.</p>
+              <p className="text-sm text-fineink">All {checks.length} images are in the registry.</p>
             ) : (
               <Notice kind="warning">
                 {missing.length} of {checks.length} images{" "}

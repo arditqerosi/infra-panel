@@ -230,7 +230,7 @@ export function CronJobsPanel({ serverId }: Props) {
                         onClick={() => saving !== job.id && handleToggle(job.id)}
                         className={`w-10 h-5 rounded-full transition-colors flex-shrink-0 cursor-pointer select-none ${
                           saving === job.id ? "opacity-50 pointer-events-none" : ""
-                        } ${job.enabled ? "bg-accent" : "bg-line"}`}
+                        } ${job.enabled ? "bg-fine" : "bg-line"}`}
                         title={job.enabled ? "Disable" : "Enable"}
                       >
                         <span

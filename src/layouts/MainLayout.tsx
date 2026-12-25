@@ -83,7 +83,7 @@ export function MainLayout({ child }: Props) {
       {/* min-w-0: without it a terminal or a wide table would stop the page from getting narrower. */}
       <div className="min-w-0 flex-1 px-2 pb-2 lg:py-3 lg:pl-0 lg:pr-3">
         <main
-          className={`min-h-[calc(100vh-4rem)] rounded-3xl border-2 bg-sheet p-4 sm:p-6 lg:min-h-[calc(100vh-1.5rem)] lg:p-9 ${
+          className={`min-h-[calc(100vh-4rem)] rounded-3xl border-2 bg-sheet shadow-lift p-4 sm:p-6 lg:min-h-[calc(100vh-1.5rem)] lg:p-9 ${
             production ? "border-prod" : "border-transparent"
           }`}
         >

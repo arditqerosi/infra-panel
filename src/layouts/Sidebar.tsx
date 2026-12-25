@@ -2,41 +2,23 @@ import { ReactNode, useEffect, useState } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import { api } from "@/api";
 import { Button } from "@/components/Button";
+import { Icon, IconTile, type Kind } from "@/components/Icon";
 import { onInventoryChanged } from "@/lib/inventory";
 import { CLUSTER_TABS } from "@/pages/cluster/tabs";
 import type { Cluster, Server } from "@/types";
 
-const ICONS = {
-  search: "M20 20l-4.5-4.5M17 11a6 6 0 11-12 0 6 6 0 0112 0z",
-  clusters: "M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9",
-  servers:
-    "M6.5 4h11A2.5 2.5 0 0120 6.5v2a2.5 2.5 0 01-2.5 2.5h-11A2.5 2.5 0 014 8.5v-2A2.5 2.5 0 016.5 4zM6.5 13h11a2.5 2.5 0 012.5 2.5v2a2.5 2.5 0 01-2.5 2.5h-11A2.5 2.5 0 014 17.5v-2A2.5 2.5 0 016.5 13zM8 7.5h.01M8 16.5h.01",
-  dns: "M20.5 12a8.5 8.5 0 11-17 0 8.5 8.5 0 0117 0zM3.5 12h17M12 3.5c4.5 5 4.5 12 0 17c-4.5-5-4.5-12 0-17",
-  git: "M7 8.2v7.6M17 11.2c0 3-4 3-8 4.8M9.2 6a2.2 2.2 0 11-4.4 0 2.2 2.2 0 014.4 0zM9.2 18a2.2 2.2 0 11-4.4 0 2.2 2.2 0 014.4 0zM19.2 9a2.2 2.2 0 11-4.4 0 2.2 2.2 0 014.4 0z",
-  moon: "M19.5 14.5A8 8 0 019.5 4.5a8 8 0 1010 10z",
-  sun: "M16 12a4 4 0 11-8 0 4 4 0 018 0zM12 3v1.5M12 19.5V21M3 12h1.5M19.5 12H21M5.6 5.6l1 1M17.4 17.4l1 1M5.6 18.4l1-1M17.4 6.6l1-1",
-} as const;
-
-function Icon({ name }: { name: keyof typeof ICONS }) {
-  return (
-    <svg aria-hidden="true" className="h-[18px] w-[18px] shrink-0" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
-      <path d={ICONS[name]} />
-    </svg>
-  );
-}
-
 const active = "bg-soft text-softink font-semibold";
 
-function Section({ to, icon, children }: { to: string; icon: keyof typeof ICONS; children: ReactNode }) {
+function Section({ to, icon, children }: { to: string; icon: Kind; children: ReactNode }) {
   return (
     <NavLink
       to={to}
       end
       className={({ isActive }) =>
-        `flex min-h-10 items-center gap-3 rounded-full px-3.5 text-sm font-semibold transition-colors duration-200 ${isActive ? active : "text-ink hover:bg-soft"}`
+        `flex min-h-10 items-center gap-2.5 rounded-full pl-1.5 pr-3.5 text-sm font-semibold transition-colors duration-200 ${isActive ? active : "text-ink hover:bg-soft"}`
       }
     >
-      <Icon name={icon} />
+      <IconTile name={icon} size="sm" />
       {children}
     </NavLink>
   );

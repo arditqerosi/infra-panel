@@ -72,7 +72,7 @@ export function AuditTab() {
                 <td className={`${td} font-mono text-xs`}>{entry.target}</td>
                 <td className={`${td} font-mono text-xs`}>{entry.detail ?? ""}</td>
                 <td className={td}>
-                  {entry.ok ? "ok" : <span className="text-badink" title={entry.error ?? ""}>failed: {entry.error}</span>}
+                  {entry.ok ? <span className="text-fineink">ok</span> : <span className="text-badink" title={entry.error ?? ""}>failed: {entry.error}</span>}
                 </td>
               </tr>
             ))}

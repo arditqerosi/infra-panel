@@ -16,7 +16,7 @@ export function Tabs<T extends string>({ tabs, value, onChange }: Props<T>) {
           variant="plain"
           aria-pressed={value === id}
           onClick={() => onChange(id)}
-          className={`rounded-full px-4 py-2 text-sm ${value === id ? "bg-sheet text-ink" : "text-muted hover:text-ink"}`}
+          className={`rounded-full px-4 py-2 text-sm ${value === id ? "bg-accent text-onaccent" : "text-muted hover:text-ink"}`}
         >
           {name}
         </Button>

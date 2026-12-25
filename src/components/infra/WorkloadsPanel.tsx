@@ -115,7 +115,7 @@ export function WorkloadsPanel({ scope, snapshot, metrics, readOnly, onChanged =
                     <span className="ml-2 text-xs text-muted">{workload.kind}</span>
                     {workload.autoscaler && (
                       <span
-                        className={`ml-2 text-xs px-1.5 py-0.5 rounded ${workload.autoscaler.paused ? "bg-warnbg text-warnink" : "bg-soft text-softink"}`}
+                        className={`ml-2 text-xs px-1.5 py-0.5 rounded ${workload.autoscaler.paused ? "bg-warnbg text-warnink" : "bg-tag text-tagink"}`}
                       >
                         {workload.autoscaler.paused ? "autoscaling paused" : "autoscaled"}
                       </span>

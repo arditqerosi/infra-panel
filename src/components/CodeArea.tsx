@@ -7,7 +7,7 @@ interface Props {
 }
 
 export const codeBox = "w-full overflow-auto rounded-2xl p-4 font-mono text-xs leading-5 whitespace-pre";
-export const codeColors = { backgroundColor: "#12262b", color: "#cfe3e5" };
+export const codeColors = { backgroundColor: "#08161c", color: "#cfe3e5" };
 
 /** A block of code or configuration, in the terminal's colors. */
 export function CodeArea({ value, onChange, className = "" }: Props) {

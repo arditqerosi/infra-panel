@@ -45,7 +45,7 @@ export function InteractiveTerminal({ serverId, shell, sessionId, active = true 
       scrollback: 5000,
       fontFamily: '"Fira Code", "Cascadia Code", Menlo, monospace',
       theme: {
-        background: "#12262b",
+        background: "#08161c",
         foreground: "#cfe3e5",
         cursor: "#c0caf5",
         black: "#32344a",
@@ -264,7 +264,7 @@ export function InteractiveTerminal({ serverId, shell, sessionId, active = true 
         <div className="px-4 py-2 bg-badbg text-badink text-sm">{error}</div>
       )}
 
-      <div ref={wrapperRef} className="h-[480px]" style={{ padding: "8px", backgroundColor: "#12262b" }}>
+      <div ref={wrapperRef} className="h-[480px]" style={{ padding: "8px", backgroundColor: "#08161c" }}>
         <div
           ref={terminalRef}
           onClick={() => xtermRef.current?.focus()}

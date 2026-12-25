@@ -5,7 +5,7 @@ const MAX_PODS = 10;
 
 function colorOf(status: string): string {
   if (status === "degraded" || status === "failed") return "var(--bad)";
-  if (status === "progressing") return "var(--warn)";
+  if (status === "progressing") return "var(--busy)";
   return "var(--fine)";
 }
 
@@ -18,7 +18,7 @@ export function WorkloadShapes({ workloads }: { workloads: WorkloadShape[] }) {
         // Nothing is meant to run (scaled to zero, a finished job): not a shortage.
         const idle = desired === 0;
         const filled = idle ? 100 : Math.min(100, (100 * ready) / desired);
-        const color = colorOf(status);
+        const color = idle ? "var(--muted)" : colorOf(status);
         const label = `${name}: ${ready} of ${desired} ready, ${status}`;
         return (
           <li
@@ -29,7 +29,7 @@ export function WorkloadShapes({ workloads }: { workloads: WorkloadShape[] }) {
             style={{
               width: pods * 24 + (pods - 1) * 4,
               background: `linear-gradient(90deg, ${color} ${filled}%, var(--line) ${filled}%)`,
-              boxShadow: color === "var(--fine)" ? undefined : `0 0 0 2px var(--sheet), 0 0 0 4px ${color}`,
+              boxShadow: idle || color === "var(--fine)" ? undefined : `0 0 0 2px var(--sheet), 0 0 0 4px ${color}`,
             }}
           />
         );

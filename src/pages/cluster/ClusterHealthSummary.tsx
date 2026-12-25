@@ -20,19 +20,22 @@ function List({ title, items }: { title: string; items: string[] }) {
   );
 }
 
+export function isDegraded(health: ClusterHealth): boolean {
+  return health.problems.length > 0 || (health.alerts ?? []).length > 0 || health.nodes_ready < health.nodes;
+}
+
 export function ClusterHealthSummary({ health }: { health: ClusterHealth }) {
   const alerts = health.alerts ?? [];
-  const bad = health.problems.length > 0 || alerts.length > 0 || health.nodes_ready < health.nodes;
   return (
     <div className="flex flex-col gap-3 text-sm text-muted">
       <WorkloadShapes workloads={health.shapes} />
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-        <StatusBadge status={bad ? "degraded" : "healthy"} />
-        <span>
+        <StatusBadge status={isDegraded(health) ? "degraded" : "healthy"} />
+        <span className={health.nodes_ready < health.nodes ? "font-medium text-badink" : ""}>
           {health.nodes_ready}/{health.nodes} nodes
         </span>
         <span>{health.workloads} workloads</span>
-        {health.alerts && <span>{alerts.length} alerts</span>}
+        {health.alerts && <span className={alerts.length > 0 ? "font-medium text-warnink" : ""}>{alerts.length} alerts</span>}
         {health.alerts_error && <span title={health.alerts_error}>alerts unknown</span>}
       </div>
       <List title="Problems" items={health.problems} />

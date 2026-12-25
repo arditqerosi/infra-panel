@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "@/api";
+import { IconTile } from "@/components/Icon";
 import { Button, Card, PageHeader, Spinner } from "@/components";
 import { EnvironmentTag, Notice, ReadOnlyTag } from "@/components/infra/bits";
-import { ClusterHealthSummary } from "@/pages/cluster/ClusterHealthSummary";
+import { ClusterHealthSummary, isDegraded } from "@/pages/cluster/ClusterHealthSummary";
 import type { Cluster, ClusterHealth, ClusterStatus } from "@/types";
 
 type Test = { state: "testing" } | { state: "ok"; status: ClusterStatus } | { state: "failed"; error: string };
@@ -103,19 +104,22 @@ export function ClustersPage() {
           const state = health[cluster.id];
           return (
             <section key={cluster.id} className="grid gap-x-10 gap-y-5 border-t border-line py-7 xl:grid-cols-[minmax(0,1fr)_minmax(0,3fr)]">
-              <div className="min-w-0">
-                <h2 className="text-xl font-semibold tracking-tight break-words">
-                  <Link to={`/clusters/${cluster.id}`} className="text-ink hover:underline">
-                    {cluster.name}
-                  </Link>
-                </h2>
-                <div className="mt-2 flex flex-wrap gap-2">
-                  <EnvironmentTag environment={cluster.environment} />
-                  {cluster.read_only && <ReadOnlyTag />}
+              <div className="flex min-w-0 gap-3.5">
+                <IconTile name="clusters" tone={state === undefined ? "idle" : typeof state === "string" || isDegraded(state) ? "bad" : "fine"} />
+                <div className="min-w-0">
+                  <h2 className="text-xl font-semibold tracking-tight break-words">
+                    <Link to={`/clusters/${cluster.id}`} className="text-ink hover:underline">
+                      {cluster.name}
+                    </Link>
+                  </h2>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <EnvironmentTag environment={cluster.environment} />
+                    {cluster.read_only && <ReadOnlyTag />}
+                  </div>
+                  <p className="mt-2 text-sm text-muted break-words">
+                    {cluster.access_kind === "ssh_tunnel" ? "Through a server (SSH)" : (cluster.context ?? "Current context")}
+                  </p>
                 </div>
-                <p className="mt-2 text-sm text-muted break-words">
-                  {cluster.access_kind === "ssh_tunnel" ? "Through a server (SSH)" : (cluster.context ?? "Current context")}
-                </p>
               </div>
               <div className="min-w-0">
                 {state === undefined ? (
@@ -136,8 +140,8 @@ export function ClustersPage() {
                     Edit
                   </Button>
                   {result?.state === "ok" && (
-                    <span className="text-sm text-softink">
-                      {result.status.version} · {result.status.nodes} node{result.status.nodes === 1 ? "" : "s"}
+                    <span className="text-sm text-fineink">
+                      Connected, {result.status.version} · {result.status.nodes} node{result.status.nodes === 1 ? "" : "s"}
                     </span>
                   )}
                 </div>

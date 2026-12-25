@@ -45,7 +45,7 @@ export function DeployLogModal({ deploymentId, onClose }: Props) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm">
-      <div className="w-full max-w-3xl mx-4 rounded-3xl bg-[#12262b] shadow-2xl flex flex-col overflow-hidden" style={{ maxHeight: "80vh" }}>
+      <div className="w-full max-w-3xl mx-4 rounded-3xl bg-[#08161c] shadow-2xl flex flex-col overflow-hidden" style={{ maxHeight: "80vh" }}>
         <div className="flex items-center justify-between px-5 py-4 border-b border-white/10">
           <div className="flex items-center gap-3">
             <span className="text-sm font-semibold text-white">Deploy Log</span>

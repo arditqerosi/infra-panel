@@ -3,52 +3,79 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* The app's colours. Components use these names (bg-sheet, text-muted) and never need a dark: variant. */
+/* The app's colours. Components use these names (bg-sheet, text-muted) and never need a dark: variant.
+   Each colour has one meaning: accent = an action or what is selected, fine = healthy or done,
+   busy = running now or information, warn = needs attention, bad = broken, tag = a label.
+   cluster, server, dns and git colour the icon of each kind of thing. */
 :root {
   font-family: "Figtree Variable", Inter, system-ui, -apple-system, sans-serif;
   color-scheme: light;
-  --ground: #e6ecee;
-  --sheet: #fbfcfc;
-  --well: #eff3f4;
+  --ground: #dce8ee;
+  --sheet: #ffffff;
+  --well: #eef4f7;
   --ink: #14262b;
   --muted: #50646a;
-  --line: #dce4e6;
-  --accent: #0b6e78;
+  --line: #d6e2e8;
+  --accent: #04768c;
   --onaccent: #ffffff;
-  --soft: #d3e6e7;
-  --softink: #0a4f57;
-  --fine: #8cbfc3;
-  --warn: #efa23a;
-  --warnbg: #fbebd2;
-  --warnink: #7a4300;
-  --bad: #d9503f;
-  --badbg: #fbe3df;
-  --badink: #96241a;
-  --prod: #a92c20;
+  --soft: #c9eaf1;
+  --softink: #054c5b;
+  --fine: #1fa463;
+  --finebg: #d8f3e3;
+  --fineink: #0c6638;
+  --busy: #3478f0;
+  --busybg: #dfeafe;
+  --busyink: #1c4fb0;
+  --tag: #ebe3fd;
+  --tagink: #5b34b5;
+  --warn: #f09a1a;
+  --warnbg: #fdebc8;
+  --warnink: #7d4600;
+  --bad: #e0412f;
+  --badbg: #fde0dc;
+  --badink: #a11d10;
+  --cluster: #04768c;
+  --server: #7443d6;
+  --dns: #c02b85;
+  --git: #4350d8;
+  --lift: 0 1px 2px rgb(15 50 65 / 0.06), 0 18px 40px -24px rgb(15 50 65 / 0.35);
+  --prod: #c4281a;
   --onprod: #ffffff;
 }
 
 .dark {
   color-scheme: dark;
-  --ground: #0e1d21;
-  --sheet: #162a2f;
-  --well: #1d353b;
+  --ground: #07141a;
+  --sheet: #11242d;
+  --well: #1b3541;
   --ink: #e6f0f1;
   --muted: #a0b6bb;
-  --line: #28424a;
-  --accent: #74cdd1;
-  --onaccent: #08292d;
-  --soft: #1f4a50;
-  --softink: #b6e6e8;
-  --fine: #4c8f95;
-  --warn: #f0ae52;
-  --warnbg: #40331b;
-  --warnink: #f8cf93;
-  --bad: #ee7766;
-  --badbg: #46261f;
-  --badink: #ffb9ac;
-  --prod: #f19585;
-  --onprod: #38100a;
+  --line: #294653;
+  --accent: #36cbe2;
+  --onaccent: #03232b;
+  --soft: #114a5a;
+  --softink: #b3f0fb;
+  --fine: #3ecf82;
+  --finebg: #133f2c;
+  --fineink: #86ecb4;
+  --busy: #5c9dff;
+  --busybg: #1a3560;
+  --busyink: #b0d0ff;
+  --tag: #3a2d66;
+  --tagink: #d3c2ff;
+  --warn: #ffb340;
+  --warnbg: #4b3510;
+  --warnink: #ffd48a;
+  --bad: #ff6756;
+  --badbg: #5a201d;
+  --badink: #ffc0b8;
+  --cluster: #36cbe2;
+  --server: #b595ff;
+  --dns: #ff86cb;
+  --git: #98a4ff;
+  --lift: inset 0 1px 0 rgb(255 255 255 / 0.05), 0 18px 40px -20px rgb(0 0 0 / 0.6);
+  --prod: #ff7a68;
+  --onprod: #380904;
 }
 
 @theme inline {
@@ -63,12 +90,24 @@
   --color-soft: var(--soft);
   --color-softink: var(--softink);
   --color-fine: var(--fine);
+  --color-finebg: var(--finebg);
+  --color-fineink: var(--fineink);
+  --color-busy: var(--busy);
+  --color-busybg: var(--busybg);
+  --color-busyink: var(--busyink);
+  --color-tag: var(--tag);
+  --color-tagink: var(--tagink);
   --color-warn: var(--warn);
   --color-warnbg: var(--warnbg);
   --color-warnink: var(--warnink);
   --color-bad: var(--bad);
   --color-badbg: var(--badbg);
   --color-badink: var(--badink);
+  --color-cluster: var(--cluster);
+  --color-server: var(--server);
+  --color-dns: var(--dns);
+  --color-git: var(--git);
+  --shadow-lift: var(--lift);
   --color-prod: var(--prod);
   --color-onprod: var(--onprod);
 }
@@ -100,8 +139,8 @@ table {
 }
 
 .status-success {
-  background: var(--soft);
-  color: var(--softink);
+  background: var(--finebg);
+  color: var(--fineink);
 }
 
 .status-error {

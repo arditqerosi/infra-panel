@@ -115,7 +115,7 @@ export function DiscoverProjectsModal({ open, serverId, onImport, onClose }: Pro
                         {dp.services.map((s) => (
                           <span
                             key={s}
-                            className="text-xs px-1.5 py-0.5 rounded bg-soft text-softink"
+                            className="text-xs px-1.5 py-0.5 rounded bg-tag text-tagink"
                           >
                             {s}
                           </span>

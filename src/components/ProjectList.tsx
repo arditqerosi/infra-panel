@@ -6,7 +6,7 @@ import type { Project, Deployment, GitCommit } from "@/types";
 import { Button, Card, ConfirmModal, DeployLogModal } from "@/components";
 import { AddEnvironmentModal } from "@/components/AddEnvironmentModal";
 import { DeployHistoryModal } from "@/components/DeployHistoryModal";
-import { Notice } from "@/components/infra/bits";
+import { EnvironmentTag, Notice } from "@/components/infra/bits";
 
 interface Props {
   projects: Project[];
@@ -71,8 +71,8 @@ export function ProjectList({ projects, onDelete, onDeploy, onAdded }: Props) {
           <Card key={project.id} className="p-4">
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div className="flex min-w-0 items-center gap-3">
-                <div className="w-10 h-10 shrink-0 rounded-full bg-soft flex items-center justify-center">
-                  <svg className="w-5 h-5 text-softink" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <div className="w-10 h-10 shrink-0 rounded-2xl bg-server/15 flex items-center justify-center">
+                  <svg className="w-5 h-5 text-server" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" />
                   </svg>
                 </div>
@@ -80,12 +80,10 @@ export function ProjectList({ projects, onDelete, onDeploy, onAdded }: Props) {
                   <div className="flex flex-wrap items-center gap-2">
                     <h4 className="font-semibold text-ink">{project.name}</h4>
                     {project.environment && (
-                      <span className="text-xs px-2 py-0.5 rounded-full bg-soft text-softink">
-                        {project.environment}
-                      </span>
+                      <EnvironmentTag environment={project.environment} />
                     )}
                     {project.auto_deploy && (
-                      <span className="text-xs px-2 py-0.5 rounded-full bg-soft text-softink">
+                      <span className="text-xs px-2 py-0.5 rounded-full bg-busybg text-busyink">
                         auto-deploy
                       </span>
                     )}

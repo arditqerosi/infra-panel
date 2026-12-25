@@ -1,27 +1,28 @@
 import { ReactNode } from "react";
 
-const STATUS_COLORS: Record<string, string> = {
-  healthy: "bg-fine",
-  running: "bg-fine",
-  success: "bg-fine",
-  completed: "bg-fine",
-  progressing: "bg-warn animate-pulse",
-  pending: "bg-muted",
-  degraded: "bg-bad",
-  failed: "bg-bad",
-  stopped: "bg-muted",
-  skipped: "bg-muted",
+const FINE = { dot: "bg-fine", text: "text-fineink" };
+const BUSY = { dot: "bg-busy animate-pulse", text: "text-busyink" };
+const BAD = { dot: "bg-bad", text: "text-badink" };
+const IDLE = { dot: "bg-muted", text: "text-muted" };
+
+const STATUS_COLORS: Record<string, { dot: string; text: string }> = {
+  healthy: FINE,
+  success: FINE,
+  running: BUSY,
+  progressing: BUSY,
+  degraded: BAD,
+  failed: BAD,
 };
 
 const ENVIRONMENT_CLASSES: Record<string, string> = {
   production: "bg-prod text-onprod",
   staging: "bg-warnbg text-warnink",
-  local: "bg-soft text-softink",
+  local: "bg-tag text-tagink",
 };
 
 export function EnvironmentTag({ environment }: { environment: string }) {
   return (
-    <span className={`text-xs font-semibold px-2.5 py-1 rounded-full ${ENVIRONMENT_CLASSES[environment] ?? "bg-well text-muted"}`}>
+    <span className={`text-xs font-semibold px-2.5 py-1 rounded-full ${ENVIRONMENT_CLASSES[environment] ?? "bg-tag text-tagink"}`}>
       {environment}
     </span>
   );
@@ -32,10 +33,11 @@ export function ReadOnlyTag() {
 }
 
 export function StatusBadge({ status, detail }: { status: string; detail?: string | null }) {
+  const color = STATUS_COLORS[status] ?? IDLE;
   return (
     <span className="inline-flex items-center gap-1.5 text-sm" title={detail ?? undefined}>
-      <span className={`w-2.5 h-2.5 rounded-full ${STATUS_COLORS[status] ?? "bg-muted"}`} />
-      <span className="text-ink">{status}</span>
+      <span className={`w-2.5 h-2.5 rounded-full ${color.dot}`} />
+      <span className={`font-medium ${color.text}`}>{status}</span>
     </span>
   );
 }
@@ -55,7 +57,7 @@ export function UsageBar({ value, label }: { value: number | null; label: string
 
 export function Notice({ kind = "info", children }: { kind?: "info" | "error" | "warning"; children: ReactNode }) {
   const classes = {
-    info: "bg-soft text-softink",
+    info: "bg-busybg text-busyink",
     error: "bg-badbg text-badink",
     warning: "bg-warnbg text-warnink",
   }[kind];

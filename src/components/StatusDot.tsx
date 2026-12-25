@@ -8,7 +8,7 @@ interface Props {
 const statusColors: Record<Status, string> = {
   success: "bg-fine",
   failed: "bg-bad",
-  pending: "bg-warn animate-pulse",
+  pending: "bg-busy animate-pulse",
   unknown: "bg-muted",
 };
 
