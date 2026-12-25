@@ -1,10 +1,12 @@
 use crate::db::DbPool;
 use crate::error::{map_err, CmdResult};
+use crate::events::Emitter;
 use crate::server::model::{AuthType, CreateServer, Server, UpdateServer};
 use crate::server::service;
 use crate::session::{PtySessionManager, SessionManager};
 use chrono::Utc;
-use tauri::{AppHandle, Emitter, State};
+use std::sync::Arc;
+use tauri::{AppHandle, State};
 use uuid::Uuid;
 
 #[tauri::command]
@@ -243,6 +245,33 @@ pub async fn execute_command(
 
 // PTY commands live here because they need server credentials
 
+/// Carries a terminal's output to the window until it is closed there or ends by itself.
+async fn stream_pty(pty_sessions: PtySessionManager, emitter: Emitter, session_id: String) {
+    let mut buf = [0u8; 4096];
+    loop {
+        let data = {
+            let mut sessions = pty_sessions.lock().await;
+            let Some(pty) = sessions.get_mut(&session_id) else {
+                return;
+            };
+            match pty.read(&mut buf).await {
+                Ok(n) => buf[..n].to_vec(),
+                Err(_) => {
+                    sessions.remove(&session_id);
+                    break;
+                }
+            }
+        };
+        if data.is_empty() {
+            tokio::time::sleep(tokio::time::Duration::from_millis(5)).await;
+        } else {
+            emitter.emit_json(&format!("pty-output-{session_id}"), serde_json::json!(data));
+        }
+    }
+    // Without this the window keeps showing a dead terminal as connected.
+    emitter.emit_json(&format!("pty-exit-{session_id}"), serde_json::Value::Null);
+}
+
 #[tauri::command]
 pub async fn start_pty(
     app: AppHandle,
@@ -263,41 +292,14 @@ pub async fn start_pty(
         .await
         .map_err(map_err)?
         .ok_or("Server not found")?;
-    let session = service::ssh_session(&server).await?;
+    let session = service::ssh_session_long_lived(&server).await?;
     let pty = session.start_pty_shell(cols, rows).await.map_err(map_err)?;
     {
         let mut sessions = pty_sessions.lock().await;
         sessions.insert(session_id.clone(), pty);
     }
-    let pty_sessions_clone = pty_sessions.inner().clone();
-    let session_id_clone = session_id.clone();
-    tokio::spawn(async move {
-        let mut buf = [0u8; 4096];
-        loop {
-            let data = {
-                let mut sessions = pty_sessions_clone.lock().await;
-                if let Some(pty) = sessions.get_mut(&session_id_clone) {
-                    match pty.read(&mut buf).await {
-                        Ok(0) => Some(vec![]),
-                        Ok(n) => Some(buf[..n].to_vec()),
-                        Err(_) => None,
-                    }
-                } else {
-                    break;
-                }
-            };
-            match data {
-                Some(bytes) if !bytes.is_empty() => {
-                    let _ = app.emit(&format!("pty-output-{}", session_id_clone), bytes);
-                }
-                Some(_) => {
-                    tokio::time::sleep(tokio::time::Duration::from_millis(5)).await;
-                    continue;
-                }
-                None => break,
-            }
-        }
-    });
+    let emitter: Emitter = Arc::new(app);
+    tokio::spawn(stream_pty(pty_sessions.inner().clone(), emitter, session_id));
     Ok(())
 }
 

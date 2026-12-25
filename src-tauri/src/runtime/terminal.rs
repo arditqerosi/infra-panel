@@ -10,7 +10,7 @@ use crate::error::CmdResult;
 use crate::events::Emitter;
 use crate::pipeline::executor::Executor;
 use crate::runtime::shell::{self, SharedShellManager, ShellHandle, ShellInput};
-use crate::server::service::ssh_session;
+use crate::server::service::ssh_session_long_lived;
 use crate::ssh::shell_quote;
 use portable_pty::{native_pty_system, CommandBuilder, PtySize};
 use std::io::{Read, Write};
@@ -158,7 +158,7 @@ pub async fn start(
                 repo.map(|repo| executor.path(repo)),
                 cluster.remote_kubeconfig_path.as_deref(),
             );
-            let session = ssh_session(server).await?;
+            let session = ssh_session_long_lived(server).await?;
             let pty = session
                 .start_pty_command(cols as u32, rows as u32, &command)
                 .await

@@ -11,7 +11,7 @@ use crate::runtime::model::{
 use crate::runtime::shell::{self, ShellHandle};
 use crate::runtime::Runtime;
 use crate::server::model::Server;
-use crate::server::service::{ssh_connect, ssh_session};
+use crate::server::service::{ssh_connect, ssh_session_long_lived};
 use crate::ssh::{shell_quote, SshConnection};
 use async_trait::async_trait;
 use std::collections::BTreeMap;
@@ -308,7 +308,7 @@ impl Runtime for ComposeRuntime {
     }
 
     async fn shell(&self, target: ShellTarget, emitter: Emitter, session_id: String) -> Result<ShellHandle, String> {
-        let session = ssh_session(&self.server).await?;
+        let session = ssh_session_long_lived(&self.server).await?;
         let command = format!(
             "docker exec -it {} sh -c {}",
             shell_quote(&target.instance),

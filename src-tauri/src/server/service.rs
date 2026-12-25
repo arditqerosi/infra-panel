@@ -150,7 +150,7 @@ pub async fn ssh_session(server: &Server) -> Result<SshSession, String> {
     }
 }
 
-/// A session for tunnels: it keeps itself alive while idle.
+/// A session for tunnels and terminals: it keeps itself alive while idle.
 pub async fn ssh_session_long_lived(server: &Server) -> Result<SshSession, String> {
     let port = server.port as u16;
     match credential(server)? {

@@ -119,7 +119,7 @@ async fn connect_handle(
     long_lived: bool,
 ) -> Result<client::Handle<SshHandler>> {
     let config = if long_lived {
-        // A tunnel can sit idle for hours: keepalives hold it open and detect a dead server.
+        // A tunnel or a terminal can sit idle for hours: keepalives hold it open and detect a dead server.
         client::Config {
             inactivity_timeout: None,
             keepalive_interval: Some(Duration::from_secs(20)),
