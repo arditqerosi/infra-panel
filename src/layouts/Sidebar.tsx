@@ -3,6 +3,7 @@ import { NavLink, useLocation } from "react-router-dom";
 import { api } from "@/api";
 import { Button } from "@/components/Button";
 import { Icon, IconTile, type Kind } from "@/components/Icon";
+import { Logo } from "@/components/Logo";
 import { onInventoryChanged } from "@/lib/inventory";
 import { CLUSTER_TABS } from "@/pages/cluster/tabs";
 import type { Cluster, Server } from "@/types";
@@ -59,7 +60,10 @@ export function Sidebar({ clusters, dark, onToggleTheme, onSearch }: Props) {
 
   return (
     <div className="flex min-h-full flex-col gap-4 px-2 py-4">
-      <p className="px-3.5 text-lg font-bold tracking-tight text-ink">Deployment</p>
+      <p className="flex items-center gap-2.5 px-3.5 text-lg font-bold tracking-tight text-ink">
+        <Logo />
+        Deployment
+      </p>
       <Button
         variant="plain"
         onClick={onSearch}
