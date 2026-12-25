@@ -39,8 +39,33 @@ fn data_dir(app: &tauri::AppHandle) -> PathBuf {
     }
 }
 
+/// An app opened from Finder gets a bare PATH, without Homebrew's or OrbStack's folders, so deploy
+/// steps would not find `docker` or `kubectl`. This takes the PATH of the user's login shell.
+#[cfg(all(target_os = "macos", not(debug_assertions)))]
+fn use_login_path() {
+    let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".to_string());
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let output = std::process::Command::new(shell)
+            .args(["-l", "-c", "/usr/bin/printenv PATH"])
+            .stdin(std::process::Stdio::null())
+            .output();
+        let _ = sender.send(output);
+    });
+    // A shell profile that hangs must not keep the window from opening.
+    if let Ok(Ok(output)) = receiver.recv_timeout(std::time::Duration::from_secs(3)) {
+        // A profile may print something first: the PATH is the last line.
+        let text = String::from_utf8_lossy(&output.stdout);
+        if let Some(path) = text.lines().last().filter(|line| output.status.success() && line.contains('/')) {
+            std::env::set_var("PATH", path);
+        }
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(all(target_os = "macos", not(debug_assertions)))]
+    use_login_path();
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
