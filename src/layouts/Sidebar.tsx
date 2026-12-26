@@ -5,6 +5,7 @@ import { Button } from "@/components/Button";
 import { Icon, IconTile, type Kind } from "@/components/Icon";
 import { Logo } from "@/components/Logo";
 import { onInventoryChanged } from "@/lib/inventory";
+import { isMac } from "@/lib/platform";
 import { CLUSTER_TABS } from "@/pages/cluster/tabs";
 import type { Cluster, Server } from "@/types";
 
@@ -71,7 +72,7 @@ export function Sidebar({ clusters, dark, onToggleTheme, onSearch }: Props) {
       >
         <Icon name="search" />
         <span className="flex-1 text-left">Jump to</span>
-        <kbd className="font-sans text-xs">{navigator.userAgent.includes("Mac") ? "Cmd K" : "Ctrl K"}</kbd>
+        <kbd className="font-sans text-xs">{isMac ? "Cmd F" : "Ctrl F"}</kbd>
       </Button>
 
       <nav aria-label="Main" className="flex flex-col gap-4">

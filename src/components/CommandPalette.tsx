@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { api } from "@/api";
 import { SearchInput } from "@/components/SearchInput";
 import { knownWorkloads, type KnownWorkload } from "@/lib/knownWorkloads";
+import { isMac } from "@/lib/platform";
 import { CLUSTER_TABS } from "@/pages/cluster/tabs";
 import type { Cluster, Server } from "@/types";
 
@@ -27,7 +28,7 @@ interface Props {
   onToggleTheme: () => void;
 }
 
-/** Cmd+K / Ctrl+K: go to a server, a cluster, one of its screens or a workload. */
+/** Cmd+F / Ctrl+F: go to a server, a cluster, one of its screens or a workload. */
 export function CommandPalette({ open, setOpen, onToggleTheme }: Props) {
   const navigate = useNavigate();
   const [search, setSearch] = useState("");
@@ -39,8 +40,10 @@ export function CommandPalette({ open, setOpen, onToggleTheme }: Props) {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && !event.shiftKey && event.key.toLowerCase() === "k") {
-        // Ctrl+K belongs to the shell while a terminal has the focus.
+      // On macOS, Ctrl+F moves the cursor forward in text fields, so only Cmd+F counts there.
+      const modifier = isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+      if (modifier && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "f") {
+        // Ctrl+F belongs to the shell while a terminal has the focus.
         const inTerminal = (event.target as HTMLElement | null)?.closest?.(".xterm");
         if (inTerminal && !event.metaKey) return;
         event.preventDefault();

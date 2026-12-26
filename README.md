@@ -36,7 +36,8 @@ A desktop app for running your own infrastructure: SSH servers, Docker Compose p
 
 **Everywhere**
 
-- `Cmd+K` / `Ctrl+K` jumps to a cluster, workload, server or page
+- `Cmd+F` / `Ctrl+F` jumps to a cluster, workload, server or page
+- `Cmd+K` clears the terminal on macOS
 - Desktop notifications when a deploy ends, an alert starts firing or a workload stays unhealthy
 
 **DNS**

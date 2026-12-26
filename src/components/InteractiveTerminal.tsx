@@ -25,6 +25,9 @@ interface Props {
 const PTY_COMMANDS = { write: "write_pty", resize: "resize_pty", close: "close_pty" };
 const SHELL_COMMANDS = { write: "shell_write", resize: "shell_resize", close: "shell_close" };
 
+/** Wheel events closer together than this belong to one scroll, momentum included. */
+const SCROLL_GAP_MS = 200;
+
 export function InteractiveTerminal({ serverId, shell, sessionId, active = true }: Props) {
   const commands = shell ? SHELL_COMMANDS : PTY_COMMANDS;
   const terminalRef = useRef<HTMLDivElement>(null);
@@ -74,6 +77,16 @@ export function InteractiveTerminal({ serverId, shell, sessionId, active = true 
 
     xtermRef.current = term;
     fitAddonRef.current = fitAddon;
+
+    // Cmd+K clears the screen and scrollback, as in the macOS Terminal.
+    term.attachCustomKeyEventHandler((event) => {
+      const isClear =
+        event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "k";
+      if (!isClear) return true;
+      event.preventDefault();
+      if (event.type === "keydown") term.clear();
+      return false;
+    });
 
     term.onData((data) => {
       if (connectedRef.current) {
@@ -154,7 +167,23 @@ export function InteractiveTerminal({ serverId, shell, sessionId, active = true 
     const wrapper = wrapperRef.current;
     if (!wrapper) return;
 
+    let lastWheelAt = -Infinity;
+    let startedInside = false;
+
+    // Runs before onWheel: notes where the current scroll began.
+    const trackScrollStart = (e: WheelEvent) => {
+      if (e.timeStamp - lastWheelAt > SCROLL_GAP_MS) {
+        startedInside = wrapper.contains(e.target as Node);
+      }
+      lastWheelAt = e.timeStamp;
+    };
+
     const onWheel = (e: WheelEvent) => {
+      // A page scroll that runs over the terminal stays a page scroll: hide it from xterm.
+      if (!startedInside) {
+        e.stopPropagation();
+        return;
+      }
       const term = xtermRef.current;
       if (!term) {
         e.preventDefault();
@@ -169,8 +198,12 @@ export function InteractiveTerminal({ serverId, shell, sessionId, active = true 
       }
     };
 
+    window.addEventListener("wheel", trackScrollStart, { passive: true, capture: true });
     wrapper.addEventListener("wheel", onWheel, { passive: false, capture: true });
-    return () => wrapper.removeEventListener("wheel", onWheel, { capture: true });
+    return () => {
+      window.removeEventListener("wheel", trackScrollStart, { capture: true });
+      wrapper.removeEventListener("wheel", onWheel, { capture: true });
+    };
   }, []);
 
   // Refit when this tab becomes visible — a hidden xterm can't measure itself.
