@@ -118,6 +118,11 @@ fn credential(server: &Server) -> Result<Credential, String> {
     }
 }
 
+/// Reads the credential, which may make the keychain ask the person. Blocks until answered.
+pub fn credential_ready(server: &Server) -> Result<(), String> {
+    credential(server).map(|_| ())
+}
+
 pub async fn ssh_connect(server: &Server) -> Result<SshConnection, String> {
     let port = server.port as u16;
     match credential(server)? {

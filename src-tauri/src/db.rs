@@ -29,5 +29,7 @@ async fn run_migrations(pool: &DbPool) -> Result<()> {
     crate::audit::migrate(pool).await?;
     crate::pipeline::repository::migrate(pool).await?;
     crate::git::migrate(pool).await?;
+    crate::saved_commands::migrate(pool).await?;
+    crate::expiry::migrate(pool).await?;
     Ok(())
 }

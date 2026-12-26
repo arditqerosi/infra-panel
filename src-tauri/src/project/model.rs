@@ -16,6 +16,8 @@ pub struct Project {
     pub discovered: bool,
     /// `staging`, `production` … Projects with one name are one app in several environments.
     pub environment: Option<String>,
+    /// Back up the databases before each deploy; a failed backup stops the deploy.
+    pub backup_before_deploy: bool,
     pub created_at: String,
 }
 
@@ -44,6 +46,7 @@ pub struct UpdateProject {
     pub post_deploy: Option<String>,
     pub environment: Option<String>,
     pub auto_deploy: bool,
+    pub backup_before_deploy: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

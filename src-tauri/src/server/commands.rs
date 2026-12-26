@@ -2,6 +2,7 @@ use crate::db::DbPool;
 use crate::error::{map_err, CmdResult};
 use crate::events::Emitter;
 use crate::server::model::{AuthType, CreateServer, Server, UpdateServer};
+use crate::server::monitor::SharedServerMonitor;
 use crate::server::service;
 use crate::session::{PtySessionManager, SessionManager};
 use chrono::Utc;
@@ -85,6 +86,7 @@ pub async fn create_server(pool: State<'_, DbPool>, data: CreateServer) -> CmdRe
         auth_type: auth_type_str.to_string(),
         ssh_key_encrypted,
         password_encrypted,
+        monitored: true,
         created_at: now,
     })
 }
@@ -104,7 +106,11 @@ pub async fn delete_server(pool: State<'_, DbPool>, id: String) -> CmdResult<()>
 }
 
 #[tauri::command]
-pub async fn update_server(pool: State<'_, DbPool>, data: UpdateServer) -> CmdResult<Server> {
+pub async fn update_server(
+    pool: State<'_, DbPool>,
+    monitor: State<'_, SharedServerMonitor>,
+    data: UpdateServer,
+) -> CmdResult<Server> {
     let existing = sqlx::query_as::<_, Server>("SELECT * FROM servers WHERE id = ?")
         .bind(&data.id)
         .fetch_optional(pool.inner())
@@ -156,6 +162,7 @@ pub async fn update_server(pool: State<'_, DbPool>, data: UpdateServer) -> CmdRe
         .execute(pool.inner())
         .await
         .map_err(map_err)?;
+    monitor.look_again(&data.id).await;
 
     Ok(Server {
         id: data.id,
@@ -166,6 +173,7 @@ pub async fn update_server(pool: State<'_, DbPool>, data: UpdateServer) -> CmdRe
         auth_type: auth_type_str.to_string(),
         ssh_key_encrypted,
         password_encrypted,
+        monitored: existing.monitored,
         created_at: existing.created_at,
     })
 }

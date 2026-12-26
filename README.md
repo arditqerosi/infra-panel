@@ -9,7 +9,10 @@ A desktop app for running your own infrastructure: SSH servers, Docker Compose p
 - Save SSH servers (key or password auth) and test the connection
 - Interactive terminal with multiple sessions per server (xterm.js)
 - Docker Compose projects: add by hand or discover them on the server, deploy with live logs, see the deploy history and roll back to an earlier commit
-- Auto-deploy: a project can deploy each new commit on its branch, while the app is open
+- Auto-deploy: a project can deploy each new commit on its branch, while the app runs
+- Background watch of every server: CPU, memory and disk in the list, and a notification when a server does not answer, its disk is almost full or a container is down
+- Database backups for Compose projects (PostgreSQL, MySQL, MariaDB): by hand or before each deploy, with download and restore. They are kept on the server in `~/.deployment-backups`
+- Saved commands per server, run with one click or from the search
 - Several environments of one project (staging, production), and variables per project kept in the OS keychain
 - Browse, edit, upload and download the server's files over SFTP
 - Manage the server's cron jobs
@@ -36,6 +39,8 @@ A desktop app for running your own infrastructure: SSH servers, Docker Compose p
 
 **Everywhere**
 
+- Closing the window keeps the app running in the menu bar, with problems and recent deploys in its menu
+- Expiry dates of domains, cluster certificates and websites on one page, with a notification 14 days before
 - `Cmd+F` / `Ctrl+F` jumps to a cluster, workload, server or page
 - `Cmd+K` clears the terminal on macOS
 - Desktop notifications when a deploy ends, an alert starts firing or a workload stays unhealthy

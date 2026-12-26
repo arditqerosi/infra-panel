@@ -231,7 +231,7 @@ pub fn parse_host(name: &str, output: &str) -> NodeUsage {
     }
 }
 
-const HOST_COMMAND: &str = "nproc; cat /proc/loadavg; awk '/^MemTotal:/ {print $2}' /proc/meminfo; awk '/^MemAvailable:/ {print $2}' /proc/meminfo; df -Pk / | tail -1; head -1 /proc/stat; sleep 0.5; head -1 /proc/stat";
+pub(crate) const HOST_COMMAND: &str = "nproc; cat /proc/loadavg; awk '/^MemTotal:/ {print $2}' /proc/meminfo; awk '/^MemAvailable:/ {print $2}' /proc/meminfo; df -Pk / | tail -1; head -1 /proc/stat; sleep 0.5; head -1 /proc/stat";
 
 impl ComposeRuntime {
     async fn connect(&self) -> Result<SshConnection, String> {
@@ -550,6 +550,7 @@ ddd444\twatchtower\tcontainrrr/watchtower\trunning\tUp 5 days\t\t\t\t\n";
             auto_deploy: false,
             discovered: false,
             environment: None,
+            backup_before_deploy: false,
             created_at: String::new(),
         };
         assert_eq!(

@@ -119,6 +119,9 @@ export function Sidebar({ clusters, dark, onToggleTheme, onSearch }: Props) {
           <Section to="/git" icon="git">
             Git accounts
           </Section>
+          <Section to="/expiry" icon="expiry">
+            Expiry dates
+          </Section>
         </div>
       </nav>
 

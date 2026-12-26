@@ -14,14 +14,19 @@ import {
   DiscoverProjectsModal,
   CronJobsPanel,
 } from "@/components";
+import { api } from "@/api";
 import { FilesPanel } from "@/components/FilesPanel";
+import { SavedCommandsPanel } from "@/components/SavedCommandsPanel";
+import { ServerHealthInfo } from "@/components/ServerHealthInfo";
 import { ContainersPanel } from "@/components/infra/ContainersPanel";
+import { useServerHealth } from "@/lib/useServerHealth";
 
 const TABS = [
   ["projects", "Projects"],
   ["containers", "Containers"],
   ["files", "Files"],
   ["cron", "Cron jobs"],
+  ["commands", "Commands"],
 ] as const;
 
 /** Keyed by server: a terminal, a file or a form of one server must not stay open under another. */
@@ -32,6 +37,7 @@ export function ServerDetailPage() {
 
 function ServerDetail({ id }: { id: string }) {
   const navigate = useNavigate();
+  const health = useServerHealth()[id];
   const [server, setServer] = useState<Server | null>(null);
   const [loading, setLoading] = useState(true);
   const [projects, setProjects] = useState<Project[]>([]);
@@ -56,6 +62,15 @@ function ServerDetail({ id }: { id: string }) {
     }
     load();
   }, [id]);
+
+  function toggleMonitored() {
+    if (!server) return;
+    const monitored = !server.monitored;
+    api
+      .setServerMonitored(id, monitored)
+      .then(() => setServer({ ...server, monitored }))
+      .catch((e) => console.error("Failed to change the background check:", e));
+  }
 
   function handleProjectAdded(project: Project) {
     setProjects((prev) => [...prev, project]);
@@ -96,10 +111,24 @@ function ServerDetail({ id }: { id: string }) {
         title={server.name}
         note={`${server.username}@${server.host}:${server.port}, signs in with a ${server.auth_type}, added ${new Date(server.created_at).toLocaleDateString()}`}
       >
+        <Button
+          variant="secondary"
+          aria-pressed={server.monitored}
+          title="Checks this server every minute, also with the window closed, and notifies you when it does not answer, its disk is almost full or a container is down"
+          onClick={toggleMonitored}
+        >
+          Watch: {server.monitored ? "on" : "off"}
+        </Button>
         <Button variant="secondary" onClick={() => navigate(`/servers/${id}/edit`)}>
           Edit
         </Button>
       </PageHeader>
+
+      {server.monitored && health && (
+        <div className="mb-6">
+          <ServerHealthInfo health={health} />
+        </div>
+      )}
 
       <Tabs tabs={TABS} value={tab} onChange={setTab} />
 
@@ -177,6 +206,10 @@ function ServerDetail({ id }: { id: string }) {
 
       <div className="mt-6" hidden={tab !== "cron"}>
         <CronJobsPanel serverId={id} />
+      </div>
+
+      <div className="mt-6" hidden={tab !== "commands"}>
+        <SavedCommandsPanel serverId={id} serverName={server.name} />
       </div>
 
       {/* Never inside a hidden view: xterm cannot measure itself there. */}

@@ -114,7 +114,7 @@ pub async fn cluster_health(
 
 /// Remembers what was already wrong, so only news is told.
 #[derive(Default)]
-struct Tracker {
+pub(crate) struct Tracker {
     /// What was wrong when the app first looked, or was told already.
     known: HashSet<String>,
     /// Wrong at the last look only: a short blip is not told.
@@ -123,7 +123,7 @@ struct Tracker {
 }
 
 impl Tracker {
-    fn news(&mut self, current: &BTreeMap<String, String>) -> Vec<String> {
+    pub(crate) fn news(&mut self, current: &BTreeMap<String, String>) -> Vec<String> {
         // Gone means that it is told again should it come back.
         self.known.retain(|id| current.contains_key(id));
         if !self.started {

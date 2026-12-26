@@ -86,6 +86,10 @@ pub async fn migrate(pool: &DbPool) -> Result<()> {
         .execute(pool)
         .await
         .ok();
+    sqlx::query("ALTER TABLE projects ADD COLUMN backup_before_deploy INTEGER NOT NULL DEFAULT 0")
+        .execute(pool)
+        .await
+        .ok();
 
     Ok(())
 }

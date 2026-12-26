@@ -103,7 +103,7 @@ export function DeployHistoryModal({ project, onClose, onStarted }: Props) {
         open={!!target}
         danger
         title={`Roll ${project.name} back to ${target?.slice(0, 10) ?? ""}?`}
-        message={`Its containers are stopped and started again with that commit's code. Data, volumes and migrations are not undone.${project.auto_deploy ? " Auto-deploy is turned off, or it would put the newer commit back." : ""}`}
+        message={`Its containers are stopped and started again with that commit's code. Data, volumes and migrations are not undone: a database goes back with a restore under Backups.${project.auto_deploy ? " Auto-deploy is turned off, or it would put the newer commit back." : ""}`}
         confirmText="Roll back"
         onConfirm={() => {
           if (target) api.rollbackDeploy(project.id, target).then(onStarted).catch((e) => setError(String(e)));

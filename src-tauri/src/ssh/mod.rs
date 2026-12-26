@@ -450,12 +450,13 @@ impl SshSession {
 
     /// Like `execute_streaming`, for commands that never end by themselves (`docker logs -f`).
     /// The command runs in a terminal so the server stops it when the channel closes.
+    /// Returns its exit status when it ended by itself.
     pub async fn execute_streaming_until<F>(
         &self,
         command: &str,
         mut on_chunk: F,
         cancel: tokio_util::sync::CancellationToken,
-    ) -> Result<()>
+    ) -> Result<Option<u32>>
     where
         F: FnMut(String) + Send,
     {
@@ -465,6 +466,7 @@ impl SshSession {
             .await?;
         channel.exec(true, command).await?;
 
+        let mut status = None;
         loop {
             tokio::select! {
                 _ = cancel.cancelled() => {
@@ -476,13 +478,14 @@ impl SshSession {
                         Some(ChannelMsg::Data { ref data }) => {
                             on_chunk(strip_ansi_codes(&String::from_utf8_lossy(data)));
                         }
+                        Some(ChannelMsg::ExitStatus { exit_status }) => status = Some(exit_status),
                         Some(_) => {}
                         None => break,
                     }
                 }
             }
         }
-        Ok(())
+        Ok(status)
     }
 
 }
@@ -541,7 +544,7 @@ impl SshConnection {
         command: &str,
         on_chunk: F,
         cancel: tokio_util::sync::CancellationToken,
-    ) -> Result<()>
+    ) -> Result<Option<u32>>
     where
         F: FnMut(String) + Send,
     {

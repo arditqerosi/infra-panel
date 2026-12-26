@@ -160,6 +160,7 @@ mod tests {
             auth_type: "key".into(),
             ssh_key_encrypted: None,
             password_encrypted: None,
+            monitored: false,
             created_at: String::new(),
         }));
         assert_eq!(ssh.path("~/platform"), "\"$HOME\"/'platform'");

@@ -30,5 +30,10 @@ pub async fn migrate(pool: &DbPool) -> Result<()> {
         .await
         .ok();
 
+    sqlx::query("ALTER TABLE servers ADD COLUMN monitored INTEGER NOT NULL DEFAULT 1")
+        .execute(pool)
+        .await
+        .ok();
+
     Ok(())
 }

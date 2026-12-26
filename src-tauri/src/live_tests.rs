@@ -1101,6 +1101,7 @@ git clone -q ~/origin ~/shop; cd ~/shop; git reset -q --hard HEAD~1; echo PLAIN=
         auto_deploy: true,
         discovered: false,
         environment: None,
+        backup_before_deploy: false,
         created_at: String::new(),
     };
 
@@ -1178,4 +1179,171 @@ git clone -q ~/origin ~/shop; cd ~/shop; git reset -q --hard HEAD~1; echo PLAIN=
     assert!(!deploy::write_variables(&conn, &project, &BTreeMap::new()).await.unwrap());
     assert!(!folder.entries.is_empty() && files::read_text(&sftp, &format!("{}/.env.panel", folder.path)).await.is_err());
     conn.execute("cd ~/shop && docker compose down -t 1").await.unwrap();
+}
+
+/// The server of `live_30`, with Postgres, MariaDB and MySQL images. Its own folder and project.
+#[tokio::test]
+#[ignore]
+async fn live_31_backs_up_and_restores_databases() {
+    use crate::backup::service::{self as backup, Busy, Kind, Reason};
+    use crate::project::model::Project;
+    use crate::server::monitor::tests::{look_command, read_problems};
+    use crate::server::service;
+
+    let var = |name: &str| std::env::var(format!("PANEL_TEST_DOCKER_SSH_{name}"));
+    let (Ok(port), Ok(key), Ok(user)) = (var("PORT"), var("KEY"), var("USER")) else {
+        println!("PANEL_TEST_DOCKER_SSH_* not set: skipped");
+        return;
+    };
+    let pool = pool().await;
+    sqlx::query("INSERT INTO servers (id, name, host, port, username, auth_type, ssh_key_encrypted, created_at) VALUES ('live-db', 'db', '127.0.0.1', ?, ?, 'key', ?, '')")
+        .bind(port.parse::<i32>().unwrap())
+        .bind(user)
+        .bind(std::fs::read(key).unwrap())
+        .execute(&pool)
+        .await
+        .unwrap();
+    let server = service::find(&pool, "live-db").await.unwrap();
+    let session = service::ssh_session_long_lived(&server).await.unwrap();
+    let sh = |command: String| {
+        let session = &session;
+        async move {
+            let out = session.execute_full(&command).await.unwrap();
+            assert_eq!(out.status, 0, "{command}\n{}\n{}", out.stdout, out.stderr);
+            out.stdout.trim().to_string()
+        }
+    };
+    sh(r#"rm -rf ~/dbs ~/.deployment-backups/live-p; mkdir -p ~/dbs/secrets; cd ~/dbs; echo -n "s3cr't" > secrets/pw
+cat > compose.yml <<'YAML'
+services:
+  pg: { image: "postgres:17-alpine", environment: { POSTGRES_USER: shop, POSTGRES_PASSWORD: "${PW:?needed}" } }
+  old:
+    image: postgres:14-alpine
+    environment: { POSTGRES_PASSWORD_FILE: /run/pw, POSTGRES_DB: legacy }
+    volumes: ["./secrets/pw:/run/pw:ro"]
+  maria: { image: "mariadb:11", environment: { MARIADB_ROOT_PASSWORD: "a'b $$x", MARIADB_DATABASE: app } }
+  my: { image: "mysql:8.4", environment: { MYSQL_RANDOM_ROOT_PASSWORD: "1", MYSQL_USER: u, MYSQL_PASSWORD: pw, MYSQL_DATABASE: app } }
+  web: { image: "busybox:1.37", init: true, command: ["sleep", "3600"] }
+YAML
+echo "PW=x" > .env.panel; docker compose --env-file .env.panel up -d --quiet-pull 2>&1"#.into()).await;
+    let project = Project {
+        id: "live-p".into(),
+        server_id: server.id.clone(),
+        name: "dbs".into(),
+        repo_url: None,
+        branch: "main".into(),
+        deploy_path: "~/dbs".into(),
+        compose_file: "compose.yml".into(),
+        pre_deploy: None,
+        post_deploy: None,
+        auto_deploy: false,
+        discovered: false,
+        environment: None,
+        backup_before_deploy: true,
+        created_at: String::new(),
+    };
+    let pg = |sql: &str| format!("docker exec dbs-pg-1 psql -X -At -v ON_ERROR_STOP=1 -U shop -c {}", crate::ssh::shell_quote(sql));
+    let old = |sql: &str| format!("docker exec dbs-old-1 psql -X -At -v ON_ERROR_STOP=1 -U postgres -d legacy -c {}", crate::ssh::shell_quote(sql));
+    let maria = |sql: &str| {
+        let sql = crate::ssh::shell_quote(sql);
+        format!(r#"docker exec -e MYSQL_PWD="a'b \$x" dbs-maria-1 mariadb -u root -N -B app -e {sql}"#)
+    };
+    let my = |sql: &str| format!("docker exec -e MYSQL_PWD=pw dbs-my-1 mysql -h 127.0.0.1 -u u -N -B app -e {}", crate::ssh::shell_quote(sql));
+    for command in [pg("SELECT 1"), old("SELECT 1"), maria("SELECT 1"), my("SELECT 1")] {
+        until(&command, || async { session.execute_full(&command).await.unwrap().status == 0 }).await;
+    }
+    // The images restart once after their first start: only a server on the network is the final one.
+    sh("for c in pg old; do for i in $(seq 60); do docker exec dbs-$c-1 pg_isready -q -h 127.0.0.1 && break; sleep 1; done; done; for i in $(seq 60); do docker exec -e MYSQL_PWD=\"a'b \\$x\" dbs-maria-1 mariadb -h 127.0.0.1 -u root -e 'SELECT 1' >/dev/null 2>&1 && break; sleep 1; done".into()).await;
+
+    sh(pg("CREATE EXTENSION pg_trgm; CREATE SCHEMA \"Odd one\"; CREATE TABLE \"Odd one\".t (id int); CREATE TABLE users (id serial PRIMARY KEY, name text); INSERT INTO users (name) VALUES ('ann'), ('$HOME ''x'' \\ ü'); CREATE INDEX ON users USING gin (name gin_trgm_ops); CREATE ROLE reader; GRANT SELECT ON users TO reader; ALTER DATABASE shop SET work_mem = '7MB'; SELECT lo_from_bytea(4242, 'blob')")).await;
+    sh(old("CREATE TABLE t (n int); INSERT INTO t VALUES (1)")).await;
+    sh(maria("CREATE TABLE t (n int, s varchar(20) CHARACTER SET utf8mb4); INSERT INTO t VALUES (1, 'ü😀'); CREATE VIEW v AS SELECT n FROM t; CREATE TRIGGER g BEFORE INSERT ON t FOR EACH ROW SET NEW.n = NEW.n + 1; ALTER DATABASE app COLLATE utf8mb4_bin")).await;
+    sh(my("CREATE TABLE t (n int); INSERT INTO t VALUES (1)")).await;
+
+    let databases = backup::databases(&session, &project).await.unwrap();
+    let mut found: Vec<_> = databases.iter().map(|d| (d.service.as_str(), d.name.as_str(), d.kind)).collect();
+    found.sort_by_key(|d| d.0);
+    assert_eq!(found, vec![("maria", "app", Kind::Mysql), ("my", "app", Kind::Mysql), ("old", "legacy", Kind::Postgres), ("pg", "shop", Kind::Postgres)]);
+    assert_eq!(backup::dump_all(&session, &project, Reason::Manual).await.unwrap().len(), 4);
+    let backups = backup::list(&session, &project.id).await.unwrap();
+    assert_eq!(backups.len(), 4, "{backups:?}");
+    assert!(backups.iter().all(|b| b.bytes > 100 && b.path.starts_with("/root/.deployment-backups/live-p/")));
+    assert_eq!(sh(format!("stat -c %a {}", backups[0].path)).await, "600");
+    let file = |service: &str| backups.iter().find(|b| b.service == service).unwrap().file.clone();
+
+    // A migration that must be undone: a changed table, a new one, and a schema that is gone.
+    sh(pg("ALTER TABLE users ADD COLUMN age int; DELETE FROM users WHERE id = 1; CREATE TABLE added (id int); DROP SCHEMA \"Odd one\" CASCADE; CREATE PUBLICATION p FOR TABLE users; SELECT lo_unlink(4242)")).await;
+    let before = backup::restore(&session, &project, "pg", "shop", &file("pg")).await.unwrap();
+    assert!(before.ends_with("-restore.dump"));
+    assert_eq!(sh(pg("SELECT id || name FROM users ORDER BY id")).await, "1ann\n2$HOME 'x' \\ ü");
+    let state = "SELECT to_regclass('added') IS NULL, to_regclass('\"Odd one\".t') IS NOT NULL, has_table_privilege('reader', 'users', 'SELECT'), current_setting('work_mem'), convert_from(lo_get(4242), 'UTF8'), (SELECT nspowner::regrole FROM pg_namespace WHERE nspname = 'public'), nextval('users_id_seq'), (SELECT count(*) FROM pg_publication)";
+    assert_eq!(sh(pg(state)).await, "t|t|t|7MB|blob|pg_database_owner|3|0");
+    // And back again, from the backup that was made on the way.
+    backup::restore(&session, &project, "pg", "shop", &before).await.unwrap();
+    assert_eq!(sh(pg("SELECT count(*), max(age) IS NULL, to_regclass('added') IS NOT NULL FROM users")).await, "1|t|t");
+
+    // A damaged backup changes nothing, in either kind.
+    sh("cd ~/.deployment-backups/live-p; f=$(ls pg/shop/*-manual.dump); n=$(stat -c %s $f); head -c $((n * 9 / 10)) $f > x; mv x $f; f=$(ls maria/app/*-manual.sql.gz); cp $f keep; gunzip -c keep | head -c 900 | gzip > $f".into()).await;
+    let refused = backup::restore(&session, &project, "pg", "shop", &file("pg")).await.unwrap_err();
+    assert!(refused.starts_with("Nothing was changed."), "{refused}");
+    assert_eq!(sh(pg("SELECT count(*) FROM users")).await, "1");
+    sh(maria("INSERT INTO t VALUES (5, 'later')")).await;
+    let refused = backup::restore(&session, &project, "maria", "app", &file("maria")).await.unwrap_err();
+    assert!(refused.contains("not complete") && refused.contains("put back"), "{refused}");
+    assert_eq!(sh(maria("SELECT GROUP_CONCAT(n ORDER BY n) FROM t")).await, "1,6");
+    // One that is whole but fails half way: the database goes back to what it was.
+    sh("cd ~/.deployment-backups/live-p/maria/app; f=$(ls *-manual.sql.gz); { gunzip -c ../../keep | grep -v 'Dump completed'; echo 'NOT SQL;'; echo '-- Dump completed'; } | gzip > $f".into()).await;
+    let refused = backup::restore(&session, &project, "maria", "app", &file("maria")).await.unwrap_err();
+    assert!(refused.contains("was put back as it was"), "{refused}");
+    assert_eq!(sh(maria("SELECT GROUP_CONCAT(n ORDER BY n) FROM t")).await, "1,6");
+    sh("cd ~/.deployment-backups/live-p; mv keep $(ls maria/app/*-manual.sql.gz)".into()).await;
+
+    sh(my("INSERT INTO t VALUES (2); CREATE TABLE added (n int)")).await;
+    sh(old("INSERT INTO t VALUES (2); CREATE TABLE added (n int)")).await;
+    for service in ["maria", "my", "old"] {
+        let name = if service == "old" { "legacy" } else { "app" };
+        backup::restore(&session, &project, service, name, &file(service)).await.unwrap();
+    }
+    assert_eq!(sh(maria("SELECT CONCAT(n, s, @@collation_database) FROM t; SELECT * FROM v; INSERT INTO t VALUES (7, ''); SELECT max(n) FROM t")).await, "1ü😀utf8mb4_bin\n1\n8");
+    assert_eq!(sh(my("SHOW TABLES; SELECT n FROM t")).await, "t\n1");
+    assert_eq!(sh(old("SELECT n, to_regclass('added') IS NULL FROM t")).await, "1|t");
+
+    // The app's own backups are thinned out, a person's are not; nothing half made stays behind.
+    sh("cd ~/.deployment-backups/live-p/old/legacy; for i in $(seq 10 25); do cp *-manual.dump 202001${i}T000000000Z-deploy.dump; cp *-manual.dump 202001${i}T000000000Z-restore.dump; done".into()).await;
+    backup::dump_all(&session, &project, Reason::BeforeDeploy).await.unwrap();
+    // The oldest one is about to be thinned out itself: it must still be there to be restored.
+    backup::restore(&session, &project, "old", "legacy", "20200110T000000000Z-restore.dump").await.unwrap();
+    let kept = backup::list(&session, &project.id).await.unwrap();
+    let count = |reason: &str| kept.iter().filter(|b| b.service == "old" && b.reason == reason).count();
+    assert_eq!((count("deploy"), count("manual"), count("restore")), (10, 1, 10));
+    assert_eq!(sh("cd ~/.deployment-backups/live-p; find . -name '*.part' -o -name '.restore*'".into()).await, "");
+    backup::delete(&session, &project.id, "old", "legacy", &file("old")).await.unwrap();
+    assert!(backup::restore(&session, &project, "old", "legacy", &file("old")).await.unwrap_err().contains("no longer"));
+    drop(Busy::start(&project.id).unwrap());
+
+    // The background look at the same server.
+    let look = || async { read_problems(&session.execute_full(&look_command()).await.unwrap().stdout) };
+    let (health, problems) = look().await;
+    assert_eq!(health.containers, Some(5));
+    assert!(health.host.unwrap().disk_capacity.unwrap() > 0 && !problems.contains_key("container:dbs-web-1"));
+    sh("docker run -d --name crasher busybox:1.37 sh -c 'exit 3'; docker wait crasher".into()).await;
+    assert_eq!(look().await.1.get("container:crasher").unwrap(), "crasher stopped (exit code 3)");
+
+    // A saved command's exit status.
+    let mut text = String::new();
+    let status = session.execute_streaming_until("echo hi; echo no >&2; exit 4", |t| text.push_str(&t), CancellationToken::new()).await.unwrap();
+    assert_eq!((status, text.replace('\r', "")), (Some(4), "hi\nno\n".to_string()));
+    sh("docker rm crasher; cd ~/dbs && docker compose --env-file .env.panel down -v -t 1 2>&1; rm -rf ~/dbs ~/.deployment-backups/live-p".into()).await;
+}
+
+/// Needs the internet.
+#[tokio::test]
+#[ignore]
+async fn live_32_reads_certificates_even_expired_ones() {
+    use crate::expiry::site::validity;
+    let now = chrono::Utc::now();
+    let (from, until) = validity("example.com", 443).await.unwrap();
+    assert!(from < now && until > now);
+    assert!(validity("expired.badssl.com", 443).await.unwrap().1 < now);
+    assert!(validity("127.0.0.1", 9).await.is_err());
 }

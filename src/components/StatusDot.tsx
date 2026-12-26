@@ -13,10 +13,10 @@ const statusColors: Record<Status, string> = {
 };
 
 const statusTitles: Record<Status, string> = {
-  success: "Connected",
-  failed: "Connection failed",
+  success: "No problems",
+  failed: "Something is wrong",
   pending: "Testing...",
-  unknown: "Not tested",
+  unknown: "Not checked",
 };
 
 const sizeClasses = {

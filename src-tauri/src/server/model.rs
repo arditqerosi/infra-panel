@@ -27,6 +27,8 @@ pub struct Server {
     pub ssh_key_encrypted: Option<Vec<u8>>,
     #[serde(skip_serializing)]
     pub password_encrypted: Option<Vec<u8>>,
+    /// Looked at in the background, with a notification when something is wrong.
+    pub monitored: bool,
     pub created_at: String,
 }
 

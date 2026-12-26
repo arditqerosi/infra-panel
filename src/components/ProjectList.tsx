@@ -5,6 +5,7 @@ import { api } from "@/api";
 import type { Project, Deployment, GitCommit } from "@/types";
 import { Button, Card, ConfirmModal, DeployLogModal } from "@/components";
 import { AddEnvironmentModal } from "@/components/AddEnvironmentModal";
+import { BackupsModal } from "@/components/BackupsModal";
 import { DeployHistoryModal } from "@/components/DeployHistoryModal";
 import { EnvironmentTag, Notice } from "@/components/infra/bits";
 
@@ -23,6 +24,7 @@ export function ProjectList({ projects, onDelete, onDeploy, onAdded }: Props) {
   const [copying, setCopying] = useState<Project | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [latest, setLatest] = useState<Record<string, GitCommit>>({});
+  const [backups, setBackups] = useState<Project | null>(null);
   const [history, setHistory] = useState<Project | null>(null);
   const [activeDeploymentId, setActiveDeploymentId] = useState<string | null>(null);
 
@@ -124,6 +126,9 @@ export function ProjectList({ projects, onDelete, onDeploy, onAdded }: Props) {
                 <Button variant="secondary" size="sm" onClick={() => setHistory(project)}>
                   History
                 </Button>
+                <Button variant="secondary" size="sm" onClick={() => setBackups(project)}>
+                  Backups
+                </Button>
                 <Button variant="secondary" size="sm" title="The same app on another server, folder or branch" onClick={() => setCopying(project)}>
                   + Environment
                 </Button>
@@ -167,6 +172,8 @@ export function ProjectList({ projects, onDelete, onDeploy, onAdded }: Props) {
           }}
         />
       )}
+
+      {backups && <BackupsModal project={backups} onClose={() => setBackups(null)} />}
 
       {copying && (
         <AddEnvironmentModal

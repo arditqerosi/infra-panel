@@ -7,6 +7,8 @@ export interface Server {
   port: number;
   username: string;
   auth_type: AuthType;
+  /** Checked in the background. */
+  monitored: boolean;
   created_at: string;
 }
 
@@ -34,6 +36,7 @@ export interface Project {
   auto_deploy: boolean;
   discovered: boolean;
   environment?: string | null;
+  backup_before_deploy: boolean;
   created_at: string;
 }
 
@@ -60,6 +63,7 @@ export interface UpdateProject {
   post_deploy?: string;
   environment?: string;
   auto_deploy: boolean;
+  backup_before_deploy: boolean;
 }
 
 export interface DiscoveredProject {
@@ -594,4 +598,71 @@ export interface FileEntry {
 export interface RemoteFolder {
   path: string;
   entries: FileEntry[];
+}
+
+/** What the background check last saw of a server. */
+export interface ServerHealth {
+  at: string;
+  reachable: boolean;
+  error: string | null;
+  host: NodeUsage | null;
+  /** null = no Docker there */
+  containers: number | null;
+  problems: string[];
+}
+
+export interface ProjectDatabase {
+  service: string;
+  name: string;
+  kind: "postgres" | "mysql";
+}
+
+export interface Backup {
+  service: string;
+  database: string;
+  file: string;
+  path: string;
+  at: string;
+  reason: "manual" | "deploy" | "restore";
+  bytes: number;
+}
+
+export interface BackupList {
+  databases: ProjectDatabase[];
+  databases_error: string | null;
+  backups: Backup[];
+}
+
+export interface SavedCommand {
+  id: string;
+  server_id: string;
+  name: string;
+  command: string;
+  confirm: boolean;
+}
+
+export type SaveCommand = Omit<SavedCommand, "id"> & { id?: string };
+
+export interface CommandOutput {
+  text: string;
+  done: boolean;
+  status: number | null;
+  error: string | null;
+}
+
+export interface ExpiryItem {
+  key: string;
+  kind: "domain" | "certificate" | "site";
+  name: string;
+  place: string;
+  expires: string | null;
+  /** null = it renews by itself */
+  warn_from: string | null;
+  error: string | null;
+  site_id: string | null;
+}
+
+export interface ExpiryList {
+  at: string | null;
+  items: ExpiryItem[];
 }

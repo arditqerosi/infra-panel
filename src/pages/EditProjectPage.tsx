@@ -21,6 +21,7 @@ export function EditProjectPage() {
     post_deploy: "",
     environment: "",
     auto_deploy: false,
+    backup_before_deploy: false,
   });
 
   useEffect(() => {
@@ -39,6 +40,7 @@ export function EditProjectPage() {
             post_deploy: project.post_deploy ?? "",
             environment: project.environment ?? "",
             auto_deploy: project.auto_deploy,
+            backup_before_deploy: project.backup_before_deploy,
           });
         }
       } catch (e) {
@@ -67,6 +69,7 @@ export function EditProjectPage() {
           post_deploy: form.post_deploy || null,
           environment: form.environment.trim() || null,
           auto_deploy: form.auto_deploy && !!form.repo_url,
+          backup_before_deploy: form.backup_before_deploy,
         },
       });
       navigate(`/servers/${id}`);
@@ -200,10 +203,24 @@ export function EditProjectPage() {
                 Auto-deploy: {form.auto_deploy ? "on" : "off"}
               </Button>
               <p className="text-sm text-muted">
-                Deploys a new commit on {form.branch} within about a minute, while this app is open.
+                Deploys a new commit on {form.branch} within about a minute, while this app runs. A closed window is fine.
               </p>
             </div>
           )}
+
+          <div className="flex items-center gap-4">
+            <Button
+              variant="secondary"
+              active={form.backup_before_deploy}
+              aria-pressed={form.backup_before_deploy}
+              onClick={() => setForm({ ...form, backup_before_deploy: !form.backup_before_deploy })}
+            >
+              Backup: {form.backup_before_deploy ? "on" : "off"}
+            </Button>
+            <p className="text-sm text-muted">
+              Backs up the project's databases before each deploy. If that fails, nothing is deployed. The last 10 are kept.
+            </p>
+          </div>
 
           {error && (
             <div className="p-4 rounded-xl status-error">

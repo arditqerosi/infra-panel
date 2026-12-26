@@ -4,7 +4,9 @@ import type { Server } from "@/types";
 import { ConfirmModal } from "@/components/ConfirmModal";
 import { Card } from "@/components/Card";
 import { Button } from "@/components/Button";
+import { ServerHealthInfo } from "@/components/ServerHealthInfo";
 import { ServerIcon } from "@/components/ServerIcon";
+import { useServerHealth } from "@/lib/useServerHealth";
 
 type ConnectionStatus = "success" | "failed" | "pending" | "unknown";
 
@@ -34,6 +36,7 @@ const TrashIcon = (
 );
 
 export function ServerList({ servers, onRefresh, onSelectServer, onEditServer }: Props) {
+  const health = useServerHealth();
   const [testing, setTesting] = useState<string | null>(null);
   const [testResult, setTestResult] = useState<{
     id: string;
@@ -45,6 +48,8 @@ export function ServerList({ servers, onRefresh, onSelectServer, onEditServer }:
 
   function getStatus(serverId: string): ConnectionStatus {
     if (testing === serverId) return "pending";
+    const seen = health[serverId];
+    if (seen) return seen.problems.length > 0 ? "failed" : "success";
     return statusMap[serverId] || "unknown";
   }
 
@@ -166,6 +171,11 @@ export function ServerList({ servers, onRefresh, onSelectServer, onEditServer }:
               />
             </div>
           </div>
+          {health[server.id] && (
+            <div className="mt-4">
+              <ServerHealthInfo health={health[server.id]} />
+            </div>
+          )}
           {testResult?.id === server.id && (
             <div
               className={`mt-4 p-4 rounded-xl ${

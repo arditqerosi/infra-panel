@@ -65,6 +65,7 @@ pub struct CertificateInfo {
     pub secret: String,
     pub issuer: String,
     pub ready: bool,
+    pub not_before: Option<String>,
     pub not_after: Option<String>,
 }
 
@@ -392,6 +393,7 @@ pub async fn certificates(client: &Client, namespaces: Option<&[String]>) -> Res
                     .into_iter()
                     .flatten()
                     .any(|c| c["type"] == "Ready" && c["status"] == "True"),
+                not_before: status["notBefore"].as_str().map(str::to_string),
                 not_after: status["notAfter"].as_str().map(str::to_string),
                 namespace: certificate.metadata.namespace.unwrap_or_default(),
                 name: certificate.metadata.name.unwrap_or_default(),

@@ -1,3 +1,4 @@
+use crate::backup::service::{self as backup, Busy, Reason};
 use crate::db::DbPool;
 use crate::deployment::log;
 use crate::deployment::model::{Deployment, DeploymentStatus};
@@ -8,8 +9,9 @@ use crate::project::model::Project;
 use crate::runtime::compose::deploy_script;
 use crate::secrets;
 use crate::server::model::Server;
-use crate::server::service::{self as server_service, ssh_connect};
+use crate::server::service::{self as server_service, ssh_connect, ssh_session_long_lived};
 use crate::ssh::SshConnection;
+use crate::tray;
 use chrono::Utc;
 use std::collections::BTreeMap;
 use tauri::AppHandle;
@@ -79,6 +81,15 @@ pub async fn start(app: AppHandle, pool: DbPool, project_id: &str, kind: DeployK
     if inserted.rows_affected() == 0 {
         return Err(format!("{} is already being deployed", project.name));
     }
+    // After the deploy is recorded: a restore looks for a running deploy after it took its lock.
+    if backup::is_busy(project_id) {
+        sqlx::query("DELETE FROM deployments WHERE id = ?")
+            .bind(&deployment.id)
+            .execute(&pool)
+            .await
+            .map_err(map_err)?;
+        return Err(format!("A backup or a restore of {} is running", project.name));
+    }
 
     let deployment_id = deployment.id.clone();
     tauri::async_runtime::spawn(async move {
@@ -126,6 +137,18 @@ pub async fn write_variables(
     Ok(true)
 }
 
+/// Returns the lines for the log.
+async fn back_up(project: &Project, server: &Server) -> Result<Vec<String>, String> {
+    let _busy = Busy::start(&project.id)?;
+    // A connection of its own: a big database can be silent for longer than the deploy's allows.
+    let session = ssh_session_long_lived(server).await?;
+    let databases = backup::dump_all(&session, project, Reason::BeforeDeploy).await?;
+    if databases.is_empty() {
+        return Ok(vec!["No running database found: nothing was backed up.".to_string()]);
+    }
+    Ok(databases.iter().map(|d| format!("Backed up {} ({}).", d.name, d.service)).collect())
+}
+
 async fn run_deploy_task(
     app: AppHandle,
     pool: DbPool,
@@ -140,6 +163,7 @@ async fn run_deploy_task(
         (_, true) => format!("{} deployed", project.name),
         (_, false) => format!("{}: deploy failed", project.name),
     };
+    tray::refresh(&app).await;
     let conn = match ssh_connect(&server).await {
         Ok(conn) => conn,
         Err(e) => {
@@ -147,6 +171,7 @@ async fn run_deploy_task(
             finalize_deploy(&pool, &deployment_id, false, &msg, None).await;
             log::emit(&app, &deployment_id, &msg, true, false);
             notify::send(&app, &title(false), &msg);
+            tray::refresh(&app).await;
             return;
         }
     };
@@ -162,7 +187,23 @@ async fn run_deploy_task(
         DeployKind::Rollback(commit) => Some(commit.as_str()),
         _ => None,
     };
-    let result = match send_variables(&conn, &project).await {
+    let backed_up = if project.backup_before_deploy {
+        log::emit(&app, &deployment_id, "Backing up the databases...", false, false);
+        back_up(&project, &server).await
+    } else {
+        Ok(Vec::new())
+    };
+    let prepared = match backed_up {
+        Ok(lines) => {
+            for line in lines {
+                log::emit(&app, &deployment_id, &line, false, false);
+                log_lines.push(line);
+            }
+            send_variables(&conn, &project).await
+        }
+        Err(e) => Err(format!("nothing was deployed, because the backup before it failed. {e}")),
+    };
+    let result = match prepared {
         Ok(has_variables) => conn
             .execute_streaming(&deploy_script(&project, commit, has_variables), |chunk| {
                 for line in chunk.lines() {
@@ -194,6 +235,7 @@ async fn run_deploy_task(
     let final_msg = if success { "Deployment complete." } else { "Deployment failed." };
     log::emit(&app, &deployment_id, final_msg, true, success);
     notify::send(&app, &title(success), &format!("on {}", server.name));
+    tray::refresh(&app).await;
 }
 
 async fn finalize_deploy(pool: &DbPool, deployment_id: &str, success: bool, log: &str, commit: Option<&str>) {

@@ -13,7 +13,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
 tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -61,3 +61,20 @@ portable-pty = "0.9.0"
 tauri-plugin-dialog = "2"
 tauri-plugin-notification = "2"
 russh-sftp = "4.0.0"
+
+# Reading the end date of a site's HTTPS certificate
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+x509-parser = "0.18"
+
+# macOS opens an app once by itself; elsewhere a second start must bring back the hidden window.
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+tauri-plugin-single-instance = "2"
+
+# macOS refuses to load a procedural macro library that was stripped ("mis-aligned LINKEDIT
+# string pool"), and sqlx then does not compile.
+[profile.dev.build-override]
+strip = "none"
+
+[profile.release.build-override]
+strip = "none"

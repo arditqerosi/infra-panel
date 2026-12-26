@@ -1,11 +1,12 @@
 import { Dispatch, SetStateAction, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "@/api";
+import { RunCommandModal } from "@/components/RunCommandModal";
 import { SearchInput } from "@/components/SearchInput";
 import { knownWorkloads, type KnownWorkload } from "@/lib/knownWorkloads";
 import { isMac } from "@/lib/platform";
 import { CLUSTER_TABS } from "@/pages/cluster/tabs";
-import type { Cluster, Server } from "@/types";
+import type { Cluster, SavedCommand, Server } from "@/types";
 
 interface Item {
   id: string;
@@ -28,7 +29,7 @@ interface Props {
   onToggleTheme: () => void;
 }
 
-/** Cmd+F / Ctrl+F: go to a server, a cluster, one of its screens or a workload. */
+/** Cmd+F / Ctrl+F: go to a server, a cluster, one of its screens or a workload, or run a saved command. */
 export function CommandPalette({ open, setOpen, onToggleTheme }: Props) {
   const navigate = useNavigate();
   const [search, setSearch] = useState("");
@@ -36,6 +37,8 @@ export function CommandPalette({ open, setOpen, onToggleTheme }: Props) {
   const [servers, setServers] = useState<Server[]>([]);
   const [clusters, setClusters] = useState<Cluster[]>([]);
   const [workloads, setWorkloads] = useState<KnownWorkload[]>([]);
+  const [commands, setCommands] = useState<SavedCommand[]>([]);
+  const [running, setRunning] = useState<SavedCommand | null>(null);
   const box = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -61,6 +64,7 @@ export function CommandPalette({ open, setOpen, onToggleTheme }: Props) {
     setWorkloads(knownWorkloads());
     api.listServers().then(setServers).catch(() => {});
     api.listClusters().then(setClusters).catch(() => {});
+    api.listSavedCommands().then(setCommands).catch(() => {});
     box.current?.querySelector("input")?.focus();
   }, [open]);
 
@@ -71,12 +75,14 @@ export function CommandPalette({ open, setOpen, onToggleTheme }: Props) {
       label,
       run: () => navigate(path),
     });
+    const serverName = new Map(servers.map((s) => [s.id, s.name]));
     const clusterName = new Map(clusters.map((c) => [c.id, c.name]));
     return [
       go("Go to", "Servers", "/servers"),
       go("Go to", "Clusters", "/clusters"),
       go("Go to", "DNS", "/dns"),
       go("Go to", "Git accounts", "/git"),
+      go("Go to", "Expiry dates", "/expiry"),
       go("Action", "Add a server", "/servers/add"),
       go("Action", "Add a cluster", "/clusters/add"),
       { id: "theme", group: "Action", label: "Switch light and dark mode", run: onToggleTheme },
@@ -93,10 +99,27 @@ export function CommandPalette({ open, setOpen, onToggleTheme }: Props) {
             `/clusters/${w.clusterId}/workloads?open=${encodeURIComponent(w.id)}`,
           ),
         ),
+      // Last, so that Enter on a server's name opens the server.
+      ...commands.map((saved) => ({
+        id: `command|${saved.id}`,
+        group: "Run",
+        label: `${serverName.get(saved.server_id) ?? ""} · ${saved.name}`,
+        run: () => setRunning(saved),
+      })),
     ];
-  }, [servers, clusters, workloads, navigate, onToggleTheme]);
+  }, [servers, clusters, workloads, commands, navigate, onToggleTheme]);
 
-  if (!open) return null;
+  if (!open) {
+    // Always asks: one Enter too many in the search must not run something on a server.
+    return running ? (
+      <RunCommandModal
+        ask
+        saved={running}
+        serverName={servers.find((s) => s.id === running.server_id)?.name ?? "the server"}
+        onClose={() => setRunning(null)}
+      />
+    ) : null;
+  }
 
   const words = search.toLowerCase().split(/\s+/).filter(Boolean);
   const found = items.filter((item) => matches(item, words));

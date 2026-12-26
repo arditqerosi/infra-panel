@@ -3,6 +3,7 @@ import type {
   ActionOutput,
   Alert,
   AuditPage,
+  BackupList,
   CertificateInfo,
   Cluster,
   ClusterHealth,
@@ -11,6 +12,7 @@ import type {
   CreateProject,
   Deployment,
   ErrorPage,
+  ExpiryList,
   GitAccount,
   GitCommit,
   GitRepo,
@@ -28,10 +30,13 @@ import type {
   RunDetail,
   RunKind,
   SaveCluster,
+  SaveCommand,
+  SavedCommand,
   Scope,
   SecretInfo,
   Series,
   Server,
+  ServerHealth,
   ServiceRef,
   Snapshot,
   TunnelInfo,
@@ -99,6 +104,30 @@ export const api = {
     invoke<string[]>("set_project_env", { projectId, name, value }),
 
   listServers: () => invoke<Server[]>("list_servers"),
+  serverHealth: () => invoke<Record<string, ServerHealth>>("server_health"),
+  setServerMonitored: (serverId: string, monitored: boolean) =>
+    invoke<void>("set_server_monitored", { serverId, monitored }),
+
+  listBackups: (projectId: string) => invoke<BackupList>("list_backups", { projectId }),
+  /** Returns how many databases were backed up. */
+  backupNow: (projectId: string) => invoke<number>("backup_now", { projectId }),
+  /** Returns the backup that was made of the database just before. */
+  restoreBackup: (projectId: string, service: string, database: string, file: string) =>
+    invoke<string>("restore_backup", { projectId, service, database, file }),
+  deleteBackup: (projectId: string, service: string, database: string, file: string) =>
+    invoke<void>("delete_backup", { projectId, service, database, file }),
+
+  /** Of one server, or of all without one. */
+  listSavedCommands: (serverId?: string) => invoke<SavedCommand[]>("list_saved_commands", { serverId }),
+  saveCommand: (data: SaveCommand) => invoke<SavedCommand>("save_command", { data }),
+  deleteSavedCommand: (id: string) => invoke<void>("delete_saved_command", { id }),
+  /** `logsStop` with the same session id stops it. */
+  runSavedCommand: (id: string, sessionId: string) => invoke<void>("run_saved_command", { id, sessionId }),
+
+  listExpiry: (refresh: boolean) => invoke<ExpiryList>("list_expiry", { refresh }),
+  addWatchedSite: (address: string) => invoke<void>("add_watched_site", { address }),
+  deleteWatchedSite: (id: string) => invoke<void>("delete_watched_site", { id }),
+
   listFiles: (serverId: string, path: string) => invoke<RemoteFolder>("list_files", { serverId, path }),
   readTextFile: (serverId: string, path: string) => invoke<string>("read_text_file", { serverId, path }),
   writeTextFile: (serverId: string, path: string, original: string, contents: string) =>

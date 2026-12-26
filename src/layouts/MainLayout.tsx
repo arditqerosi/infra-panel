@@ -1,5 +1,6 @@
 import { ReactNode, useCallback, useEffect, useState } from "react";
-import { useLocation } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
+import { listen } from "@tauri-apps/api/event";
 import { api } from "@/api";
 import { Button } from "@/components/Button";
 import { CommandPalette } from "@/components/CommandPalette";
@@ -13,6 +14,7 @@ interface Props {
 
 export function MainLayout({ child }: Props) {
   const { pathname } = useLocation();
+  const navigate = useNavigate();
   const [clusters, setClusters] = useState<Cluster[]>([]);
   const [searching, setSearching] = useState(false);
   /** The sidebar on a narrow window, where it slides over the page. */
@@ -43,6 +45,14 @@ export function MainLayout({ child }: Props) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [menu]);
+
+  // An entry of the menu bar icon was chosen.
+  useEffect(() => {
+    const unlisten = listen<string>("go-to", (event) => navigate(event.payload));
+    return () => {
+      unlisten.then((stop) => stop());
+    };
+  }, [navigate]);
 
   const openCluster = clusters.find(({ id }) => pathname === `/clusters/${id}` || pathname.startsWith(`/clusters/${id}/`));
   const production = openCluster?.environment === "production";

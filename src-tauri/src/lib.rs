@@ -1,4 +1,5 @@
 mod audit;
+mod backup;
 mod cluster;
 mod cron;
 mod dataops;
@@ -7,6 +8,7 @@ mod deployment;
 mod dns;
 mod error;
 mod events;
+mod expiry;
 mod files;
 mod git;
 mod health;
@@ -17,10 +19,12 @@ mod pipeline;
 mod profile;
 mod project;
 mod runtime;
+mod saved_commands;
 mod secrets;
 mod server;
 mod session;
 mod ssh;
+mod tray;
 mod tunnel;
 
 #[cfg(test)]
@@ -66,7 +70,10 @@ fn use_login_path() {
 pub fn run() {
     #[cfg(all(target_os = "macos", not(debug_assertions)))]
     use_login_path();
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| tray::show_window(app)));
+    builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
@@ -93,13 +100,40 @@ pub fn run() {
                 clusters.clone(),
                 watches.clone(),
             ));
+            let expiry = expiry::SharedExpiry::default();
+            tauri::async_runtime::spawn(expiry::watch(
+                app.handle().clone(),
+                app.state::<db::DbPool>().inner().clone(),
+                clusters.clone(),
+                watches.clone(),
+                expiry.clone(),
+            ));
+            app.manage(expiry);
             app.manage(clusters);
             app.manage(watches);
+            let monitor = server::monitor::SharedServerMonitor::default();
+            app.manage(monitor.clone());
+            // Without an icon (a Linux desktop may have no place for one) the window closes as usual.
+            if let Err(e) = tray::create(app.handle()) {
+                eprintln!("No menu bar icon: {e}");
+            }
+            tauri::async_runtime::spawn(server::monitor::watch(
+                app.handle().clone(),
+                app.state::<db::DbPool>().inner().clone(),
+                monitor,
+            ));
             app.manage(tunnel::SharedTunnelManager::default());
             app.manage(runtime::shell::SharedShellManager::default());
             app.manage(runtime::SharedStreamRegistry::default());
             app.manage(pipeline::SharedPipelineRegistry::default());
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if tray::hide_window(window) {
+                    api.prevent_close();
+                }
+            }
         })
         .invoke_handler(tauri::generate_handler![
             server::list_servers,
@@ -115,6 +149,8 @@ pub fn run() {
             server::write_pty,
             server::resize_pty,
             server::close_pty,
+            server::monitor::server_health,
+            server::monitor::set_server_monitored,
             server::list_files,
             server::read_text_file,
             server::write_text_file,
@@ -132,6 +168,17 @@ pub fn run() {
             deployment::list_deployments,
             deployment::trigger_deploy,
             deployment::rollback_deploy,
+            backup::list_backups,
+            backup::backup_now,
+            backup::restore_backup,
+            backup::delete_backup,
+            saved_commands::list_saved_commands,
+            saved_commands::save_command,
+            saved_commands::delete_saved_command,
+            saved_commands::run_saved_command,
+            expiry::list_expiry,
+            expiry::add_watched_site,
+            expiry::delete_watched_site,
             cron::list_cronjobs,
             cron::add_cronjob,
             cron::update_cronjob,
@@ -209,6 +256,13 @@ pub fn run() {
             monitoring::list_errors,
             dataops::run_data_action,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while running tauri application")
+        .run(|_app, _event| {
+            // A click on the app in Finder or the Dock while the window is hidden.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = _event {
+                tray::show_window(_app);
+            }
+        });
 }
