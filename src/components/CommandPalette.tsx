@@ -83,6 +83,7 @@ export function CommandPalette({ open, setOpen, onToggleTheme }: Props) {
       go("Go to", "DNS", "/dns"),
       go("Go to", "Git accounts", "/git"),
       go("Go to", "Expiry dates", "/expiry"),
+      go("Go to", "Settings", "/settings"),
       go("Action", "Add a server", "/servers/add"),
       go("Action", "Add a cluster", "/clusters/add"),
       { id: "theme", group: "Action", label: "Switch light and dark mode", run: onToggleTheme },

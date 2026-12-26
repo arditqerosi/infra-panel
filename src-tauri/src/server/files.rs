@@ -98,6 +98,72 @@ pub async fn write(sftp: &SftpSession, path: &str, data: &[u8]) -> Result<(), St
     file.close().await.map_err(|e| failed(path, e))
 }
 
+/// The path of `name` in `folder`, when it is only a name.
+fn child(folder: &str, name: &str) -> Result<String, String> {
+    if name.trim().is_empty() || matches!(name, "." | "..") || name.contains(['/', '\0']) {
+        return Err(format!("'{name}' is not a valid name"));
+    }
+    Ok(join(folder, name))
+}
+
+/// Also finds a link whose target is gone.
+async fn free(sftp: &SftpSession, path: &str) -> Result<(), String> {
+    match sftp.symlink_metadata(path).await {
+        Ok(_) => Err(format!("{} already exists here", file_name(path))),
+        Err(_) => Ok(()),
+    }
+}
+
+pub async fn make_folder(sftp: &SftpSession, folder: &str, name: &str) -> Result<(), String> {
+    let path = child(folder, name)?;
+    free(sftp, &path).await?;
+    sftp.create_dir(path.as_str()).await.map_err(|e| failed(&path, e))
+}
+
+/// Gives it another name in the same folder. Never replaces something else.
+pub async fn rename(sftp: &SftpSession, path: &str, name: &str) -> Result<(), String> {
+    let folder = path.strip_suffix(file_name(path)).unwrap_or("/");
+    let target = child(folder, name)?;
+    free(sftp, &target).await?;
+    sftp.rename(path, target.as_str()).await.map_err(|e| failed(path, e))
+}
+
+/// A file, a link (never what it points to) or an empty folder.
+pub async fn remove(sftp: &SftpSession, path: &str) -> Result<(), String> {
+    let meta = sftp.symlink_metadata(path).await.map_err(|e| failed(path, e))?;
+    if !meta.file_type().is_dir() {
+        return sftp.remove_file(path).await.map_err(|e| failed(path, e));
+    }
+    if sftp.read_dir(path).await.map_err(|e| failed(path, e))?.next().is_some() {
+        return Err(format!("{} is not empty. Only an empty folder can be deleted here.", file_name(path)));
+    }
+    sftp.remove_dir(path).await.map_err(|e| failed(path, e))
+}
+
+#[tauri::command]
+pub async fn create_folder(pool: State<'_, DbPool>, server_id: String, folder: String, name: String) -> CmdResult<()> {
+    let files = open(pool.inner(), &server_id).await?;
+    let result = make_folder(&files.sftp, &folder, &name).await;
+    audit::record(pool.inner(), "server", &server_id, "create-folder", &join(&folder, &name), None, &result).await;
+    result
+}
+
+#[tauri::command]
+pub async fn rename_file(pool: State<'_, DbPool>, server_id: String, path: String, name: String) -> CmdResult<()> {
+    let files = open(pool.inner(), &server_id).await?;
+    let result = rename(&files.sftp, &path, &name).await;
+    audit::record(pool.inner(), "server", &server_id, "rename-file", &path, Some(format!("to {name}")), &result).await;
+    result
+}
+
+#[tauri::command]
+pub async fn delete_file(pool: State<'_, DbPool>, server_id: String, path: String) -> CmdResult<()> {
+    let files = open(pool.inner(), &server_id).await?;
+    let result = remove(&files.sftp, &path).await;
+    audit::record(pool.inner(), "server", &server_id, "delete-file", &path, None, &result).await;
+    result
+}
+
 #[tauri::command]
 pub async fn list_files(pool: State<'_, DbPool>, server_id: String, path: String) -> CmdResult<Folder> {
     list(&open(pool.inner(), &server_id).await?.sftp, &path).await
@@ -190,5 +256,13 @@ mod tests {
         assert_eq!(join("/", "etc"), "/etc");
         assert_eq!(join("/srv/app", ".env"), "/srv/app/.env");
         assert_eq!(file_name("/srv/app/.env"), ".env");
+    }
+
+    #[test]
+    fn a_new_name_stays_in_its_folder() {
+        assert_eq!(child("/srv/", "a b").unwrap(), "/srv/a b");
+        for bad in ["", " ", ".", "..", "a/b", "../x"] {
+            assert!(child("/srv", bad).is_err(), "{bad}");
+        }
     }
 }

@@ -10,7 +10,7 @@ use sqlx::FromRow;
 use tauri::{AppHandle, Emitter, State};
 use uuid::Uuid;
 
-#[derive(Debug, Clone, Serialize, FromRow)]
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
 pub struct SavedCommand {
     pub id: String,
     pub server_id: String,
@@ -28,6 +28,18 @@ pub struct SaveCommand {
     pub name: String,
     pub command: String,
     pub confirm: bool,
+}
+
+impl From<SavedCommand> for SaveCommand {
+    fn from(saved: SavedCommand) -> Self {
+        Self {
+            id: Some(saved.id),
+            server_id: saved.server_id,
+            name: saved.name,
+            command: saved.command,
+            confirm: saved.confirm,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]

@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { invoke } from "@tauri-apps/api/core";
-import type { Project } from "@/types";
-import { PageHeader, Button, Card, Spinner, TextField } from "@/components";
+import { api } from "@/api";
+import type { BackupSchedule, Project, Server } from "@/types";
+import { PageHeader, Button, Card, Select, Spinner, TextField } from "@/components";
 import { ProjectEnvPanel } from "@/components/ProjectEnvPanel";
 
 export function EditProjectPage() {
@@ -22,7 +23,15 @@ export function EditProjectPage() {
     environment: "",
     auto_deploy: false,
     backup_before_deploy: false,
+    backup_schedule: "" as BackupSchedule | "",
+    backup_hour: 3,
+    backup_copy_to: "",
   });
+  const [servers, setServers] = useState<Server[]>([]);
+
+  useEffect(() => {
+    api.listServers().then(setServers).catch(() => {});
+  }, []);
 
   useEffect(() => {
     async function load() {
@@ -41,6 +50,9 @@ export function EditProjectPage() {
             environment: project.environment ?? "",
             auto_deploy: project.auto_deploy,
             backup_before_deploy: project.backup_before_deploy,
+            backup_schedule: project.backup_schedule ?? "",
+            backup_hour: project.backup_hour,
+            backup_copy_to: project.backup_copy_to ?? "",
           });
         }
       } catch (e) {
@@ -70,6 +82,9 @@ export function EditProjectPage() {
           environment: form.environment.trim() || null,
           auto_deploy: form.auto_deploy && !!form.repo_url,
           backup_before_deploy: form.backup_before_deploy,
+          backup_schedule: form.backup_schedule || null,
+          backup_hour: form.backup_hour,
+          backup_copy_to: form.backup_copy_to || null,
         },
       });
       navigate(`/servers/${id}`);
@@ -221,6 +236,42 @@ export function EditProjectPage() {
               Backs up the project's databases before each deploy. If that fails, nothing is deployed. The last 10 are kept.
             </p>
           </div>
+
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Select
+              label="Scheduled backup"
+              value={form.backup_schedule}
+              onChange={(value) => setForm({ ...form, backup_schedule: value as BackupSchedule | "" })}
+              options={[
+                { value: "", label: "Off" },
+                { value: "daily", label: "Every day" },
+                { value: "weekly", label: "Every Monday" },
+              ]}
+            />
+            {form.backup_schedule && (
+              <Select
+                label="At"
+                value={String(form.backup_hour)}
+                onChange={(value) => setForm({ ...form, backup_hour: Number(value) })}
+                options={Array.from({ length: 24 }, (_, hour) => ({ value: String(hour), label: `${String(hour).padStart(2, "0")}:00` }))}
+              />
+            )}
+            <Select
+              label="Copy backups to"
+              value={form.backup_copy_to}
+              onChange={(backup_copy_to) => setForm({ ...form, backup_copy_to })}
+              options={[
+                { value: "", label: "Nowhere" },
+                { value: "local", label: "This computer" },
+                ...servers.filter((server) => server.id !== id).map((server) => ({ value: server.id, label: server.name })),
+              ]}
+            />
+          </div>
+          <p className="text-sm text-muted">
+            Scheduled backups are made while this app runs. A time that passed while the computer slept is made up for
+            when it wakes. The server keeps the last 10 scheduled backups, the copies the last 30. Scheduled backups
+            and those made by hand are copied, so a lost server does not take them with it.
+          </p>
 
           {error && (
             <div className="p-4 rounded-xl status-error">

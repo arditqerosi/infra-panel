@@ -8,7 +8,7 @@ use chrono::Utc;
 use tauri::State;
 use uuid::Uuid;
 
-fn token_account(id: &str) -> String {
+pub fn token_account(id: &str) -> String {
     format!("git:{id}:token")
 }
 
@@ -47,16 +47,21 @@ pub async fn add_git_account(
         created_at: Utc::now().to_rfc3339(),
     };
     secrets::set(&token_account(&account.id), token.as_bytes())?;
+    insert(pool.inner(), &account).await?;
+    Ok(account)
+}
+
+pub async fn insert(pool: &DbPool, account: &GitAccount) -> Result<(), String> {
     sqlx::query("INSERT INTO git_accounts (id, provider, name, login, created_at) VALUES (?, ?, ?, ?, ?)")
         .bind(&account.id)
         .bind(&account.provider)
         .bind(&account.name)
         .bind(&account.login)
         .bind(&account.created_at)
-        .execute(pool.inner())
+        .execute(pool)
         .await
         .map_err(map_err)?;
-    Ok(account)
+    Ok(())
 }
 
 #[tauri::command]

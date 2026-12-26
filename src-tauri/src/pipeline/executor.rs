@@ -161,6 +161,7 @@ mod tests {
             ssh_key_encrypted: None,
             password_encrypted: None,
             monitored: false,
+            jump_server_id: None,
             created_at: String::new(),
         }));
         assert_eq!(ssh.path("~/platform"), "\"$HOME\"/'platform'");

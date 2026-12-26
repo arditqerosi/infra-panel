@@ -8,6 +8,7 @@ use crate::health::Tracker;
 use crate::notify;
 use crate::runtime::compose::{parse_host, HOST_COMMAND};
 use crate::runtime::model::NodeUsage;
+use crate::server::history;
 use crate::server::model::Server;
 use crate::server::service;
 use crate::ssh::{shell_quote, SshSession};
@@ -26,6 +27,7 @@ const ANSWER_WITHIN: Duration = Duration::from_secs(20);
 /// failing, and the keychain would ask the person again at every look.
 const AFTER_REFUSAL: Duration = Duration::from_secs(30 * 60);
 const AT_ONCE: usize = 4;
+const CLEAN_EVERY: Duration = Duration::from_secs(60 * 60);
 
 const DISK_FULL: f64 = 90.0;
 /// A disk that was told as full counts as full until it is clearly not, so a value that moves
@@ -235,6 +237,8 @@ fn after_look(memory: &mut Memory, server: &Server, seen: &Result<String, Failur
 pub async fn watch(app: AppHandle, pool: DbPool, monitor: SharedServerMonitor) {
     let mut memories: HashMap<String, Memory> = HashMap::new();
     let mut offline = Tracker::default();
+    let mut cleaned = Instant::now();
+    history::forget_old(&pool).await;
     tokio::time::sleep(Duration::from_secs(5)).await;
     loop {
         let servers = sqlx::query_as::<_, Server>("SELECT * FROM servers WHERE monitored = 1")
@@ -287,7 +291,14 @@ pub async fn watch(app: AppHandle, pool: DbPool, monitor: SharedServerMonitor) {
                 }
                 health
             };
+            if let Some(host) = &health.host {
+                history::record(&pool, &server.id, host).await;
+            }
             monitor.health.lock().await.insert(server.id.clone(), health);
+        }
+        if cleaned.elapsed() > CLEAN_EVERY {
+            history::forget_old(&pool).await;
+            cleaned = Instant::now();
         }
         let _ = app.emit("server-health", monitor.health().await);
         tray::refresh(&app).await;
@@ -349,6 +360,7 @@ pub mod tests {
             ssh_key_encrypted: None,
             password_encrypted: None,
             monitored: true,
+            jump_server_id: None,
             created_at: String::new(),
         }
     }

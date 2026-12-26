@@ -9,6 +9,7 @@ import {
   DnsDomainPage,
   ExpiryPage,
   GitAccountsPage,
+  SettingsPage,
   ClustersPage,
   ClusterFormPage,
   ClusterLayout,
@@ -50,6 +51,7 @@ export function Routers() {
       </Route>
       <Route path="/git" element={<GitAccountsPage />} />
       <Route path="/expiry" element={<ExpiryPage />} />
+      <Route path="/settings" element={<SettingsPage />} />
       <Route path="/dns" element={<DnsPage />} />
       <Route path="/dns/:domain" element={<DnsDomainPage />} />
     </Routes>

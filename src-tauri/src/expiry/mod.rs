@@ -183,7 +183,7 @@ async fn domains(pool: &DbPool) -> Vec<ExpiryItem> {
         .unwrap_or_default();
     let mut items = Vec::new();
     for provider in providers {
-        let list = in_time(async { DnsManager::driver(&provider)?.list_domains().await }).await;
+        let list = in_time(async { DnsManager::driver(&provider.clone().unlock()?)?.list_domains().await }).await;
         match list {
             Err(e) => items.push(failed("domain", format!("dns:{}", provider.id), "Domains", &provider.name, e)),
             Ok(domains) => items.extend(domains.into_iter().filter(|d| d.expires.is_some()).map(|domain| {

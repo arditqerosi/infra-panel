@@ -13,6 +13,7 @@ import type { Backup, BackupList, Project } from "@/types";
 
 const REASONS: Record<Backup["reason"], string> = {
   manual: "by hand",
+  schedule: "on schedule",
   deploy: "before a deploy",
   restore: "before a restore",
 };
@@ -70,25 +71,47 @@ export function BackupsModal({ project, onClose }: Props) {
             {list && list.databases.length > 0
               ? `Databases: ${list.databases.map((d) => `${d.name} (${d.service})`).join(", ")}.`
               : "PostgreSQL, MySQL and MariaDB containers of this project."}{" "}
-            Backups are kept on the same server. Download the ones you cannot lose.
+            {project.backup_copy_to
+              ? "Backups made by hand or on schedule are also copied to a second place."
+              : "Backups are kept on the same server only. Set a place for copies on the project's Edit page."}
           </p>
-          <Button
-            size="sm"
-            loading={busy === "backup"}
-            disabled={!!busy || !list?.databases.length}
-            onClick={() =>
-              run("backup", async () => {
-                const count = await api.backupNow(project.id);
-                return count === 1 ? "1 database backed up." : `${count} databases backed up.`;
-              })
-            }
-          >
-            Back up now
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            {project.backup_copy_to === "local" && (
+              <Button size="sm" variant="secondary" onClick={() => api.openBackupFolder().catch((e) => setError(String(e)))}>
+                Show copies
+              </Button>
+            )}
+            <Button
+              size="sm"
+              loading={busy === "backup"}
+              disabled={!!busy || !list?.databases.length}
+              onClick={() =>
+                run("backup", async () => {
+                  const count = await api.backupNow(project.id);
+                  return count === 1 ? "1 database backed up." : `${count} databases backed up.`;
+                })
+              }
+            >
+              Back up now
+            </Button>
+          </div>
         </div>
 
         {error && <Notice kind="error">{error}</Notice>}
         {done && <Notice>{done}</Notice>}
+        {project.backup_schedule && (
+          <p className="text-sm text-muted">
+            Scheduled {project.backup_schedule === "daily" ? "every day" : "every Monday"} at{" "}
+            {String(project.backup_hour).padStart(2, "0")}:00.{" "}
+            {list?.schedule?.done_at ? `Last one ${formatTime(list.schedule.done_at)}.` : "None made yet."}
+          </p>
+        )}
+        {list?.schedule?.error && (
+          <Notice kind="error">
+            The scheduled backup of {formatTime(list.schedule.tried_at)} failed: {list.schedule.error}
+          </Notice>
+        )}
+        {list?.copies_error && <Notice kind="warning">The copies cannot be listed: {list.copies_error}</Notice>}
         {list?.databases_error && <Notice kind="warning">{list.databases_error}</Notice>}
         {list && !list.databases_error && list.databases.length === 0 && (
           <Notice kind="warning">No running database container was found in this project.</Notice>
@@ -103,6 +126,7 @@ export function BackupsModal({ project, onClose }: Props) {
                 <th className={th}>Database</th>
                 <th className={th}>Made</th>
                 <th className={th}>Size</th>
+                <th className={th}>Kept</th>
                 <th className={th} />
               </tr>
             </thead>
@@ -116,12 +140,16 @@ export function BackupsModal({ project, onClose }: Props) {
                     {formatAge(backup.at)} ago, {REASONS[backup.reason]}
                   </td>
                   <td className={td}>{formatBytes(backup.bytes)}</td>
+                  <td className={td}>
+                    {!backup.on_server ? "copy only" : backup.copied ? "server and copy" : "server"}
+                  </td>
                   <td className={`${td} text-right`}>
                     <div className="flex flex-wrap justify-end gap-1.5">
                       <Button
                         size="sm"
                         variant="secondary"
-                        disabled={!!busy}
+                        disabled={!!busy || !backup.on_server}
+                        title={backup.on_server ? undefined : "It is no longer on the server. A restore puts it back there first."}
                         onClick={() =>
                           run("download", async () =>
                             (await api.downloadFile(project.server_id, backup.path)) ? "Downloaded." : null,
@@ -183,7 +211,7 @@ export function BackupsModal({ project, onClose }: Props) {
         open={!!deleting}
         danger
         title="Delete this backup?"
-        message={deleting ? `${deleting.database} (${deleting.service}), made ${formatTime(deleting.at)}. This cannot be undone.` : ""}
+        message={deleting ? `${deleting.database} (${deleting.service}), made ${formatTime(deleting.at)}${deleting.copied ? ", with its copy" : ""}. This cannot be undone.` : ""}
         confirmText="Delete"
         onConfirm={() => {
           const backup = deleting;

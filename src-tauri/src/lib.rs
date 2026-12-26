@@ -24,8 +24,10 @@ mod secrets;
 mod server;
 mod session;
 mod ssh;
+mod transfer;
 mod tray;
 mod tunnel;
+mod updates;
 
 #[cfg(test)]
 mod live_tests;
@@ -36,7 +38,7 @@ use tauri::Manager;
 
 /// Where the database lives. `DEPLOYMENT_DATA_DIR` points a development run at a scratch folder
 /// so it never opens the real one.
-fn data_dir(app: &tauri::AppHandle) -> PathBuf {
+pub(crate) fn data_dir(app: &tauri::AppHandle) -> PathBuf {
     match std::env::var("DEPLOYMENT_DATA_DIR") {
         Ok(dir) if !dir.is_empty() => PathBuf::from(dir),
         _ => app.path().app_data_dir().expect("Failed to get app data dir"),
@@ -77,6 +79,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let app_handle = app.handle().clone();
             tauri::async_runtime::block_on(async move {
@@ -87,6 +90,12 @@ pub fn run() {
                     .await
                     .expect("Failed to initialize database");
                 server::service::migrate_credentials(&pool, &app_data_dir.join("deployment.db")).await;
+                dns::repository::migrate_credentials(&pool).await;
+                if let Err(e) = db::wipe_free_space(&pool).await {
+                    eprintln!("The database could not be rewritten: {e}");
+                }
+                server::service::init(pool.clone());
+                tauri::async_runtime::spawn(backup::schedule::watch(app_handle.clone(), pool.clone()));
                 tauri::async_runtime::spawn(deployment::auto::watch(app_handle.clone(), pool.clone()));
                 app_handle.manage(pool);
             });
@@ -151,11 +160,15 @@ pub fn run() {
             server::close_pty,
             server::monitor::server_health,
             server::monitor::set_server_monitored,
+            server::history::server_history,
             server::list_files,
             server::read_text_file,
             server::write_text_file,
             server::download_file,
             server::upload_file,
+            server::create_folder,
+            server::rename_file,
+            server::delete_file,
             project::list_projects,
             project::get_project,
             project::create_project,
@@ -172,6 +185,7 @@ pub fn run() {
             backup::backup_now,
             backup::restore_backup,
             backup::delete_backup,
+            backup::open_backup_folder,
             saved_commands::list_saved_commands,
             saved_commands::save_command,
             saved_commands::delete_saved_command,
@@ -193,6 +207,11 @@ pub fn run() {
             dns::update_dns_record,
             dns::delete_dns_record,
             files::save_text_file,
+            transfer::export_settings,
+            transfer::import_settings,
+            updates::app_version,
+            updates::check_update,
+            updates::install_update,
             health::cluster_health,
             git::list_git_accounts,
             git::add_git_account,

@@ -7,10 +7,10 @@ pub mod providers;
 pub use commands::*;
 
 use crate::db::DbPool;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
 
-#[derive(Debug, Clone, Serialize, FromRow)]
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
 pub struct GitAccount {
     pub id: String,
     /// `github`, `gitlab` or `bitbucket`

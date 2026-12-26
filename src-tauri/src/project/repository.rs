@@ -90,6 +90,12 @@ pub async fn migrate(pool: &DbPool) -> Result<()> {
         .execute(pool)
         .await
         .ok();
+    for column in ["backup_schedule TEXT", "backup_hour INTEGER NOT NULL DEFAULT 3", "backup_copy_to TEXT"] {
+        sqlx::query(&format!("ALTER TABLE projects ADD COLUMN {column}"))
+            .execute(pool)
+            .await
+            .ok();
+    }
 
     Ok(())
 }

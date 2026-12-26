@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type {
   ActionOutput,
   Alert,
+  AppUpdate,
   AuditPage,
   BackupList,
   CertificateInfo,
@@ -17,6 +18,7 @@ import type {
   GitCommit,
   GitRepo,
   ImageCheck,
+  ImportResult,
   IngressInfo,
   KubeContext,
   LoadedProfile,
@@ -108,6 +110,9 @@ export const api = {
   setServerMonitored: (serverId: string, monitored: boolean) =>
     invoke<void>("set_server_monitored", { serverId, monitored }),
 
+  serverHistory: (serverId: string, minutes: number) =>
+    invoke<Series[]>("server_history", { serverId, minutes }),
+
   listBackups: (projectId: string) => invoke<BackupList>("list_backups", { projectId }),
   /** Returns how many databases were backed up. */
   backupNow: (projectId: string) => invoke<number>("backup_now", { projectId }),
@@ -116,6 +121,8 @@ export const api = {
     invoke<string>("restore_backup", { projectId, service, database, file }),
   deleteBackup: (projectId: string, service: string, database: string, file: string) =>
     invoke<void>("delete_backup", { projectId, service, database, file }),
+
+  openBackupFolder: () => invoke<void>("open_backup_folder"),
 
   /** Of one server, or of all without one. */
   listSavedCommands: (serverId?: string) => invoke<SavedCommand[]>("list_saved_commands", { serverId }),
@@ -135,6 +142,23 @@ export const api = {
   downloadFile: (serverId: string, path: string) => invoke<boolean>("download_file", { serverId, path }),
   uploadFile: (serverId: string, folder: string, overwrite: boolean) =>
     invoke<string | null>("upload_file", { serverId, folder, overwrite }),
+
+  createFolder: (serverId: string, folder: string, name: string) =>
+    invoke<void>("create_folder", { serverId, folder, name }),
+  renameFile: (serverId: string, path: string, name: string) =>
+    invoke<void>("rename_file", { serverId, path, name }),
+  /** A file or an empty folder. */
+  deleteFile: (serverId: string, path: string) => invoke<void>("delete_file", { serverId, path }),
+
+  appVersion: () => invoke<string>("app_version"),
+  /** null = this is the newest version. */
+  checkUpdate: () => invoke<AppUpdate | null>("check_update"),
+  /** The app starts again when it is done. */
+  installUpdate: () => invoke<void>("install_update"),
+  /** Asks where to save; false = the dialog was closed. */
+  exportSettings: (passphrase: string) => invoke<boolean>("export_settings", { passphrase }),
+  /** Asks for the file; null = the dialog was closed. */
+  importSettings: (passphrase: string) => invoke<ImportResult | null>("import_settings", { passphrase }),
 
   listGitAccounts: () => invoke<GitAccount[]>("list_git_accounts"),
   addGitAccount: (provider: string, login: string, token: string) =>

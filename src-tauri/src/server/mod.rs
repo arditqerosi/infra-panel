@@ -1,4 +1,5 @@
 pub mod files;
+pub mod history;
 pub use files::*;
 pub mod commands;
 pub mod model;

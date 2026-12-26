@@ -551,6 +551,9 @@ ddd444\twatchtower\tcontainrrr/watchtower\trunning\tUp 5 days\t\t\t\t\n";
             discovered: false,
             environment: None,
             backup_before_deploy: false,
+            backup_schedule: None,
+            backup_hour: 3,
+            backup_copy_to: None,
             created_at: String::new(),
         };
         assert_eq!(

@@ -1,9 +1,10 @@
 use crate::db::DbPool;
 use crate::dns::driver::{DnsRecord, Domain};
-use crate::dns::model::{CreateDnsProvider, DnsProvider};
-use crate::dns::repository::fetch_provider;
+use crate::dns::model::{account, CreateDnsProvider, DnsProvider};
+use crate::dns::repository::{self, fetch_provider};
 use crate::dns::service::DnsManager;
 use crate::error::{map_err, CmdResult};
+use crate::secrets;
 use chrono::Utc;
 use tauri::State;
 use uuid::Uuid;
@@ -21,28 +22,19 @@ pub async fn create_dns_provider(
     payload: CreateDnsProvider,
     pool: State<'_, DbPool>,
 ) -> CmdResult<DnsProvider> {
-    let id = Uuid::new_v4().to_string();
-    let now = Utc::now().to_rfc3339();
-    sqlx::query(
-        "INSERT INTO dns_providers (id, name, provider, api_key, api_secret, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-    )
-    .bind(&id)
-    .bind(&payload.name)
-    .bind(&payload.provider)
-    .bind(&payload.api_key)
-    .bind(&payload.api_secret)
-    .bind(&now)
-    .execute(&*pool)
-    .await
-    .map_err(map_err)?;
-    Ok(DnsProvider {
-        id,
+    let mut provider = DnsProvider {
+        id: Uuid::new_v4().to_string(),
         name: payload.name,
         provider: payload.provider,
-        api_key: payload.api_key,
-        api_secret: payload.api_secret,
-        created_at: now,
-    })
+        api_key: payload.api_key.trim().to_string(),
+        api_secret: payload.api_secret.trim().to_string(),
+        created_at: Utc::now().to_rfc3339(),
+    };
+    // Refuses an unknown provider before anything is saved.
+    DnsManager::driver(&provider)?;
+    provider.stash();
+    repository::insert(&pool, &provider).await?;
+    Ok(provider)
 }
 
 #[tauri::command]
@@ -52,7 +44,7 @@ pub async fn delete_dns_provider(id: String, pool: State<'_, DbPool>) -> CmdResu
         .execute(&*pool)
         .await
         .map_err(map_err)?;
-    Ok(())
+    secrets::delete(&account(&id))
 }
 
 #[tauri::command]
@@ -86,14 +78,13 @@ pub async fn add_dns_record(
 pub async fn update_dns_record(
     provider_id: String,
     domain: String,
-    record_type: String,
-    name: String,
+    original: DnsRecord,
     record: DnsRecord,
     pool: State<'_, DbPool>,
 ) -> CmdResult<()> {
     let provider = fetch_provider(&provider_id, &pool).await?;
     DnsManager::driver(&provider)?
-        .update_record(&domain, &record_type, &name, record)
+        .update_record(&domain, &original, record)
         .await
 }
 
@@ -101,12 +92,11 @@ pub async fn update_dns_record(
 pub async fn delete_dns_record(
     provider_id: String,
     domain: String,
-    record_type: String,
-    name: String,
+    original: DnsRecord,
     pool: State<'_, DbPool>,
 ) -> CmdResult<()> {
     let provider = fetch_provider(&provider_id, &pool).await?;
     DnsManager::driver(&provider)?
-        .delete_record(&domain, &record_type, &name)
+        .delete_record(&domain, &original)
         .await
 }

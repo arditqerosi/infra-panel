@@ -7,6 +7,7 @@ export { DnsPage } from "@/pages/DnsPage";
 export { DnsDomainPage } from "@/pages/DnsDomainPage";
 export { ExpiryPage } from "@/pages/ExpiryPage";
 export { GitAccountsPage } from "@/pages/GitAccountsPage";
+export { SettingsPage } from "@/pages/SettingsPage";
 export { ClustersPage } from "@/pages/cluster/ClustersPage";
 export { ClusterFormPage } from "@/pages/cluster/ClusterFormPage";
 export { ClusterLayout } from "@/pages/cluster/ClusterLayout";

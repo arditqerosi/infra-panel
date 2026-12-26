@@ -1,3 +1,4 @@
+use crate::backup::schedule;
 use crate::db::DbPool;
 use crate::error::{map_err, CmdResult};
 use crate::project::model::{CreateProject, DiscoveredProject, Project, UpdateProject};
@@ -72,6 +73,9 @@ pub async fn create_project(
         discovered: is_discovered,
         environment: data.environment,
         backup_before_deploy: false,
+        backup_schedule: None,
+        backup_hour: 3,
+        backup_copy_to: None,
         created_at: now,
     })
 }
@@ -86,8 +90,12 @@ pub async fn update_project(pool: State<'_, DbPool>, data: UpdateProject) -> Cmd
         .ok_or_else(|| "Project not found".to_string())?;
     let branch = data.branch.unwrap_or(existing.branch);
     let compose_file = data.compose_file.unwrap_or(existing.compose_file);
+    schedule::check(data.backup_schedule.as_deref(), data.backup_hour)?;
+    if data.backup_copy_to.as_deref() == Some(existing.server_id.as_str()) {
+        return Err("Copies on the project's own server would be lost with it. Choose another place.".to_string());
+    }
 
-    sqlx::query("UPDATE projects SET name = ?, repo_url = ?, branch = ?, deploy_path = ?, compose_file = ?, pre_deploy = ?, post_deploy = ?, environment = ?, auto_deploy = ?, backup_before_deploy = ? WHERE id = ?")
+    sqlx::query("UPDATE projects SET name = ?, repo_url = ?, branch = ?, deploy_path = ?, compose_file = ?, pre_deploy = ?, post_deploy = ?, environment = ?, auto_deploy = ?, backup_before_deploy = ?, backup_schedule = ?, backup_hour = ?, backup_copy_to = ? WHERE id = ?")
         .bind(&data.name)
         .bind(&data.repo_url)
         .bind(&branch)
@@ -98,10 +106,16 @@ pub async fn update_project(pool: State<'_, DbPool>, data: UpdateProject) -> Cmd
         .bind(&data.environment)
         .bind(data.auto_deploy)
         .bind(data.backup_before_deploy)
+        .bind(&data.backup_schedule)
+        .bind(data.backup_hour)
+        .bind(&data.backup_copy_to)
         .bind(&data.id)
         .execute(pool.inner())
         .await
         .map_err(map_err)?;
+    if (&data.backup_schedule, data.backup_hour) != (&existing.backup_schedule, existing.backup_hour) {
+        schedule::start_from_now(pool.inner(), &data.id).await?;
+    }
 
     Ok(Project {
         id: data.id,
@@ -117,6 +131,9 @@ pub async fn update_project(pool: State<'_, DbPool>, data: UpdateProject) -> Cmd
         discovered: existing.discovered,
         environment: data.environment,
         backup_before_deploy: data.backup_before_deploy,
+        backup_schedule: data.backup_schedule,
+        backup_hour: data.backup_hour,
+        backup_copy_to: data.backup_copy_to,
         created_at: existing.created_at,
     })
 }

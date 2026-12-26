@@ -40,6 +40,7 @@ pub enum Reason {
     Manual,
     BeforeDeploy,
     BeforeRestore,
+    Schedule,
 }
 
 impl Reason {
@@ -48,6 +49,7 @@ impl Reason {
             Reason::Manual => "manual",
             Reason::BeforeDeploy => "deploy",
             Reason::BeforeRestore => "restore",
+            Reason::Schedule => "schedule",
         }
     }
 }
@@ -60,9 +62,18 @@ pub struct Backup {
     /// On the server, for a download.
     pub path: String,
     pub at: String,
-    /// `manual`, `deploy` (before one) or `restore` (before one)
+    /// `manual`, `schedule`, `deploy` (before one) or `restore` (before one)
     pub reason: String,
     pub bytes: u64,
+    /// False for one that is only left as a copy.
+    pub on_server: bool,
+    pub copied: bool,
+}
+
+impl Backup {
+    pub fn same_as(&self, other: &Backup) -> bool {
+        self.file == other.file && self.service == other.service && self.database == other.database
+    }
 }
 
 /// A name that is safe as a folder and inside a command.
@@ -72,7 +83,7 @@ fn plain(name: &str) -> bool {
         && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
 }
 
-fn checked<'a>(what: &str, name: &'a str) -> Result<&'a str, String> {
+pub(super) fn checked<'a>(what: &str, name: &'a str) -> Result<&'a str, String> {
     if plain(name) {
         Ok(name)
     } else {
@@ -85,7 +96,7 @@ fn parse_file(file: &str) -> Option<(String, String)> {
     let stem = file.strip_suffix(".dump").or_else(|| file.strip_suffix(".sql.gz"))?;
     let (at, reason) = stem.split_once('-')?;
     let at = chrono::NaiveDateTime::parse_from_str(at, "%Y%m%dT%H%M%S%3fZ").ok()?.and_utc();
-    matches!(reason, "manual" | "deploy" | "restore").then(|| (at.to_rfc3339(), reason.to_string()))
+    matches!(reason, "manual" | "schedule" | "deploy" | "restore").then(|| (at.to_rfc3339(), reason.to_string()))
 }
 
 /// Projects with a backup or a restore going on, in this app.
@@ -114,11 +125,16 @@ impl Drop for Busy {
     }
 }
 
+/// Any project at all.
+pub fn any_busy() -> bool {
+    busy_projects().lock().is_ok_and(|busy| !busy.is_empty())
+}
+
 pub fn is_busy(project_id: &str) -> bool {
     busy_projects().lock().is_ok_and(|busy| busy.contains(project_id))
 }
 
-async fn run(session: &SshSession, script: &str) -> Result<String, String> {
+pub(super) async fn run(session: &SshSession, script: &str) -> Result<String, String> {
     let output = session
         .execute_full(&format!("sh -c {}", shell_quote(script)))
         .await
@@ -221,7 +237,7 @@ pub async fn databases(session: &SshSession, project: &Project) -> Result<Vec<Da
     Ok(found)
 }
 
-fn folder(project_id: &str, service: &str, database: &str) -> String {
+pub(super) fn folder(project_id: &str, service: &str, database: &str) -> String {
     format!("\"$HOME\"/{ROOT}/{project_id}/{service}/{database}")
 }
 
@@ -259,7 +275,7 @@ exec "$dump" -u "$u" $gtid --single-transaction --no-tablespaces --routines --ev
 }
 
 /// Removes the oldest of the backups the app made by itself for this reason.
-async fn thin_out(session: &SshSession, project_id: &str, database: &Database, reason: Reason) {
+pub(super) async fn thin_out(session: &SshSession, project_id: &str, database: &Database, reason: Reason) {
     let script = format!(
         "cd {} && ls -1 | grep -- '-{}\\.' | grep -v 'part$' | sort -r | tail -n +{} | while read -r old; do rm -f -- \"$old\"; done",
         folder(project_id, &database.service, &database.name),
@@ -282,7 +298,7 @@ pub async fn dump_all(session: &SshSession, project: &Project, reason: Reason) -
     Ok(databases)
 }
 
-fn parse_list(output: &str) -> Vec<Backup> {
+pub(super) fn parse_list(output: &str) -> Vec<Backup> {
     let mut lines = output.lines();
     let Some(root) = lines.next() else { return Vec::new() };
     let mut backups: Vec<Backup> = lines
@@ -300,11 +316,17 @@ fn parse_list(output: &str) -> Vec<Backup> {
                 at,
                 reason,
                 bytes: bytes.parse().ok()?,
+                on_server: true,
+                copied: false,
             })
         })
         .collect();
-    backups.sort_by(|a, b| b.at.cmp(&a.at).then_with(|| a.path.cmp(&b.path)));
+    sort(&mut backups);
     backups
+}
+
+pub(super) fn sort(backups: &mut [Backup]) {
+    backups.sort_by(|a, b| b.at.cmp(&a.at).then_with(|| a.path.cmp(&b.path)));
 }
 
 /// Newest first.
@@ -320,15 +342,20 @@ pub async fn list(session: &SshSession, project_id: &str) -> Result<Vec<Backup>,
     Ok(parse_list(&output))
 }
 
-/// The backup as a path the shell can use, once every part of it was checked.
-fn backup_path(project_id: &str, service: &str, database: &str, file: &str) -> Result<String, String> {
+/// Where a backup is under the folder of all backups, once every part of it was checked.
+pub(super) fn relative(project_id: &str, service: &str, database: &str, file: &str) -> Result<String, String> {
     checked("project", project_id)?;
     checked("service", service)?;
     checked("database", database)?;
     if !plain(file) || parse_file(file).is_none() {
         return Err(format!("'{file}' is not a backup"));
     }
-    Ok(format!("{}/{file}", folder(project_id, service, database)))
+    Ok(format!("{project_id}/{service}/{database}/{file}"))
+}
+
+/// The backup as a path the shell can use.
+pub(super) fn backup_path(project_id: &str, service: &str, database: &str, file: &str) -> Result<String, String> {
+    Ok(format!("\"$HOME\"/{ROOT}/{}", relative(project_id, service, database, file)?))
 }
 
 pub async fn delete(session: &SshSession, project_id: &str, service: &str, database: &str, file: &str) -> Result<(), String> {

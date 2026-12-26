@@ -9,6 +9,8 @@ export interface Server {
   auth_type: AuthType;
   /** Checked in the background. */
   monitored: boolean;
+  /** The server this one is reached through. */
+  jump_server_id: string | null;
   created_at: string;
 }
 
@@ -21,7 +23,10 @@ export interface CreateServer {
   ssh_private_key?: string;
   key_passphrase?: string;
   password?: string;
+  jump_server_id?: string;
 }
+
+export type BackupSchedule = "daily" | "weekly";
 
 export interface Project {
   id: string;
@@ -37,6 +42,11 @@ export interface Project {
   discovered: boolean;
   environment?: string | null;
   backup_before_deploy: boolean;
+  backup_schedule: BackupSchedule | null;
+  /** 0–23, this computer's clock */
+  backup_hour: number;
+  /** `local` or a server's id */
+  backup_copy_to: string | null;
   created_at: string;
 }
 
@@ -64,6 +74,9 @@ export interface UpdateProject {
   environment?: string;
   auto_deploy: boolean;
   backup_before_deploy: boolean;
+  backup_schedule: BackupSchedule | null;
+  backup_hour: number;
+  backup_copy_to: string | null;
 }
 
 export interface DiscoveredProject {
@@ -77,8 +90,6 @@ export interface DnsProvider {
   id: string;
   name: string;
   provider: string;
-  api_key: string;
-  api_secret: string;
   created_at: string;
 }
 
@@ -97,6 +108,7 @@ export interface Domain {
 }
 
 export interface DnsRecord {
+  id?: string | null;
   record_type: string;
   name: string;
   data: string;
@@ -623,14 +635,36 @@ export interface Backup {
   file: string;
   path: string;
   at: string;
-  reason: "manual" | "deploy" | "restore";
+  reason: "manual" | "schedule" | "deploy" | "restore";
   bytes: number;
+  /** false = only left as a copy */
+  on_server: boolean;
+  copied: boolean;
 }
 
 export interface BackupList {
   databases: ProjectDatabase[];
   databases_error: string | null;
   backups: Backup[];
+  copies_error: string | null;
+  schedule: {
+    since: string;
+    tried_at: string | null;
+    done_at: string | null;
+    error: string | null;
+  } | null;
+}
+
+export interface AppUpdate {
+  version: string;
+  notes: string | null;
+}
+
+export interface ImportResult {
+  added: number;
+  skipped: number;
+  auto_deploy_off: string[];
+  errors: string[];
 }
 
 export interface SavedCommand {

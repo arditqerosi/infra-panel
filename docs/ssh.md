@@ -9,27 +9,32 @@ SSH connections are handled via the `russh` library (async, pure Rust).
 Used for single command execution. Opens a new channel per command.
 
 ```
-SshConnection::connect_with_key(host, port, username, key) → SshConnection
-SshConnection::connect_with_password(host, port, username, password) → SshConnection
+server::service::ssh_connect(server) → SshConnection
 connection.execute(command) → String
 connection.test_connection() → String
 ```
 
-Used by: `test_server_connection`, `discover_projects`, `trigger_deploy`, `execute_command` (fallback)
+Used by: `test_server_connection`, `discover_projects`, `trigger_deploy`, `execute_command` (when no session exists)
 
 ### SshSession (persistent shell)
 
 Maintains a persistent shell channel for interactive command execution. Uses marker-based output extraction.
 
 ```
-SshSession::connect_with_key(...) → SshSession
-SshSession::connect_with_password(...) → SshSession
+server::service::ssh_session(server) → SshSession
+server::service::ssh_session_long_lived(server) → SshSession   # Keepalives, for tunnels and terminals
 session.start_shell() → ()           # Opens PTY with "dumb" terminal
 session.send_command(cmd) → String    # Wraps with markers, extracts output
 session.execute(cmd) → String         # One-shot channel (same as SshConnection)
 ```
 
 Used by: `connect_server`, `execute_command` (when session exists)
+
+`execute_command` never sends a command a second time: when the session fails after sending, the command may have run.
+
+### Jump servers
+
+A server with a `jump_server_id` is reached through that server: `SshSession::connect` opens a forwarded connection on the jump server's session and signs in inside it. Jump servers can be chained (4 at most). A host key behind a jump server is remembered as `host@jumphost:port`, because private addresses repeat between networks.
 
 ### PtySession (interactive terminal)
 

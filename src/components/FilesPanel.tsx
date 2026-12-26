@@ -23,12 +23,14 @@ function parent(path: string): string {
   return path.slice(0, path.lastIndexOf("/")) || "/";
 }
 
-/** The server's files over SFTP: look around, edit a text file, download, upload. */
+/** The server's files over SFTP: look around, edit a text file, download, upload, rename, delete. */
 export function FilesPanel({ serverId }: { serverId: string }) {
   const [folder, setFolder] = useState<RemoteFolder | null>(null);
   const [path, setPath] = useState("");
   const [file, setFile] = useState<OpenFile | null>(null);
   const [replace, setReplace] = useState(false);
+  const [naming, setNaming] = useState<{ entry: FileEntry | null; name: string } | null>(null);
+  const [deleting, setDeleting] = useState<FileEntry | null>(null);
   const [discarding, setDiscarding] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -72,6 +74,17 @@ export function FilesPanel({ serverId }: { serverId: string }) {
     });
   }
 
+  /** Makes a folder, or renames the entry the dialog was opened for. */
+  function saveName(current: { entry: FileEntry | null; name: string }, inFolder: string) {
+    run(async () => {
+      if (current.entry) await api.renameFile(serverId, current.entry.path, current.name);
+      else await api.createFolder(serverId, inFolder, current.name);
+      setNaming(null);
+      await show(inFolder);
+      setDone(current.entry ? `Renamed ${current.entry.name} to ${current.name}` : `Created ${current.name}`);
+    });
+  }
+
   if (!folder) {
     return (
       <div>
@@ -104,6 +117,9 @@ export function FilesPanel({ serverId }: { serverId: string }) {
           Go
         </Button>
         <SearchInput className="w-44" placeholder="Filter" value={pages.search} onChange={pages.setSearch} />
+        <Button variant="secondary" disabled={busy} onClick={() => setNaming({ entry: null, name: "" })}>
+          New folder
+        </Button>
         <Button
           variant="secondary"
           active={replace}
@@ -126,7 +142,7 @@ export function FilesPanel({ serverId }: { serverId: string }) {
           Upload
         </Button>
       </form>
-      {error && !file && <Notice kind="error">{error}</Notice>}
+      {error && !file && !naming && <Notice kind="error">{error}</Notice>}
       {done && <Notice>{done}</Notice>}
       <Card className="mt-3 overflow-x-auto">
         <table className="w-full">
@@ -151,20 +167,28 @@ export function FilesPanel({ serverId }: { serverId: string }) {
                 <td className={td}>{entry.modified ? formatTime(new Date(entry.modified * 1000).toISOString()) : "–"}</td>
                 <td className={`${td} font-mono text-xs`}>{entry.permissions?.toString(8).padStart(3, "0") ?? "–"}</td>
                 <td className={`${td} text-right`}>
-                  {!entry.is_dir && (
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      disabled={busy}
-                      onClick={() =>
-                        run(async () => {
-                          if (await api.downloadFile(serverId, entry.path)) setDone(`Downloaded ${entry.name}`);
-                        })
-                      }
-                    >
-                      Download
+                  <div className="flex flex-wrap justify-end gap-1.5">
+                    {!entry.is_dir && (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        disabled={busy}
+                        onClick={() =>
+                          run(async () => {
+                            if (await api.downloadFile(serverId, entry.path)) setDone(`Downloaded ${entry.name}`);
+                          })
+                        }
+                      >
+                        Download
+                      </Button>
+                    )}
+                    <Button size="sm" variant="secondary" disabled={busy} onClick={() => setNaming({ entry, name: entry.name })}>
+                      Rename
                     </Button>
-                  )}
+                    <Button size="sm" variant="danger" disabled={busy} onClick={() => setDeleting(entry)}>
+                      Delete
+                    </Button>
+                  </div>
                 </td>
               </tr>
             ))}
@@ -197,6 +221,47 @@ export function FilesPanel({ serverId }: { serverId: string }) {
           </div>
         </Modal>
       )}
+      {naming && (
+        <Modal
+          title={naming.entry ? `Rename ${naming.entry.name}` : "New folder"}
+          onClose={() => {
+            setNaming(null);
+            setError(null);
+          }}
+        >
+          <form
+            className="flex flex-col gap-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              saveName(naming, folder.path);
+            }}
+          >
+            {error && <Notice kind="error">{error}</Notice>}
+            <TextField label="Name" mono required value={naming.name} onChange={(name) => setNaming({ ...naming, name })} />
+            <Button type="submit" className="self-end" loading={busy} disabled={!naming.name.trim() || naming.name === naming.entry?.name}>
+              {naming.entry ? "Rename" : "Create"}
+            </Button>
+          </form>
+        </Modal>
+      )}
+      <ConfirmModal
+        open={!!deleting}
+        danger
+        title={`Delete ${deleting?.name}?`}
+        message={`${deleting?.path} is deleted on the server. This cannot be undone.${deleting?.is_dir ? " Only an empty folder can be deleted." : ""}`}
+        confirmText="Delete"
+        onConfirm={() => {
+          const entry = deleting;
+          setDeleting(null);
+          if (!entry) return;
+          run(async () => {
+            await api.deleteFile(serverId, entry.path);
+            await show(folder.path);
+            setDone(`Deleted ${entry.name}`);
+          });
+        }}
+        onCancel={() => setDeleting(null)}
+      />
       <ConfirmModal
         open={discarding}
         danger

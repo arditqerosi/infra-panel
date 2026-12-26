@@ -11,6 +11,9 @@ pub struct Domain {
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct DnsRecord {
+    /// The provider's own id, when it has one. GoDaddy finds a record by type and name.
+    #[serde(default)]
+    pub id: Option<String>,
     pub record_type: String,
     pub name: String,
     pub data: String,
@@ -23,13 +26,7 @@ pub trait DnsDriver: Send + Sync {
     async fn list_domains(&self) -> Result<Vec<Domain>, String>;
     async fn list_records(&self, domain: &str) -> Result<Vec<DnsRecord>, String>;
     async fn add_record(&self, domain: &str, record: DnsRecord) -> Result<(), String>;
-    async fn update_record(
-        &self,
-        domain: &str,
-        record_type: &str,
-        name: &str,
-        record: DnsRecord,
-    ) -> Result<(), String>;
-    async fn delete_record(&self, domain: &str, record_type: &str, name: &str)
-        -> Result<(), String>;
+    /// `original` is the record as it was listed.
+    async fn update_record(&self, domain: &str, original: &DnsRecord, record: DnsRecord) -> Result<(), String>;
+    async fn delete_record(&self, domain: &str, original: &DnsRecord) -> Result<(), String>;
 }

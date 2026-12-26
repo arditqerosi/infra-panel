@@ -1,5 +1,6 @@
 use crate::dns::driver::DnsDriver;
 use crate::dns::model::DnsProvider;
+use crate::dns::providers::cloudflare::CloudflareDriver;
 use crate::dns::providers::godaddy::GoDaddyDriver;
 
 pub struct DnsManager;
@@ -11,6 +12,7 @@ impl DnsManager {
                 &provider.api_key,
                 &provider.api_secret,
             ))),
+            "cloudflare" => Ok(Box::new(CloudflareDriver::new(&provider.api_secret)?)),
             other => Err(format!("Unknown DNS provider: {}", other)),
         }
     }

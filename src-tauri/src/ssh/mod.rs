@@ -5,6 +5,7 @@ use russh::keys::key::PrivateKeyWithHashAlg;
 use russh::{Channel, ChannelMsg};
 use std::sync::Arc;
 use std::time::Duration;
+use tokio::io::AsyncWriteExt;
 
 pub mod known_hosts;
 
@@ -111,14 +112,27 @@ pub struct CommandOutput {
 pub struct SshSession {
     handle: client::Handle<SshHandler>,
     shell_channel: Option<Channel<client::Msg>>,
+    /// The jump server's connection lives as long as the one that goes through it.
+    _via: Option<Box<SshSession>>,
 }
 
-async fn connect_handle(
-    host: &str,
-    port: u16,
-    long_lived: bool,
-) -> Result<client::Handle<SshHandler>> {
-    let config = if long_lived {
+#[derive(Clone, Copy)]
+pub enum Login<'a> {
+    /// A private key without a passphrase, as PEM text.
+    Key(&'a str),
+    Password(&'a str),
+}
+
+pub struct Target<'a> {
+    pub host: &'a str,
+    pub port: u16,
+    pub username: &'a str,
+    /// The name its host key is remembered under.
+    pub known_as: &'a str,
+}
+
+fn client_config(long_lived: bool) -> client::Config {
+    if long_lived {
         // A tunnel or a terminal can sit idle for hours: keepalives hold it open and detect a dead server.
         client::Config {
             inactivity_timeout: None,
@@ -131,102 +145,45 @@ async fn connect_handle(
             inactivity_timeout: Some(Duration::from_secs(300)),
             ..<_>::default()
         }
-    };
-
-    let config = Arc::new(config);
-    let handler = SshHandler {
-        host: host.to_string(),
-        port,
-    };
-
-    let session = client::connect(config, (host, port), handler).await?;
-    Ok(session)
+    }
 }
 
 impl SshSession {
-    pub async fn connect_with_key(
-        host: &str,
-        port: u16,
-        username: &str,
-        private_key_pem: &str,
-    ) -> Result<Self> {
-        Self::connect_key(host, port, username, private_key_pem, false).await
-    }
-
-    pub async fn connect_long_lived_with_key(
-        host: &str,
-        port: u16,
-        username: &str,
-        private_key_pem: &str,
-    ) -> Result<Self> {
-        Self::connect_key(host, port, username, private_key_pem, true).await
-    }
-
-    async fn connect_key(
-        host: &str,
-        port: u16,
-        username: &str,
-        private_key_pem: &str,
-        long_lived: bool,
-    ) -> Result<Self> {
-        let key_pair = russh_keys::decode_secret_key(private_key_pem, None)?;
-
-        let mut handle = connect_handle(host, port, long_lived).await?;
-
-        let auth_res = handle
-            .authenticate_publickey(
-                username,
-                PrivateKeyWithHashAlg::new(Arc::new(key_pair), None)
-                    .map_err(|e| anyhow!("{}", e))?,
-            )
-            .await?;
-
-        if !auth_res {
+    /// `via` is a signed-in jump server the connection goes through. This server's own sign-in
+    /// and encryption run inside it, so the jump server cannot read what passes.
+    pub async fn connect(target: Target<'_>, login: Login<'_>, long_lived: bool, via: Option<SshSession>) -> Result<Self> {
+        // Before anything is sent: a broken key is no reason to connect.
+        let key = match login {
+            Login::Key(pem) => {
+                let key = Arc::new(russh_keys::decode_secret_key(pem, None)?);
+                Some(PrivateKeyWithHashAlg::new(key, None).map_err(|e| anyhow!("{}", e))?)
+            }
+            Login::Password(_) => None,
+        };
+        let config = Arc::new(client_config(long_lived));
+        let handler = SshHandler {
+            host: target.known_as.to_string(),
+            port: target.port,
+        };
+        let mut handle = match &via {
+            None => client::connect(config, (target.host, target.port), handler).await?,
+            Some(jump) => {
+                let stream = jump.open_direct_tcpip(target.host, target.port).await?;
+                client::connect_stream(config, stream, handler).await?
+            }
+        };
+        let accepted = match (key, login) {
+            (Some(key), _) => handle.authenticate_publickey(target.username, key).await?,
+            (None, Login::Password(password)) => handle.authenticate_password(target.username, password).await?,
+            (None, Login::Key(_)) => false,
+        };
+        if !accepted {
             return Err(anyhow!("Authentication failed"));
         }
-
         Ok(Self {
             handle,
             shell_channel: None,
-        })
-    }
-
-    pub async fn connect_with_password(
-        host: &str,
-        port: u16,
-        username: &str,
-        password: &str,
-    ) -> Result<Self> {
-        Self::connect_password(host, port, username, password, false).await
-    }
-
-    pub async fn connect_long_lived_with_password(
-        host: &str,
-        port: u16,
-        username: &str,
-        password: &str,
-    ) -> Result<Self> {
-        Self::connect_password(host, port, username, password, true).await
-    }
-
-    async fn connect_password(
-        host: &str,
-        port: u16,
-        username: &str,
-        password: &str,
-        long_lived: bool,
-    ) -> Result<Self> {
-        let mut handle = connect_handle(host, port, long_lived).await?;
-
-        let auth_res = handle.authenticate_password(username, password).await?;
-
-        if !auth_res {
-            return Err(anyhow!("Authentication failed"));
-        }
-
-        Ok(Self {
-            handle,
-            shell_channel: None,
+            _via: via.map(Box::new),
         })
     }
 
@@ -448,6 +405,68 @@ impl SshSession {
         })
     }
 
+    /// Writes what a command prints to `output` as it arrives, so its size does not matter.
+    pub async fn execute_to<W>(&self, command: &str, output: &mut W) -> Result<()>
+    where
+        W: tokio::io::AsyncWrite + Unpin,
+    {
+        let mut channel = self.handle.channel_open_session().await?;
+        channel.exec(true, command).await?;
+        let mut stderr = Vec::new();
+        let mut status = None;
+        while let Some(msg) = channel.wait().await {
+            match msg {
+                ChannelMsg::Data { ref data } => output.write_all(data).await?,
+                ChannelMsg::ExtendedData { ref data, .. } => stderr.extend_from_slice(data),
+                ChannelMsg::ExitStatus { exit_status } => status = Some(exit_status),
+                _ => {}
+            }
+        }
+        output.flush().await?;
+        finished(status, &stderr)
+    }
+
+    /// Gives a command `input` as its standard input while it is read.
+    pub async fn execute_from<R>(&self, command: &str, input: &mut R) -> Result<()>
+    where
+        R: tokio::io::AsyncRead + Unpin,
+    {
+        let mut channel = self.handle.channel_open_session().await?;
+        channel.exec(true, command).await?;
+        let mut writer = channel.make_writer();
+        let send = async move {
+            tokio::io::copy(input, &mut writer).await?;
+            writer.shutdown().await
+        };
+        tokio::pin!(send);
+        let mut sent = false;
+        let mut not_sent = None;
+        let mut stderr = Vec::new();
+        let mut status = None;
+        loop {
+            // Both at once: a command that ends early (a full disk) stops taking input, and
+            // sending would wait for it for ever.
+            tokio::select! {
+                result = &mut send, if !sent => {
+                    sent = true;
+                    if let Err(e) = result {
+                        // The command still says why, if it was the one that stopped.
+                        not_sent = Some(e);
+                        let _ = channel.eof().await;
+                    }
+                }
+                msg = channel.wait() => match msg {
+                    Some(ChannelMsg::ExtendedData { ref data, .. }) => stderr.extend_from_slice(data),
+                    Some(ChannelMsg::ExitStatus { exit_status }) => status = Some(exit_status),
+                    Some(_) => {}
+                    None => break,
+                },
+            }
+        }
+        finished(status, &stderr)?;
+        not_sent.map_or(Ok(()), |e| Err(e.into()))
+    }
+
     /// Like `execute_streaming`, for commands that never end by themselves (`docker logs -f`).
     /// The command runs in a terminal so the server stops it when the channel closes.
     /// Returns its exit status when it ended by itself.
@@ -490,32 +509,28 @@ impl SshSession {
 
 }
 
+/// No exit status means that the connection ended first.
+fn finished(status: Option<u32>, stderr: &[u8]) -> Result<()> {
+    let error = String::from_utf8_lossy(stderr);
+    match status {
+        Some(0) => Ok(()),
+        None => Err(anyhow!("The connection ended before the command did")),
+        Some(status) if error.trim().is_empty() => Err(anyhow!("Command exited with status {status}")),
+        Some(_) => Err(anyhow!("{}", error.trim())),
+    }
+}
+
 pub struct SshConnection {
     session: SshSession,
 }
 
+impl From<SshSession> for SshConnection {
+    fn from(session: SshSession) -> Self {
+        Self { session }
+    }
+}
+
 impl SshConnection {
-    pub async fn connect_with_key(
-        host: &str,
-        port: u16,
-        username: &str,
-        private_key_pem: &str,
-    ) -> Result<Self> {
-        let session = SshSession::connect_with_key(host, port, username, private_key_pem).await?;
-        Ok(Self { session })
-    }
-
-    pub async fn connect_with_password(
-        host: &str,
-        port: u16,
-        username: &str,
-        password: &str,
-    ) -> Result<Self> {
-        let session =
-            SshSession::connect_with_password(host, port, username, password).await?;
-        Ok(Self { session })
-    }
-
     pub async fn test_connection(&self) -> Result<String> {
         self.session.test_connection().await
     }

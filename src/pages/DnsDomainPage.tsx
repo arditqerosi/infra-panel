@@ -22,17 +22,19 @@ const emptyRecord = (): DnsRecord => ({
   priority: undefined,
 });
 
+const recordKey = (record: DnsRecord) => record.id ?? `${record.record_type}:${record.name}`;
+
 interface EditState {
   record: DnsRecord;
-  originalType: string;
-  originalName: string;
 }
 
 export function DnsDomainPage() {
   const { domain } = useParams<{ domain: string }>();
   const location = useLocation();
   const navigate = useNavigate();
-  const providerId = (location.state as { providerId?: string })?.providerId ?? "";
+  const state = location.state as { providerId?: string; provider?: string } | null;
+  const providerId = state?.providerId ?? "";
+  const cloudflare = state?.provider === "cloudflare";
 
   const [records, setRecords] = useState<DnsRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -49,7 +51,7 @@ export function DnsDomainPage() {
 
   const needsPriority = ["MX", "SRV", "HTTPS"].includes(form.record_type);
   // GoDaddy only accepts HTTPS records in AliasMode (priority 0).
-  const defaultPriority = form.record_type === "HTTPS" ? 0 : 10;
+  const defaultPriority = form.record_type === "HTTPS" ? (cloudflare ? 1 : 0) : 10;
 
   const normalizedQuery = query.trim().toLowerCase();
   const filteredRecords = normalizedQuery
@@ -95,11 +97,7 @@ export function DnsDomainPage() {
   }
 
   function openEdit(record: DnsRecord) {
-    setEditState({
-      record,
-      originalType: record.record_type,
-      originalName: record.name,
-    });
+    setEditState({ record });
     setForm({ ...record });
     setShowForm(true);
   }
@@ -124,8 +122,7 @@ export function DnsDomainPage() {
         await invoke("update_dns_record", {
           providerId,
           domain,
-          recordType: editState.originalType,
-          name: editState.originalName,
+          original: editState.record,
           record,
         });
       } else {
@@ -141,15 +138,14 @@ export function DnsDomainPage() {
   }
 
   async function handleDelete(record: DnsRecord) {
-    const key = `${record.record_type}:${record.name}`;
+    const key = recordKey(record);
     setDeletingKey(key);
     setError(null);
     try {
       await invoke("delete_dns_record", {
         providerId,
         domain,
-        recordType: record.record_type,
-        name: record.name,
+        original: record,
       });
       loadRecords();
     } catch (e) {
@@ -233,7 +229,8 @@ export function DnsDomainPage() {
                 </label>
                 <TextField
                   type="number"
-                  min={600}
+                  min={cloudflare ? 1 : 600}
+                  hint={cloudflare ? "1 = automatic" : undefined}
                   value={form.ttl ?? 3600}
                   onChange={(value) => setForm({ ...form, ttl: Number(value) })}
                 />
@@ -318,7 +315,7 @@ export function DnsDomainPage() {
               )}
               {pagedRecords.map((r, i) => {
                 const key = `${r.record_type}:${r.name}:${i}`;
-                const isDeleting = deletingKey === `${r.record_type}:${r.name}`;
+                const isDeleting = deletingKey === recordKey(r);
                 return (
                   <tr
                     key={key}
@@ -336,7 +333,7 @@ export function DnsDomainPage() {
                       {r.priority != null ? `[${r.priority}] ` : ""}
                       {r.data}
                     </td>
-                    <td className="px-4 py-3 text-muted">{r.ttl ?? "—"}</td>
+                    <td className="px-4 py-3 text-muted">{cloudflare && r.ttl === 1 ? "auto" : (r.ttl ?? "—")}</td>
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-2 justify-end">
                         <Button variant="ghost" size="sm" onClick={() => openEdit(r)}>

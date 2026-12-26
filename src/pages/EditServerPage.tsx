@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { invoke } from "@tauri-apps/api/core";
 import type { Server, AuthType } from "@/types";
+import { JumpServerSelect } from "@/components/JumpServerSelect";
 import { PageHeader, Button, Card, Spinner, TextField } from "@/components";
 
 export function EditServerPage() {
@@ -19,6 +20,7 @@ export function EditServerPage() {
     ssh_private_key: "",
     key_passphrase: "",
     password: "",
+    jump_server_id: "",
   });
 
   useEffect(() => {
@@ -36,6 +38,7 @@ export function EditServerPage() {
             ssh_private_key: "",
             key_passphrase: "",
             password: "",
+            jump_server_id: server.jump_server_id ?? "",
           });
         }
       } catch (e) {
@@ -63,6 +66,7 @@ export function EditServerPage() {
           ssh_private_key: form.ssh_private_key || null,
           key_passphrase: form.key_passphrase || null,
           password: form.password || null,
+          jump_server_id: form.jump_server_id || null,
         },
       });
       navigate(`/servers/${id}`);
@@ -125,6 +129,12 @@ export function EditServerPage() {
               />
             </div>
           </div>
+
+          <JumpServerSelect
+            serverId={id}
+            value={form.jump_server_id}
+            onChange={(jump_server_id) => setForm({ ...form, jump_server_id })}
+          />
 
           <div>
             <label className="block text-sm font-medium text-ink mb-2">

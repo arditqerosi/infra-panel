@@ -6,15 +6,15 @@ A desktop app for running your own infrastructure: SSH servers, Docker Compose p
 
 **Servers**
 
-- Save SSH servers (key or password auth) and test the connection
+- Save SSH servers (key or password auth) and test the connection, also through a jump server
 - Interactive terminal with multiple sessions per server (xterm.js)
 - Docker Compose projects: add by hand or discover them on the server, deploy with live logs, see the deploy history and roll back to an earlier commit
 - Auto-deploy: a project can deploy each new commit on its branch, while the app runs
-- Background watch of every server: CPU, memory and disk in the list, and a notification when a server does not answer, its disk is almost full or a container is down
-- Database backups for Compose projects (PostgreSQL, MySQL, MariaDB): by hand or before each deploy, with download and restore. They are kept on the server in `~/.deployment-backups`
+- Background watch of every server: CPU, memory and disk in the list, and a notification when a server does not answer, its disk is almost full or a container is down. CPU, memory and disk of the last 30 days as a chart
+- Database backups for Compose projects (PostgreSQL, MySQL, MariaDB): by hand, before each deploy, or every day or week while the app runs, with download and restore. They are kept on the server in `~/.deployment-backups`, and can be copied to this computer or to another server
 - Saved commands per server, run with one click or from the search
 - Several environments of one project (staging, production), and variables per project kept in the OS keychain
-- Browse, edit, upload and download the server's files over SFTP
+- Browse, edit, upload, download, rename and delete the server's files over SFTP
 - Manage the server's cron jobs
 
 **Clusters**
@@ -43,11 +43,13 @@ A desktop app for running your own infrastructure: SSH servers, Docker Compose p
 - Expiry dates of domains, cluster certificates and websites on one page, with a notification 14 days before
 - `Cmd+F` / `Ctrl+F` jumps to a cluster, workload, server or page
 - `Cmd+K` clears the terminal on macOS
+- Export everything you set up, with its keys and passwords, to one encrypted file, and import it on another computer
+- Updates from the app's GitHub releases, installed from the Settings page
 - Desktop notifications when a deploy ends, an alert starts firing or a workload stays unhealthy
 
 **DNS**
 
-- Manage domains and records through a provider API. GoDaddy is the only provider today.
+- Manage domains and records through a provider API. GoDaddy and Cloudflare are supported.
 
 **Audit log**
 
@@ -114,12 +116,19 @@ Installers are written to `src-tauri/target/release/bundle/`.
 
 `.github/workflows/build.yml` builds for macOS (Apple Silicon and Intel), Linux and Windows. Pushing a `v*` tag drafts a GitHub release with the installers. A manual run only builds and keeps the bundles as workflow artifacts.
 
+An installed app offers a release as an update when its version is higher and it is signed with the updater key. To make one:
+
+1. Once: save the private half of the key in `src-tauri/tauri.conf.json` as the repository secret `TAURI_SIGNING_PRIVATE_KEY`. Keep a copy of it: without it, installed apps cannot be updated any more.
+2. Raise `version` in `src-tauri/tauri.conf.json` and push the tag `v<version>`. The build stops when the two differ.
+3. Publish the draft release. Apps only see published ones.
+
 ## Where data is stored
 
 | What | Where |
 | ------ | ------- |
-| Servers, projects, clusters, deployments, pipeline runs, audit log | SQLite, `deployment.db` in the app data directory |
+| Servers, projects, clusters, deployments, pipeline runs, measurements, audit log | SQLite, `deployment.db` in the app data directory |
 | SSH keys, passwords, tokens, kubeconfigs | OS keychain (macOS Keychain, Windows Credential Manager, Linux Secret Service) |
+| Copies of backups on this computer | `backups` in the app data directory |
 | SSH host keys | `known_hosts` in the app data directory |
 
 The app data directory on macOS is `~/Library/Application Support/com.arditqerosi.deployment/`.
@@ -178,6 +187,8 @@ src-tauri/src/        Rust backend, one folder per domain
   monitoring/ dataops/ tunnel/ audit/    Prometheus and alerts, data actions, tunnels, audit log
   git/ health/                           Git hosts, cluster health and notifications
   dns/                                   DNS providers
+  backup/                                Database backups, their schedule and copies
+  transfer.rs updates.rs                 Export and import, app updates
   ssh/ session/ secrets.rs db.rs         SSH, sessions, keychain, SQLite
 deploy/panel-rbac.yaml                   The app's service account and roles in a cluster
 docs/                                    More detailed notes

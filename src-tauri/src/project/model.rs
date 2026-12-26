@@ -18,6 +18,14 @@ pub struct Project {
     pub environment: Option<String>,
     /// Back up the databases before each deploy; a failed backup stops the deploy.
     pub backup_before_deploy: bool,
+    /// `daily` or `weekly` (on Mondays), at `backup_hour` of this computer's clock.
+    #[serde(default)]
+    pub backup_schedule: Option<String>,
+    #[serde(default)]
+    pub backup_hour: i64,
+    /// Where backups are copied to: `local` (this computer) or a server's id.
+    #[serde(default)]
+    pub backup_copy_to: Option<String>,
     pub created_at: String,
 }
 
@@ -47,6 +55,9 @@ pub struct UpdateProject {
     pub environment: Option<String>,
     pub auto_deploy: bool,
     pub backup_before_deploy: bool,
+    pub backup_schedule: Option<String>,
+    pub backup_hour: i64,
+    pub backup_copy_to: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

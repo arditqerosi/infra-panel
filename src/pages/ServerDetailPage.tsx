@@ -17,6 +17,7 @@ import {
 import { api } from "@/api";
 import { FilesPanel } from "@/components/FilesPanel";
 import { SavedCommandsPanel } from "@/components/SavedCommandsPanel";
+import { ServerHistory } from "@/components/ServerHistory";
 import { ServerHealthInfo } from "@/components/ServerHealthInfo";
 import { ContainersPanel } from "@/components/infra/ContainersPanel";
 import { useServerHealth } from "@/lib/useServerHealth";
@@ -24,6 +25,7 @@ import { useServerHealth } from "@/lib/useServerHealth";
 const TABS = [
   ["projects", "Projects"],
   ["containers", "Containers"],
+  ["usage", "Usage"],
   ["files", "Files"],
   ["cron", "Cron jobs"],
   ["commands", "Commands"],
@@ -199,6 +201,13 @@ function ServerDetail({ id }: { id: string }) {
       <div className="mt-6" hidden={tab !== "containers"}>
         <ContainersPanel serverId={id} />
       </div>
+
+      {/* Only while it is open: a chart cannot measure itself in a hidden view. */}
+      {tab === "usage" && (
+        <div className="mt-6">
+          <ServerHistory serverId={id} monitored={server.monitored} />
+        </div>
+      )}
 
       <div className="mt-6" hidden={tab !== "files"}>
         <FilesPanel key={id} serverId={id} />

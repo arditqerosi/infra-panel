@@ -18,10 +18,45 @@ pub async fn migrate(pool: &DbPool) -> Result<()> {
     Ok(())
 }
 
+pub async fn insert(pool: &DbPool, provider: &DnsProvider) -> Result<(), String> {
+    sqlx::query("INSERT INTO dns_providers (id, name, provider, api_key, api_secret, created_at) VALUES (?, ?, ?, ?, ?, ?)")
+        .bind(&provider.id)
+        .bind(&provider.name)
+        .bind(&provider.provider)
+        .bind(&provider.api_key)
+        .bind(&provider.api_secret)
+        .bind(&provider.created_at)
+        .execute(pool)
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// With its credentials.
 pub async fn fetch_provider(id: &str, pool: &DbPool) -> Result<DnsProvider, String> {
-    sqlx::query_as("SELECT * FROM dns_providers WHERE id = ?")
+    sqlx::query_as::<_, DnsProvider>("SELECT * FROM dns_providers WHERE id = ?")
         .bind(id)
         .fetch_one(pool)
         .await
-        .map_err(|_| "DNS provider not found".to_string())
+        .map_err(|_| "DNS provider not found".to_string())?
+        .unlock()
+}
+
+/// Moves credentials that older versions kept in the database into the keychain.
+pub async fn migrate_credentials(pool: &DbPool) {
+    let providers = sqlx::query_as::<_, DnsProvider>("SELECT * FROM dns_providers WHERE api_secret <> ''")
+        .fetch_all(pool)
+        .await
+        .unwrap_or_default();
+    if providers.is_empty() {
+        return;
+    }
+    for mut provider in providers {
+        if provider.stash() {
+            let _ = sqlx::query("UPDATE dns_providers SET api_key = '', api_secret = '' WHERE id = ?")
+                .bind(&provider.id)
+                .execute(pool)
+                .await;
+        }
+    }
 }

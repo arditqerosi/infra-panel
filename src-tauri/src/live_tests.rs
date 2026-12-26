@@ -35,11 +35,7 @@ pub async fn pool() -> DbPool {
         .connect("sqlite::memory:")
         .await
         .unwrap();
-    crate::server::repository::migrate(&pool).await.unwrap();
-    crate::project::repository::migrate(&pool).await.unwrap();
-    crate::deployment::repository::migrate(&pool).await.unwrap();
-    crate::cluster::repository::migrate(&pool).await.unwrap();
-    crate::audit::migrate(&pool).await.unwrap();
+    crate::db::run_migrations(&pool).await.unwrap();
     pool
 }
 
@@ -1102,6 +1098,9 @@ git clone -q ~/origin ~/shop; cd ~/shop; git reset -q --hard HEAD~1; echo PLAIN=
         discovered: false,
         environment: None,
         backup_before_deploy: false,
+        backup_schedule: None,
+        backup_hour: 3,
+        backup_copy_to: None,
         created_at: String::new(),
     };
 
@@ -1240,6 +1239,9 @@ echo "PW=x" > .env.panel; docker compose --env-file .env.panel up -d --quiet-pul
         discovered: false,
         environment: None,
         backup_before_deploy: true,
+        backup_schedule: None,
+        backup_hour: 3,
+        backup_copy_to: None,
         created_at: String::new(),
     };
     let pg = |sql: &str| format!("docker exec dbs-pg-1 psql -X -At -v ON_ERROR_STOP=1 -U shop -c {}", crate::ssh::shell_quote(sql));
@@ -1334,6 +1336,111 @@ echo "PW=x" > .env.panel; docker compose --env-file .env.panel up -d --quiet-pul
     let status = session.execute_streaming_until("echo hi; echo no >&2; exit 4", |t| text.push_str(&t), CancellationToken::new()).await.unwrap();
     assert_eq!((status, text.replace('\r', "")), (Some(4), "hi\nno\n".to_string()));
     sh("docker rm crasher; cd ~/dbs && docker compose --env-file .env.panel down -v -t 1 2>&1; rm -rf ~/dbs ~/.deployment-backups/live-p".into()).await;
+}
+
+/// The server of `live_30`, and `PANEL_TEST_INNER_HOST`: a second one with the same user and key on
+/// port 22, that only the first one can reach. Both with cron.
+#[tokio::test]
+#[ignore]
+async fn live_33_goes_through_a_jump_server_and_copies_backups() {
+    use crate::backup::copies::Place;
+    use crate::backup::service::{self as backup};
+    use crate::cron::service as cron;
+    use crate::server::{files, service};
+
+    let var = |name: &str| std::env::var(format!("PANEL_TEST_{name}"));
+    let (Ok(port), Ok(key), Ok(user), Ok(inner)) = (var("DOCKER_SSH_PORT"), var("DOCKER_SSH_KEY"), var("DOCKER_SSH_USER"), var("INNER_HOST")) else {
+        println!("PANEL_TEST_DOCKER_SSH_* or PANEL_TEST_INNER_HOST not set: skipped");
+        return;
+    };
+    let pool = pool().await;
+    let key = std::fs::read(key).unwrap();
+    for (id, host, port, jump) in [("live-out", "127.0.0.1", port.parse::<i32>().unwrap(), None), ("live-in", inner.as_str(), 22, Some("live-out"))] {
+        sqlx::query("INSERT INTO servers (id, name, host, port, username, auth_type, ssh_key_encrypted, jump_server_id, created_at) VALUES (?1, ?1, ?2, ?3, ?4, 'key', ?5, ?6, '')")
+            .bind(id).bind(host).bind(port).bind(&user).bind(&key).bind(jump).execute(&pool).await.unwrap();
+    }
+    service::init(pool.clone());
+    let outer = service::ssh_session_long_lived(&service::find(&pool, "live-out").await.unwrap()).await.unwrap();
+    let behind = service::find(&pool, "live-in").await.unwrap();
+    let inside = service::ssh_session_long_lived(&behind).await.unwrap();
+    let name = |s: &str| s.trim().to_string();
+    assert_ne!(name(&outer.execute("hostname").await.unwrap()), name(&inside.execute("hostname").await.unwrap()));
+
+    // A terminal outlives the session it was opened from, also through a jump server.
+    let mut pty = service::ssh_session_long_lived(&behind).await.unwrap().start_pty_shell(80, 24).await.unwrap();
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    pty.write(b"echo in-$((40+2))\n").await.unwrap();
+    let (mut seen, mut buf) = (String::new(), [0u8; 4096]);
+    for _ in 0..300 {
+        let n = pty.read(&mut buf).await.unwrap();
+        seen.push_str(&String::from_utf8_lossy(&buf[..n]));
+    }
+    assert!(seen.contains("in-42"), "{seen}");
+
+    // Cron: only the line that is changed changes.
+    let conn = service::ssh_connect(&behind).await.unwrap();
+    conn.execute("crontab -r 2>/dev/null; true").await.unwrap();
+    assert!(cron::list(&conn).await.unwrap().is_empty());
+    let table = "# keep me\nPATH=/usr/bin:/bin\n\n0 3 * * * echo 'a  b' 50%\n@daily /srv/x one two three four five\n";
+    assert_eq!(conn.execute_with_input("crontab -", table.as_bytes()).await.unwrap().status, 0);
+    let jobs = cron::add(&conn, "*/5 * * * *", "/srv/ping").await.unwrap();
+    assert_eq!(jobs.len(), 3);
+    cron::toggle(&conn, jobs[0].id).await.unwrap();
+    cron::delete(&conn, jobs[1].id).await.unwrap();
+    assert_eq!(conn.execute("crontab -l").await.unwrap(), "# keep me\nPATH=/usr/bin:/bin\n\n#DISABLED# 0 3 * * * echo 'a  b' 50%\n*/5 * * * * /srv/ping\n");
+    conn.execute("crontab -r").await.unwrap();
+
+    // Files.
+    inside.execute("rm -rf /tmp/live-files; mkdir -p /tmp/live-files/full; cd /tmp/live-files; echo x > full/a; ln -s full link; ln -s nowhere broken").await.unwrap();
+    let sftp = inside.open_sftp().await.unwrap();
+    let at = |name: &str| format!("/tmp/live-files/{name}");
+    files::make_folder(&sftp, &at(""), "new").await.unwrap();
+    assert!(files::make_folder(&sftp, &at(""), "new").await.unwrap_err().contains("already exists"));
+    files::rename(&sftp, &at("new"), "a b").await.unwrap();
+    assert!(files::rename(&sftp, &at("a b"), "full").await.unwrap_err().contains("already exists"));
+    assert!(files::rename(&sftp, &at("a b"), "broken").await.is_err());
+    assert!(files::remove(&sftp, &at("full")).await.unwrap_err().contains("not empty"));
+    for gone in ["a b", "link", "broken"] {
+        files::remove(&sftp, &at(gone)).await.unwrap();
+    }
+    assert_eq!(name(&inside.execute("cd /tmp/live-files; find . -type f; ls").await.unwrap()), "./full/a\nfull");
+
+    // A command that stops reading must not leave the sender waiting.
+    let mut endless = tokio::io::repeat(7);
+    let stopped = tokio::time::timeout(Duration::from_secs(20), outer.execute_from("head -c 1000 >/dev/null; echo 'disk full' >&2; exit 1", &mut endless)).await;
+    assert_eq!(stopped.expect("it hangs").unwrap_err().to_string(), "disk full");
+
+    // Copies: 20 MB, so that it is more than any window or buffer on the way.
+    let make = "rm -rf ~/.deployment-backups/live-c; mkdir -p ~/.deployment-backups/live-c/db/shop; cd ~/.deployment-backups/live-c/db/shop";
+    outer.execute(&format!("{make}; head -c 20000000 /dev/urandom > 20261226T030000000Z-schedule.dump; echo m > 20261225T030000000Z-manual.dump; echo d > 20261224T030000000Z-deploy.dump")).await.unwrap();
+    inside.execute("rm -rf ~/.deployment-backups/live-c").await.unwrap();
+    let sum = "cd ~/.deployment-backups/live-c/db/shop && sha256sum *Z-schedule.dump";
+    let wanted = outer.execute(sum).await.unwrap();
+    let root = std::env::temp_dir().join(format!("live-copies-{}", uuid::Uuid::new_v4()));
+    for place in [Place::Remote(service::ssh_session_long_lived(&behind).await.unwrap()), Place::Local(root.clone())] {
+        assert_eq!(place.sync(&outer, "live-c").await.unwrap(), 2);
+        assert_eq!(place.sync(&outer, "live-c").await.unwrap(), 0);
+        let copies = place.list("live-c").await.unwrap();
+        assert_eq!(copies.iter().map(|b| b.reason.as_str()).collect::<Vec<_>>(), vec!["schedule", "manual"]);
+        // The server loses it, and gets it back from the copy.
+        outer.execute("rm ~/.deployment-backups/live-c/db/shop/*-schedule.dump").await.unwrap();
+        place.bring_back(&outer, "live-c", &copies[0]).await.unwrap();
+        assert_eq!(outer.execute(sum).await.unwrap(), wanted);
+        // A copy that is cut off is not taken for one.
+        let mut wrong = copies[0].clone();
+        wrong.bytes += 1;
+        assert!(place.bring_back(&outer, "live-c", &wrong).await.unwrap_err().contains("not complete"));
+        assert_eq!(outer.execute(sum).await.unwrap(), wanted);
+        place.delete("live-c", "db", "shop", &copies[1].file).await.unwrap();
+        assert_eq!(place.list("live-c").await.unwrap().len(), 1);
+    }
+    assert_eq!(inside.execute(sum).await.unwrap(), wanted);
+    assert_eq!(name(&inside.execute("stat -c %a ~/.deployment-backups/live-c/db/shop/*").await.unwrap()), "600");
+    assert_eq!(backup::list(&outer, "live-c").await.unwrap().len(), 3);
+    std::fs::remove_dir_all(root).unwrap();
+    for session in [&outer, &inside] {
+        session.execute("rm -rf ~/.deployment-backups/live-c /tmp/live-files").await.unwrap();
+    }
 }
 
 /// Needs the internet.

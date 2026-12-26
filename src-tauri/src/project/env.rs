@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 
 pub const ENV_FILE: &str = ".env.panel";
 
-fn account(project_id: &str) -> String {
+pub fn account(project_id: &str) -> String {
     format!("project:{project_id}:env")
 }
 

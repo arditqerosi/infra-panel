@@ -1,7 +1,8 @@
 use crate::db::DbPool;
 use crate::secrets;
 use crate::server::model::Server;
-use crate::ssh::{SshConnection, SshSession};
+use crate::ssh::{Login, SshConnection, SshSession, Target};
+use std::sync::OnceLock;
 
 pub fn encode_ssh_key(key: &str, passphrase: Option<&str>) -> Result<Vec<u8>, String> {
     let decoded = russh_keys::decode_secret_key(key, passphrase)
@@ -36,7 +37,7 @@ pub fn has_secret(account: &str, column: &Option<Vec<u8>>) -> bool {
     column.is_some() || matches!(secrets::get(account), Ok(Some(_)))
 }
 
-fn read_secret(account: &str, column: &Option<Vec<u8>>, missing: &str) -> Result<String, String> {
+pub fn read_secret(account: &str, column: &Option<Vec<u8>>, missing: &str) -> Result<String, String> {
     let bytes = match secrets::get(account) {
         Ok(Some(bytes)) => bytes,
         _ => column.clone().ok_or_else(|| missing.to_string())?,
@@ -70,22 +71,34 @@ pub async fn migrate_credentials(pool: &DbPool, db_path: &std::path::Path) {
     if !backup.exists() && std::fs::copy(db_path, &backup).is_err() {
         return;
     }
+    // It holds the credentials in plain text.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&backup, std::fs::Permissions::from_mode(0o600));
+    }
 
     for server in servers {
         if let Some(key) = &server.ssh_key_encrypted {
             if moved(&key_account(&server.id), key) {
-                let _ = sqlx::query("UPDATE servers SET ssh_key_encrypted = NULL WHERE id = ?")
+                let cleared = sqlx::query("UPDATE servers SET ssh_key_encrypted = NULL WHERE id = ?")
                     .bind(&server.id)
                     .execute(pool)
                     .await;
+                if let Err(e) = cleared {
+                    eprintln!("A credential of {} is still in the database: {e}", server.name);
+                }
             }
         }
         if let Some(password) = &server.password_encrypted {
             if moved(&password_account(&server.id), password) {
-                let _ = sqlx::query("UPDATE servers SET password_encrypted = NULL WHERE id = ?")
+                let cleared = sqlx::query("UPDATE servers SET password_encrypted = NULL WHERE id = ?")
                     .bind(&server.id)
                     .execute(pool)
                     .await;
+                if let Err(e) = cleared {
+                    eprintln!("A credential of {} is still in the database: {e}", server.name);
+                }
             }
         }
     }
@@ -123,56 +136,104 @@ pub fn credential_ready(server: &Server) -> Result<(), String> {
     credential(server).map(|_| ())
 }
 
-pub async fn ssh_connect(server: &Server) -> Result<SshConnection, String> {
-    let port = server.port as u16;
-    match credential(server)? {
-        Credential::Password(password) => {
-            SshConnection::connect_with_password(&server.host, port, &server.username, &password)
-                .await
-                .map_err(|e| e.to_string())
-        }
-        Credential::Key(key) => {
-            SshConnection::connect_with_key(&server.host, port, &server.username, &key)
-                .await
-                .map_err(|e| e.to_string())
-        }
+/// More than this many servers in a row is a circle.
+const MAX_JUMPS: usize = 4;
+
+static SERVERS: OnceLock<DbPool> = OnceLock::new();
+
+/// Called once at startup. A connection only gets the server it goes to, so the jump server in
+/// front of it is looked up here.
+pub fn init(pool: DbPool) {
+    let _ = SERVERS.set(pool);
+}
+
+async fn jump_of(server: &Server) -> Result<Option<Server>, String> {
+    let Some(id) = &server.jump_server_id else { return Ok(None) };
+    let pool = SERVERS.get().ok_or("The list of servers is not open yet")?;
+    find(pool, id)
+        .await
+        .map(Some)
+        .map_err(|_| format!("The jump server of {} no longer exists", server.name))
+}
+
+/// Private addresses repeat between networks: behind a jump server, a host is remembered
+/// together with it.
+fn known_name(host: &str, jump: Option<&Server>) -> String {
+    match jump {
+        Some(jump) => format!("{host}@{}:{}", jump.host, jump.port),
+        None => host.to_string(),
     }
 }
 
-pub async fn ssh_session(server: &Server) -> Result<SshSession, String> {
-    let port = server.port as u16;
-    match credential(server)? {
-        Credential::Password(password) => {
-            SshSession::connect_with_password(&server.host, port, &server.username, &password)
-                .await
-                .map_err(|e| e.to_string())
-        }
-        Credential::Key(key) => {
-            SshSession::connect_with_key(&server.host, port, &server.username, &key)
-                .await
-                .map_err(|e| e.to_string())
-        }
+async fn connect(server: &Server, long_lived: bool, depth: usize) -> Result<SshSession, String> {
+    if depth > MAX_JUMPS {
+        return Err("The jump servers go round in a circle".to_string());
     }
+    let jump = jump_of(server).await?;
+    let via = match &jump {
+        Some(jump) => Some(
+            Box::pin(connect(jump, long_lived, depth + 1))
+                .await
+                .map_err(|e| format!("Jump server {}: {e}", jump.name))?,
+        ),
+        None => None,
+    };
+    let credential = credential(server)?;
+    let target = Target {
+        host: &server.host,
+        port: server.port as u16,
+        username: &server.username,
+        known_as: &known_name(&server.host, jump.as_ref()),
+    };
+    let login = match &credential {
+        Credential::Password(password) => Login::Password(password),
+        Credential::Key(key) => Login::Key(key),
+    };
+    SshSession::connect(target, login, long_lived, via)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+pub async fn ssh_connect(server: &Server) -> Result<SshConnection, String> {
+    connect(server, false, 0).await.map(SshConnection::from)
+}
+
+pub async fn ssh_session(server: &Server) -> Result<SshSession, String> {
+    connect(server, false, 0).await
 }
 
 /// A session for tunnels and terminals: it keeps itself alive while idle.
 pub async fn ssh_session_long_lived(server: &Server) -> Result<SshSession, String> {
-    let port = server.port as u16;
-    match credential(server)? {
-        Credential::Password(password) => SshSession::connect_long_lived_with_password(
-            &server.host,
-            port,
-            &server.username,
-            &password,
-        )
-        .await
-        .map_err(|e| e.to_string()),
-        Credential::Key(key) => {
-            SshSession::connect_long_lived_with_key(&server.host, port, &server.username, &key)
-                .await
-                .map_err(|e| e.to_string())
+    connect(server, true, 0).await
+}
+
+/// The server's host key is forgotten, so adding it again starts fresh.
+pub async fn forget_host_key(server: &Server) {
+    let jump = jump_of(server).await.ok().flatten();
+    crate::ssh::known_hosts::forget(&known_name(&server.host, jump.as_ref()), server.port as u16);
+}
+
+/// Refuses a jump server that is the server itself or is reached through it.
+pub async fn check_jump(pool: &DbPool, server_id: Option<&str>, jump_id: Option<&str>) -> Result<(), String> {
+    let mut next = jump_id.map(str::to_string);
+    let mut steps = 0;
+    while let Some(id) = next {
+        steps += 1;
+        if Some(id.as_str()) == server_id || steps > MAX_JUMPS {
+            return Err("The jump servers would go round in a circle".to_string());
         }
+        next = find(pool, &id).await.map_err(|_| "The jump server no longer exists")?.jump_server_id;
     }
+    Ok(())
+}
+
+/// The servers that are reached through this one.
+pub async fn behind(pool: &DbPool, server_id: &str) -> Result<Vec<Server>, String> {
+    sqlx::query_as::<_, Server>("SELECT * FROM servers WHERE jump_server_id = ? ORDER BY name")
+        .bind(server_id)
+        .fetch_all(pool)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 pub async fn find(pool: &DbPool, id: &str) -> Result<Server, String> {
@@ -182,4 +243,29 @@ pub async fn find(pool: &DbPool, id: &str) -> Result<Server, String> {
         .await
         .map_err(|e| e.to_string())?
         .ok_or_else(|| "Server not found".to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_jump_server_is_never_a_circle() {
+        let pool = crate::live_tests::pool().await;
+        for (id, jump) in [("a", None), ("b", Some("a")), ("c", Some("b"))] {
+            sqlx::query("INSERT INTO servers (id, name, host, username, jump_server_id, created_at) VALUES (?1, ?1, 'h', 'u', ?2, '')")
+                .bind(id)
+                .bind(jump)
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+        assert!(check_jump(&pool, Some("a"), None).await.is_ok());
+        assert!(check_jump(&pool, None, Some("c")).await.is_ok());
+        assert!(check_jump(&pool, Some("c"), Some("a")).await.is_ok());
+        assert!(check_jump(&pool, Some("a"), Some("a")).await.is_err());
+        assert!(check_jump(&pool, Some("a"), Some("c")).await.is_err());
+        assert!(check_jump(&pool, Some("a"), Some("gone")).await.is_err());
+        assert_eq!(behind(&pool, "a").await.unwrap()[0].id, "b");
+    }
 }

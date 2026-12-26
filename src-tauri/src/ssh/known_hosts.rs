@@ -46,6 +46,32 @@ pub fn check(host: &str, port: u16, key: &PublicKey) -> Result<(), String> {
     }
 }
 
+pub fn lines() -> Vec<String> {
+    let known = STORE.get().and_then(|file| std::fs::read_to_string(file).ok()).unwrap_or_default();
+    known.lines().map(str::to_string).collect()
+}
+
+/// The remembered text with the keys of hosts it does not know yet.
+fn with_missing(known: &str, lines: &[String]) -> String {
+    let mut text = known.to_string();
+    for line in lines {
+        let Some((host, fingerprint)) = line.split_once(' ') else { continue };
+        let is_known = text.lines().any(|l| l.split_once(' ').map(|(h, _)| h) == Some(host));
+        if !is_known && !fingerprint.contains(char::is_whitespace) {
+            text.push_str(&format!("{host} {fingerprint}\n"));
+        }
+    }
+    text
+}
+
+/// Keys from another computer. One that is remembered here is never replaced.
+pub fn add_missing(lines: &[String]) {
+    if let Some(file) = STORE.get() {
+        let known = std::fs::read_to_string(file).unwrap_or_default();
+        let _ = std::fs::write(file, with_missing(&known, lines));
+    }
+}
+
 pub fn forget_in(file: &Path, host: &str, port: u16) {
     let name = entry(host, port);
     if let Ok(known) = std::fs::read_to_string(file) {
@@ -71,6 +97,12 @@ mod tests {
 
     const KEY_A: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILM+rvN+ot98qgEN796jTiQfZfG1KaT0PtFDJ/XFSqti";
     const KEY_B: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIB9dG4kjRhQTtWTVzd2t27+t0DEHBPW7iOD23TUiYLio";
+
+    #[test]
+    fn a_remembered_key_is_not_replaced_by_an_import() {
+        let lines = ["[a]:22 SHA256:other", "[b]:22 SHA256:b", "broken", "[c]:22 x y"].map(str::to_string);
+        assert_eq!(with_missing("[a]:22 SHA256:a\n", &lines), "[a]:22 SHA256:a\n[b]:22 SHA256:b\n");
+    }
 
     #[test]
     fn remembers_the_first_key_and_refuses_another() {

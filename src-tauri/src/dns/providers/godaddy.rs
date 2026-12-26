@@ -44,6 +44,7 @@ impl From<GdDomain> for Domain {
 impl From<GdRecord> for DnsRecord {
     fn from(g: GdRecord) -> Self {
         DnsRecord {
+            id: None,
             record_type: g.record_type,
             name: g.name,
             data: g.data,
@@ -184,15 +185,14 @@ impl DnsDriver for GoDaddyDriver {
     async fn update_record(
         &self,
         domain: &str,
-        record_type: &str,
-        name: &str,
+        original: &DnsRecord,
         record: DnsRecord,
     ) -> Result<(), String> {
         let resp = self
             .client
             .put(format!(
                 "{}/v1/domains/{}/records/{}/{}",
-                API_BASE, domain, record_type, name
+                API_BASE, domain, original.record_type, original.name
             ))
             .json(&vec![GdRecord::from(record)])
             .send()
@@ -206,14 +206,13 @@ impl DnsDriver for GoDaddyDriver {
     async fn delete_record(
         &self,
         domain: &str,
-        record_type: &str,
-        name: &str,
+        original: &DnsRecord,
     ) -> Result<(), String> {
         let resp = self
             .client
             .delete(format!(
                 "{}/v1/domains/{}/records/{}/{}",
-                API_BASE, domain, record_type, name
+                API_BASE, domain, original.record_type, original.name
             ))
             .send()
             .await

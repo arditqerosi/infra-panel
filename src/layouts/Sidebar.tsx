@@ -9,6 +9,8 @@ import { isMac } from "@/lib/platform";
 import { CLUSTER_TABS } from "@/pages/cluster/tabs";
 import type { Cluster, Server } from "@/types";
 
+const UPDATE_CHECK_EVERY = 6 * 60 * 60 * 1000;
+
 const active = "bg-soft text-softink font-semibold";
 
 function Section({ to, icon, children }: { to: string; icon: Kind; children: ReactNode }) {
@@ -52,6 +54,15 @@ interface Props {
 export function Sidebar({ clusters, dark, onToggleTheme, onSearch }: Props) {
   const { pathname } = useLocation();
   const [servers, setServers] = useState<Server[]>([]);
+  const [update, setUpdate] = useState(false);
+
+  useEffect(() => {
+    // Quiet when it fails: being offline is not worth a message here.
+    const check = () => api.checkUpdate().then((found) => setUpdate(!!found)).catch(() => {});
+    check();
+    const timer = setInterval(check, UPDATE_CHECK_EVERY);
+    return () => clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     const load = () => api.listServers().then(setServers).catch(() => {});
@@ -121,6 +132,10 @@ export function Sidebar({ clusters, dark, onToggleTheme, onSearch }: Props) {
           </Section>
           <Section to="/expiry" icon="expiry">
             Expiry dates
+          </Section>
+          <Section to="/settings" icon="settings">
+            Settings
+            {update && <span className="ml-auto rounded-full bg-accent px-2 py-0.5 text-xs text-onaccent">Update</span>}
           </Section>
         </div>
       </nav>

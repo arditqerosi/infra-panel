@@ -9,6 +9,11 @@ import { Select } from "@/components/Select";
 import { Spinner } from "@/components/Spinner";
 import { TextField } from "@/components/TextField";
 
+const PROVIDERS = [
+  { value: "godaddy", label: "GoDaddy" },
+  { value: "cloudflare", label: "Cloudflare" },
+];
+
 export function DnsPage() {
   const navigate = useNavigate();
 
@@ -114,7 +119,7 @@ export function DnsPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="DNS" note="Records of your domains, changed through the registrar's API.">
+      <PageHeader title="DNS" note="Records of your domains, changed through the provider's API.">
         <Button onClick={() => setShowAddProvider(true)}>Add provider</Button>
       </PageHeader>
 
@@ -135,7 +140,7 @@ export function DnsPage() {
                 Display Name
               </label>
               <TextField
-                placeholder="e.g. My GoDaddy"
+                placeholder="e.g. My domains"
                 value={form.name}
                 onChange={(value) => setForm({ ...form, name: value })}
                 required
@@ -147,39 +152,51 @@ export function DnsPage() {
               </label>
               <Select
                 value={form.provider}
-                onChange={(provider) => setForm({ ...form, provider })}
-                options={[{ value: "godaddy", label: "GoDaddy" }]}
+                onChange={(provider) => setForm({ ...form, provider, api_key: "", api_secret: "" })}
+                options={PROVIDERS}
               />
             </div>
+            {form.provider === "godaddy" && (
+              <div>
+                <label className="block text-sm font-medium text-ink mb-1">
+                  API Key
+                </label>
+                <TextField
+                  mono
+                  placeholder="GoDaddy API key"
+                  value={form.api_key}
+                  onChange={(value) => setForm({ ...form, api_key: value })}
+                  required
+                />
+              </div>
+            )}
             <div>
               <label className="block text-sm font-medium text-ink mb-1">
-                API Key
-              </label>
-              <TextField
-                mono
-                placeholder="GoDaddy API key"
-                value={form.api_key}
-                onChange={(value) => setForm({ ...form, api_key: value })}
-                required
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-ink mb-1">
-                API Secret
+                {form.provider === "godaddy" ? "API Secret" : "API Token"}
               </label>
               <TextField
                 mono
                 type="password"
-                placeholder="GoDaddy API secret"
+                placeholder={form.provider === "godaddy" ? "GoDaddy API secret" : "Cloudflare API token"}
                 value={form.api_secret}
                 onChange={(value) => setForm({ ...form, api_secret: value })}
                 required
               />
             </div>
             <p className="text-xs text-muted">
-              Get API credentials at{" "}
-              <span className="font-mono text-accent">developer.godaddy.com</span> →
-              API Keys
+              {form.provider === "godaddy" ? (
+                <>
+                  Get API credentials at{" "}
+                  <span className="font-mono text-accent">developer.godaddy.com</span> →
+                  API Keys
+                </>
+              ) : (
+                <>
+                  Make a token at{" "}
+                  <span className="font-mono text-accent">dash.cloudflare.com/profile/api-tokens</span> with the
+                  template "Edit zone DNS"
+                </>
+              )}
             </p>
             <div className="flex gap-3">
               <Button type="submit" variant="primary" size="sm" disabled={saving}>
@@ -221,10 +238,10 @@ export function DnsPage() {
       {providers.length === 0 && !showAddProvider && (
         <Card className="p-10 text-center">
           <p className="text-muted mb-4">
-            No DNS providers configured. Add your GoDaddy API credentials to get started.
+            No DNS providers configured. Add the API credentials of GoDaddy or Cloudflare to get started.
           </p>
           <Button onClick={() => setShowAddProvider(true)} variant="primary" size="sm">
-            Add GoDaddy Provider
+            Add provider
           </Button>
         </Card>
       )}
@@ -250,7 +267,7 @@ export function DnsPage() {
                   className="px-5 py-4 flex items-center justify-between hover:bg-well transition-colors cursor-pointer"
                   onClick={() =>
                     navigate(`/dns/${d.name}`, {
-                      state: { providerId: activeProvider.id },
+                      state: { providerId: activeProvider.id, provider: activeProvider.provider },
                     })
                   }
                 >

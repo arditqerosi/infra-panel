@@ -32,6 +32,8 @@ pub async fn create_server(pool: State<'_, DbPool>, data: CreateServer) -> CmdRe
     let id = Uuid::new_v4().to_string();
     let now = Utc::now().to_rfc3339();
     let port = data.port.unwrap_or(22);
+    let jump_server_id = data.jump_server_id.filter(|id| !id.is_empty());
+    service::check_jump(pool.inner(), None, jump_server_id.as_deref()).await?;
 
     let auth_type_str = match data.auth_type {
         AuthType::Key => "key",
@@ -61,8 +63,8 @@ pub async fn create_server(pool: State<'_, DbPool>, data: CreateServer) -> CmdRe
         .and_then(|password| service::stash(&service::password_account(&id), password));
 
     sqlx::query(
-        r#"INSERT INTO servers (id, name, host, port, username, auth_type, ssh_key_encrypted, password_encrypted, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"#,
+        r#"INSERT INTO servers (id, name, host, port, username, auth_type, ssh_key_encrypted, password_encrypted, jump_server_id, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"#,
     )
     .bind(&id)
     .bind(&data.name)
@@ -72,6 +74,7 @@ pub async fn create_server(pool: State<'_, DbPool>, data: CreateServer) -> CmdRe
     .bind(auth_type_str)
     .bind(&ssh_key_encrypted)
     .bind(&password_encrypted)
+    .bind(&jump_server_id)
     .bind(&now)
     .execute(pool.inner())
     .await
@@ -87,14 +90,28 @@ pub async fn create_server(pool: State<'_, DbPool>, data: CreateServer) -> CmdRe
         ssh_key_encrypted,
         password_encrypted,
         monitored: true,
+        jump_server_id,
         created_at: now,
     })
 }
 
 #[tauri::command]
 pub async fn delete_server(pool: State<'_, DbPool>, id: String) -> CmdResult<()> {
+    let behind = service::behind(pool.inner(), &id).await?;
+    if !behind.is_empty() {
+        let names: Vec<&str> = behind.iter().map(|s| s.name.as_str()).collect();
+        return Err(format!("This is the jump server of {}. Change that first.", names.join(", ")));
+    }
+    let copied: Vec<String> = sqlx::query_scalar("SELECT name FROM projects WHERE backup_copy_to = ? ORDER BY name")
+        .bind(&id)
+        .fetch_all(pool.inner())
+        .await
+        .map_err(map_err)?;
+    if !copied.is_empty() {
+        return Err(format!("The backups of {} are copied to this server. Change that first.", copied.join(", ")));
+    }
     if let Ok(server) = service::find(pool.inner(), &id).await {
-        crate::ssh::known_hosts::forget(&server.host, server.port as u16);
+        service::forget_host_key(&server).await;
     }
     sqlx::query("DELETE FROM servers WHERE id = ?")
         .bind(&id)
@@ -117,6 +134,8 @@ pub async fn update_server(
         .await
         .map_err(map_err)?
         .ok_or_else(|| "Server not found".to_string())?;
+    let jump_server_id = data.jump_server_id.filter(|id| !id.is_empty());
+    service::check_jump(pool.inner(), Some(&data.id), jump_server_id.as_deref()).await?;
 
     let auth_type_str = match data.auth_type {
         AuthType::Key => "key",
@@ -150,7 +169,7 @@ pub async fn update_server(
         _ => {}
     }
 
-    sqlx::query("UPDATE servers SET name = ?, host = ?, port = ?, username = ?, auth_type = ?, ssh_key_encrypted = ?, password_encrypted = ? WHERE id = ?")
+    sqlx::query("UPDATE servers SET name = ?, host = ?, port = ?, username = ?, auth_type = ?, ssh_key_encrypted = ?, password_encrypted = ?, jump_server_id = ? WHERE id = ?")
         .bind(&data.name)
         .bind(&data.host)
         .bind(data.port)
@@ -158,11 +177,15 @@ pub async fn update_server(
         .bind(auth_type_str)
         .bind(&ssh_key_encrypted)
         .bind(&password_encrypted)
+        .bind(&jump_server_id)
         .bind(&data.id)
         .execute(pool.inner())
         .await
         .map_err(map_err)?;
     monitor.look_again(&data.id).await;
+    for server in service::behind(pool.inner(), &data.id).await? {
+        monitor.look_again(&server.id).await;
+    }
 
     Ok(Server {
         id: data.id,
@@ -174,6 +197,7 @@ pub async fn update_server(
         ssh_key_encrypted,
         password_encrypted,
         monitored: existing.monitored,
+        jump_server_id,
         created_at: existing.created_at,
     })
 }
@@ -230,13 +254,18 @@ pub async fn execute_command(
     command: String,
 ) -> CmdResult<String> {
     let mut sessions = sessions.lock().await;
+    if sessions.get(&server_id).is_some_and(|session| session.is_closed()) {
+        sessions.remove(&server_id);
+    }
     if let Some(session) = sessions.get_mut(&server_id) {
-        match session.send_command(&command).await {
-            Ok(output) => return Ok(output),
-            Err(_) => {
+        return match session.send_command(&command).await {
+            Ok(output) => Ok(output),
+            Err(e) => {
                 sessions.remove(&server_id);
+                // Never sent a second time: it may have run, or still be running.
+                Err(format!("{e}. The command may have run on the server, so it was not sent again."))
             }
-        }
+        };
     }
     drop(sessions);
     let server = sqlx::query_as::<_, Server>("SELECT * FROM servers WHERE id = ?")

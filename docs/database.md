@@ -24,6 +24,8 @@ CREATE TABLE servers (
     auth_type TEXT NOT NULL,
     ssh_key_encrypted BLOB,
     password_encrypted BLOB,
+    monitored INTEGER NOT NULL DEFAULT 1,
+    jump_server_id TEXT,
     created_at TEXT NOT NULL
 );
 ```
@@ -43,6 +45,11 @@ CREATE TABLE projects (
     post_deploy TEXT,
     auto_deploy INTEGER NOT NULL DEFAULT 0,
     discovered INTEGER NOT NULL DEFAULT 0,
+    environment TEXT,
+    backup_before_deploy INTEGER NOT NULL DEFAULT 0,
+    backup_schedule TEXT,                       -- 'daily' or 'weekly'
+    backup_hour INTEGER NOT NULL DEFAULT 3,
+    backup_copy_to TEXT,                        -- 'local' or a server's id
     created_at TEXT NOT NULL
 );
 ```

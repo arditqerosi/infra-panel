@@ -2,6 +2,7 @@ import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { AuthType, CreateServer, Server } from "@/types";
 import { Button } from "@/components/Button";
+import { JumpServerSelect } from "@/components/JumpServerSelect";
 import { TextField } from "@/components/TextField";
 
 interface Props {
@@ -21,6 +22,7 @@ export function AddServerForm({ onServerAdded, onCancel }: Props) {
     ssh_private_key: "",
     key_passphrase: "",
     password: "",
+    jump_server_id: "",
   });
 
   const setAuthType = (auth_type: AuthType) => {
@@ -80,6 +82,11 @@ export function AddServerForm({ onServerAdded, onCancel }: Props) {
           />
         </div>
       </div>
+
+      <JumpServerSelect
+        value={form.jump_server_id ?? ""}
+        onChange={(jump_server_id) => setForm({ ...form, jump_server_id })}
+      />
 
       <div>
         <label className="block text-sm font-medium text-ink mb-2">
