@@ -21,7 +21,7 @@ async fn accounts(pool: &DbPool) -> Result<Vec<GitAccount>, String> {
 
 fn open(account: &GitAccount) -> Result<Box<dyn GitProvider>, String> {
     let token = secrets::get_string(&token_account(&account.id))?.ok_or("The account has no saved token")?;
-    provider(&account.provider, &account.login, &token)
+    provider(&account.provider, &account.login, &account.address, &token)
 }
 
 #[tauri::command]
@@ -35,15 +35,18 @@ pub async fn add_git_account(
     pool: State<'_, DbPool>,
     provider: String,
     login: String,
+    address: String,
     token: String,
 ) -> CmdResult<GitAccount> {
     let (login, token) = (login.trim(), token.trim());
-    let name = providers::provider(&provider, login, token)?.user().await?;
+    let address = if provider == "gitlab" { providers::clean_address(&address)? } else { String::new() };
+    let name = providers::provider(&provider, login, &address, token)?.user().await?;
     let account = GitAccount {
         id: Uuid::new_v4().to_string(),
         provider,
         name,
         login: login.to_string(),
+        address,
         created_at: Utc::now().to_rfc3339(),
     };
     secrets::set(&token_account(&account.id), token.as_bytes())?;
@@ -52,11 +55,12 @@ pub async fn add_git_account(
 }
 
 pub async fn insert(pool: &DbPool, account: &GitAccount) -> Result<(), String> {
-    sqlx::query("INSERT INTO git_accounts (id, provider, name, login, created_at) VALUES (?, ?, ?, ?, ?)")
+    sqlx::query("INSERT INTO git_accounts (id, provider, name, login, address, created_at) VALUES (?, ?, ?, ?, ?, ?)")
         .bind(&account.id)
         .bind(&account.provider)
         .bind(&account.name)
         .bind(&account.login)
+        .bind(&account.address)
         .bind(&account.created_at)
         .execute(pool)
         .await
@@ -98,11 +102,11 @@ pub async fn latest_commit(pool: State<'_, DbPool>, project_id: String) -> CmdRe
     };
     let mut refused = None;
     for account in accounts(pool.inner()).await? {
-        if providers::host(&account.provider) != Some(host.as_str()) {
+        let Some(path) = providers::path_at(&account.provider, &account.address, &host, &path) else {
             continue;
-        }
+        };
         // Another account of the same host may see a repository this one cannot.
-        match open(&account)?.latest_commit(&path, &project.branch).await {
+        match open(&account)?.latest_commit(path, &project.branch).await {
             Ok(commit) => return Ok(Some(commit)),
             Err(e) => refused = Some(e),
         }

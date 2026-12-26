@@ -211,8 +211,8 @@ export const api = {
   importSettings: (passphrase: string) => invoke<ImportResult | null>("import_settings", { passphrase }),
 
   listGitAccounts: () => invoke<GitAccount[]>("list_git_accounts"),
-  addGitAccount: (provider: string, login: string, token: string) =>
-    invoke<GitAccount>("add_git_account", { provider, login, token }),
+  addGitAccount: (provider: string, login: string, address: string, token: string) =>
+    invoke<GitAccount>("add_git_account", { provider, login, address, token }),
   deleteGitAccount: (id: string) => invoke<void>("delete_git_account", { id }),
   listGitRepos: (accountId: string) => invoke<GitRepo[]>("list_git_repos", { accountId }),
   latestCommit: (projectId: string) => invoke<GitCommit | null>("latest_commit", { projectId }),

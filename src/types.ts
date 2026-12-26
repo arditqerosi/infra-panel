@@ -579,6 +579,8 @@ export interface GitAccount {
   provider: string;
   name: string;
   login: string;
+  /** Of a self-hosted GitLab; empty for the public hosts. */
+  address: string;
   created_at: string;
 }
 

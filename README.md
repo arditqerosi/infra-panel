@@ -70,7 +70,7 @@ Also: terminals, a file browser, cron jobs, jump servers, DNS records at GoDaddy
 
 **Git hosts**
 
-- GitHub, GitLab and Bitbucket accounts (access tokens), used to pick a repository and show its latest commit
+- GitHub, GitLab (also self-hosted) and Bitbucket accounts (access tokens), used to pick a repository and show its latest commit
 
 **Everywhere**
 

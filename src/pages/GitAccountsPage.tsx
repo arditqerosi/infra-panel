@@ -20,6 +20,7 @@ export function GitAccountsPage() {
   const [accounts, setAccounts] = useState<GitAccount[] | null>(null);
   const [provider, setProvider] = useState("github");
   const [login, setLogin] = useState("");
+  const [address, setAddress] = useState("");
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -49,7 +50,7 @@ export function GitAccountsPage() {
   function add(event: React.FormEvent) {
     event.preventDefault();
     run(async () => {
-      await api.addGitAccount(provider, provider === "bitbucket" ? login : "", token);
+      await api.addGitAccount(provider, provider === "bitbucket" ? login : "", provider === "gitlab" ? address : "", token);
       setToken("");
     });
   }
@@ -63,7 +64,10 @@ export function GitAccountsPage() {
         {accounts?.map((account) => (
           <div key={account.id} className="flex items-center gap-3 py-2 border-t border-line">
             <span className="font-medium text-ink">{account.name}</span>
-            <span className="text-sm text-muted">{PROVIDERS[account.provider]?.label}</span>
+            <span className="text-sm text-muted">
+              {PROVIDERS[account.provider]?.label}
+              {account.address && ` at ${account.address.replace("https://", "")}`}
+            </span>
             <Button size="sm" variant="danger" className="ml-auto" onClick={() => setRemoving(account)}>
               Remove
             </Button>
@@ -82,6 +86,16 @@ export function GitAccountsPage() {
           />
           {provider === "bitbucket" && (
             <TextField label="Account e-mail" value={login} onChange={setLogin} required />
+          )}
+          {provider === "gitlab" && (
+            <TextField
+              label="Address"
+              value={address}
+              onChange={setAddress}
+              placeholder="https://git.example.com"
+              hint="Only for your own GitLab. Leave it empty for gitlab.com."
+              mono
+            />
           )}
           <TextField
             label="Access token"

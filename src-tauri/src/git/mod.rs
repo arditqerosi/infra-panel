@@ -19,6 +19,9 @@ pub struct GitAccount {
     pub name: String,
     /// The e-mail address Bitbucket signs in with; empty for the others.
     pub login: String,
+    /// `https://git.example.com` of a self-hosted GitLab; empty for the public hosts.
+    #[serde(default)]
+    pub address: String,
     pub created_at: String,
 }
 
@@ -36,5 +39,6 @@ pub async fn migrate(pool: &DbPool) -> anyhow::Result<()> {
     )
     .execute(pool)
     .await?;
+    sqlx::query("ALTER TABLE git_accounts ADD COLUMN address TEXT NOT NULL DEFAULT ''").execute(pool).await.ok();
     Ok(())
 }

@@ -69,7 +69,7 @@ export function RepoPicker({ onPick }: Props) {
                   className="w-48"
                   value={accountId}
                   onChange={setAccountId}
-                  options={(accounts ?? []).map((a) => ({ value: a.id, label: `${a.name} (${a.provider})` }))}
+                  options={(accounts ?? []).map((a) => ({ value: a.id, label: `${a.name} (${a.address.replace("https://", "") || a.provider})` }))}
                 />
                 <SearchInput className="flex-1" placeholder="Search" value={pages.search} onChange={pages.setSearch} />
               </div>

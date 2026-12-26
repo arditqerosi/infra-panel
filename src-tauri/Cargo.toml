@@ -41,7 +41,7 @@ anyhow = "1"
 dirs = "6"
 
 # HTTP client for DNS provider APIs
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "rustls-tls-native-roots"] }
 
 # Kubernetes API (pure Rust TLS: no OpenSSL to install on Windows / Linux)
 kube = { version = "5", default-features = false, features = ["client", "rustls-tls", "ring", "ws", "runtime", "config"] }

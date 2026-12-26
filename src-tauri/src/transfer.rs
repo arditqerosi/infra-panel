@@ -22,7 +22,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use tauri::{AppHandle, State};
 
-const VERSION: u32 = 1;
+/// 2: git accounts have an address. An older app would send such a token to gitlab.com.
+const VERSION: u32 = 2;
 const MIN_PASSPHRASE: usize = 10;
 
 /// A row and the keychain entries that belong to it, by account name.
@@ -396,7 +397,7 @@ mod tests {
             "INSERT INTO projects (id, server_id, name, deploy_path, auto_deploy, backup_schedule, backup_hour, backup_copy_to, created_at) VALUES ('p', 's2', 'shop', '/srv', 1, 'daily', 4, 's1', 'x')",
             "INSERT INTO clusters (id, name, access_kind, server_id, created_at) VALUES ('c', 'prod', 'ssh_tunnel', 's2', 'x')",
             "INSERT INTO saved_commands (id, server_id, name, command, confirm) VALUES ('k', 's1', 'disk', 'df -h', 1)",
-            "INSERT INTO git_accounts (id, provider, name, created_at) VALUES ('g', 'github', 'ann', 'x')",
+            "INSERT INTO git_accounts (id, provider, name, address, created_at) VALUES ('g', 'gitlab', 'ann', 'https://git.example.com', 'x')",
             "INSERT INTO watched_sites (id, host, port, path) VALUES ('w', 'example.com', 443, '/health')",
             "INSERT INTO server_limits (server_id, cpu, disk) VALUES ('s1', 70, 80)",
         ] {
@@ -412,6 +413,7 @@ mod tests {
         assert_eq!(result, Imported { added: 7, skipped: 0, auto_deploy_off: vec!["shop".into()], errors: vec![] });
         assert_eq!(limits::of(&new, "s1").await, Limits { cpu: Some(70.0), memory: None, disk: Some(80.0) });
         assert_eq!(sqlx::query_scalar::<_, String>("SELECT path FROM watched_sites").fetch_one(&new).await.unwrap(), "/health");
+        assert_eq!(all::<GitAccount>(&new, "git_accounts").await.unwrap()[0].address, "https://git.example.com");
         let project = &all::<Project>(&new, "projects").await.unwrap()[0];
         assert!(!project.auto_deploy);
         assert_eq!((project.backup_schedule.as_deref(), project.backup_hour, project.backup_copy_to.as_deref()), (Some("daily"), 4, Some("s1")));
