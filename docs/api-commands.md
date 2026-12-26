@@ -33,7 +33,37 @@ All Tauri commands called from frontend via `invoke()`. Every command returns `R
 | Command | Parameters | Returns | Description |
 |---------|-----------|---------|-------------|
 | `list_deployments` | `project_id: String` | `Vec<Deployment>` | List last 50 deployments for a project |
-| `trigger_deploy` | `project_id: String` | `Deployment` | Execute deploy pipeline and return result |
+| `trigger_deploy` | `project_id: String` | `Deployment` | Start the deploy pipeline; its log arrives as `deploy-log` events |
+| `preview_deploy` | `project_id: String` | `Preview` | Commits and files the next deploy brings |
+| `list_planned_deploys` | — | `Vec<PlannedDeploy>` | Deploys that wait for their time |
+| `plan_deploy` | `project_id: String, at: Option<String>` | `()` | Deploy once at that time; without a time the plan is dropped |
+
+## Server Care Commands
+
+| Command | Parameters | Returns | Description |
+|---------|-----------|---------|-------------|
+| `security_check` | `server_id: String` | `Vec<Finding>` | Updates, SSH settings, open ports, firewall. Only reads |
+| `list_sign_ins` | `server_id: String` | `SignIns` | SSH sign-ins and failed tries of the last 7 days |
+| `list_sign_in_keys` | `server_id: String` | `Vec<SignInKey>` | Keys in `authorized_keys` of the app's user |
+| `add_sign_in_key` | `server_id: String, key: String` | `()` | Add a public key |
+| `delete_sign_in_key` | `server_id: String, fingerprint: String` | `()` | Remove a key, never the one the app uses |
+| `scan_images` | `server_id: String, session_id: String` | `Vec<ImageScan>` | Known vulnerabilities in the images of running containers |
+| `image_space` | `server_id: String` | `ImageSpace` | What Docker keeps, and what is not in use |
+| `clean_images` | `server_id: String, what: CleanUp` | `String` | Remove unused images or the build cache; never volumes |
+| `search_logs` | `server_id: String, text: String, minutes: i64` | `LogHits` | Search the logs of all containers |
+| `run_command` | `server_id: String, command: String, session_id: String` | `()` | Output arrives as `command-output-{session_id}` |
+| `container_history` | `server_id: String, minutes: i64` | `ContainerHistory` | CPU and memory of each container |
+| `disk_forecast` | `server_id: String` | `Option<f64>` | Days until the disk is full |
+| `server_limits`, `set_server_limits` | `server_id: String` (`limits: Limits`) | `Limits` | From how much use to notify |
+
+## App Commands
+
+| Command | Parameters | Returns | Description |
+|---------|-----------|---------|-------------|
+| `list_sites` | `refresh: bool` | `Vec<SiteState>` | Watched websites: up, code, speed, uptime |
+| `lock_state`, `unlock_app` | — | `LockState`, `()` | The only commands that work while the app is locked |
+| `lock_app`, `lock_activity` | — | `()` | Lock now; somebody is here |
+| `set_app_lock` | `minutes: Option<i64>` | `()` | Turn the lock on or off, after Touch ID or the password |
 
 ## PTY Commands
 

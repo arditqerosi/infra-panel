@@ -8,6 +8,7 @@ import {
   DnsPage,
   DnsDomainPage,
   ExpiryPage,
+  WebsitesPage,
   GitAccountsPage,
   SettingsPage,
   ClustersPage,
@@ -50,6 +51,7 @@ export function Routers() {
         <Route path="audit" element={<AuditTab />} />
       </Route>
       <Route path="/git" element={<GitAccountsPage />} />
+      <Route path="/websites" element={<WebsitesPage />} />
       <Route path="/expiry" element={<ExpiryPage />} />
       <Route path="/settings" element={<SettingsPage />} />
       <Route path="/dns" element={<DnsPage />} />

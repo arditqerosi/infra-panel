@@ -6,9 +6,10 @@ use crate::db::DbPool;
 use crate::error::{map_err, CmdResult};
 use crate::health::Tracker;
 use crate::notify;
-use crate::runtime::compose::{parse_host, HOST_COMMAND};
-use crate::runtime::model::NodeUsage;
-use crate::server::history;
+use crate::runtime::compose::{parse_host, parse_stats, stats_command, HOST_COMMAND};
+use crate::runtime::model::{InstanceUsage, NodeUsage};
+use crate::server::limits::{self, Limits};
+use crate::server::{container_history, history};
 use crate::server::model::Server;
 use crate::server::service;
 use crate::ssh::{shell_quote, SshSession};
@@ -29,10 +30,11 @@ const AFTER_REFUSAL: Duration = Duration::from_secs(30 * 60);
 const AT_ONCE: usize = 4;
 const CLEAN_EVERY: Duration = Duration::from_secs(60 * 60);
 
-const DISK_FULL: f64 = 90.0;
-/// A disk that was told as full counts as full until it is clearly not, so a value that moves
-/// around the limit is told once.
-const DISK_FINE_AGAIN: f64 = 87.0;
+/// What was told as too much counts as that until it is this far below the limit, so a value that
+/// moves around the limit is told once.
+const FINE_AGAIN: f64 = 3.0;
+/// CPU and memory jump, so they must be over the limit for this many looks (minutes) in a row.
+const BUSY_LOOKS: u32 = 5;
 
 const CONTAINERS: &str = "---containers---";
 const INSPECT_FORMAT: &str = "{{.Name}}\t{{.HostConfig.RestartPolicy.Name}}\t{{.State.Status}}\t{{.State.ExitCode}}\t{{if .State.Health}}{{.State.Health.Status}}{{end}}";
@@ -124,23 +126,52 @@ fn container_problems(lines: &[&str]) -> BTreeMap<String, String> {
         .collect()
 }
 
-fn disk_percent(host: &NodeUsage) -> Option<f64> {
-    let (used, capacity) = (host.disk_used?, host.disk_capacity?);
+fn percent(used: Option<i64>, capacity: Option<i64>) -> Option<f64> {
+    let (used, capacity) = (used?, capacity?);
     (capacity > 0).then(|| used as f64 * 100.0 / capacity as f64)
+}
+
+/// What is over its limit. `busy` counts the looks in a row.
+fn usage_problems(
+    host: &NodeUsage,
+    limits: &Limits,
+    before: &BTreeMap<String, String>,
+    busy: &mut BTreeMap<&'static str, u32>,
+) -> BTreeMap<String, String> {
+    let disk = percent(host.disk_used, host.disk_capacity);
+    let cpu = percent(host.cpu_m, host.cpu_capacity_m);
+    let memory = percent(host.mem_bytes, host.mem_capacity);
+    let mut problems = BTreeMap::new();
+    for (key, value, limit, looks) in [("disk", disk, limits.disk, 1), ("cpu", cpu, limits.cpu, BUSY_LOOKS), ("memory", memory, limits.memory, BUSY_LOOKS)] {
+        let (Some(value), Some(limit)) = (value, limit) else {
+            busy.remove(key);
+            continue;
+        };
+        let known = before.contains_key(key);
+        let over = value >= if known { limit - FINE_AGAIN } else { limit };
+        let count = busy.entry(key).or_default();
+        *count = if over { *count + 1 } else { 0 };
+        if over && (known || *count >= looks) {
+            let text = match key {
+                "disk" => format!("Disk is {value:.0}% full"),
+                "cpu" => format!("CPU is at {value:.0}%"),
+                _ => format!("Memory is {value:.0}% full"),
+            };
+            problems.insert(key.to_string(), text);
+        }
+    }
+    problems
 }
 
 /// Reads the output of `command`. The problems come with a key that stays the same while the
 /// text changes ("91% full", "92% full").
-fn read(name: &str, output: &str, disk_was_full: bool) -> (ServerHealth, BTreeMap<String, String>) {
+fn read(name: &str, output: &str, usage: impl FnOnce(&NodeUsage) -> BTreeMap<String, String>) -> (ServerHealth, BTreeMap<String, String>) {
     let (host, rest) = output.split_once(CONTAINERS).unwrap_or((output, ""));
     let host = parse_host(name, host);
     let lines: Vec<&str> = rest.lines().map(|l| l.trim_end_matches('\r')).filter(|l| !l.is_empty()).collect();
     let containers = (lines.first() == Some(&"ok")).then(|| lines.len() - 1);
     let mut problems = container_problems(lines.get(1..).unwrap_or_default());
-    let limit = if disk_was_full { DISK_FINE_AGAIN } else { DISK_FULL };
-    if let Some(percent) = disk_percent(&host).filter(|percent| *percent >= limit) {
-        problems.insert("disk".to_string(), format!("Disk is {percent:.0}% full"));
-    }
+    problems.extend(usage(&host));
     let health = ServerHealth {
         at: chrono::Utc::now().to_rfc3339(),
         reachable: true,
@@ -205,13 +236,15 @@ async fn look(monitor: &ServerMonitor, server: &Server) -> Result<String, Failur
 struct Memory {
     tracker: Tracker,
     problems: BTreeMap<String, String>,
+    busy: BTreeMap<&'static str, u32>,
 }
 
 /// The state after one look at a server, and what is new in it.
-fn after_look(memory: &mut Memory, server: &Server, seen: &Result<String, Failure>) -> (ServerHealth, Vec<String>) {
+fn after_look(memory: &mut Memory, server: &Server, limits: &Limits, seen: &Result<String, Failure>) -> (ServerHealth, Vec<String>) {
     let health = match seen {
         Ok(output) => {
-            let (health, problems) = read(&server.name, output, memory.problems.contains_key("disk"));
+            let Memory { problems: before, busy, .. } = memory;
+            let (health, problems) = read(&server.name, output, |host| usage_problems(host, limits, before, busy));
             memory.problems = problems;
             health
         }
@@ -234,11 +267,26 @@ fn after_look(memory: &mut Memory, server: &Server, seen: &Result<String, Failur
     (health, news)
 }
 
+/// CPU and memory of the containers, over the connection that the look kept.
+async fn container_usage(monitor: &ServerMonitor, server: &Server) -> Vec<InstanceUsage> {
+    // Taken out while it is used, so that a look at another server does not wait for this one.
+    let Some(session) = monitor.sessions.lock().await.remove(&server.id) else { return Vec::new() };
+    match tokio::time::timeout(ANSWER_WITHIN, session.execute_full(&stats_command())).await {
+        Ok(Ok(output)) => {
+            monitor.sessions.lock().await.insert(server.id.clone(), session);
+            parse_stats(&output.stdout, &[])
+        }
+        _ => Vec::new(),
+    }
+}
+
 pub async fn watch(app: AppHandle, pool: DbPool, monitor: SharedServerMonitor) {
     let mut memories: HashMap<String, Memory> = HashMap::new();
     let mut offline = Tracker::default();
     let mut cleaned = Instant::now();
+    let mut measured: Option<Instant> = None;
     history::forget_old(&pool).await;
+    container_history::forget_old(&pool).await;
     tokio::time::sleep(Duration::from_secs(5)).await;
     loop {
         let servers = sqlx::query_as::<_, Server>("SELECT * FROM servers WHERE monitored = 1")
@@ -250,11 +298,18 @@ pub async fn watch(app: AppHandle, pool: DbPool, monitor: SharedServerMonitor) {
         monitor.sessions.lock().await.retain(|id, _| known(id));
         monitor.health.lock().await.retain(|id, _| known(id));
 
+        let measure = measured.is_none_or(|at| at.elapsed().as_secs() as i64 >= container_history::EVERY_SECONDS);
+        if measure {
+            measured = Some(Instant::now());
+        }
         let seen: Vec<(Server, Result<String, Failure>)> = futures::stream::iter(servers.clone())
             .map(|server| {
-                let monitor = monitor.clone();
+                let (monitor, pool) = (monitor.clone(), pool.clone());
                 async move {
                     let seen = look(&monitor, &server).await;
+                    if measure && seen.is_ok() {
+                        container_history::record(&pool, &server.id, &container_usage(&monitor, &server).await).await;
+                    }
                     (server, seen)
                 }
             })
@@ -285,7 +340,8 @@ pub async fn watch(app: AppHandle, pool: DbPool, monitor: SharedServerMonitor) {
                     ..Default::default()
                 }
             } else {
-                let (health, news) = after_look(memories.entry(server.id.clone()).or_default(), server, seen);
+                let limits = limits::of(&pool, &server.id).await;
+                let (health, news) = after_look(memories.entry(server.id.clone()).or_default(), server, &limits, seen);
                 for text in news {
                     notify::send(&app, &format!("{}: server in trouble", server.name), &text);
                 }
@@ -298,6 +354,7 @@ pub async fn watch(app: AppHandle, pool: DbPool, monitor: SharedServerMonitor) {
         }
         if cleaned.elapsed() > CLEAN_EVERY {
             history::forget_old(&pool).await;
+            container_history::forget_old(&pool).await;
             cleaned = Instant::now();
         }
         let _ = app.emit("server-health", monitor.health().await);
@@ -342,7 +399,7 @@ pub mod tests {
     }
 
     pub fn read_problems(output: &str) -> (ServerHealth, BTreeMap<String, String>) {
-        read("test", output, false)
+        read("test", output, |host| usage_problems(host, &Limits::default(), &BTreeMap::new(), &mut BTreeMap::new()))
     }
 
     fn output(disk_used: u32, containers: &str) -> String {
@@ -392,10 +449,29 @@ pub mod tests {
         let mut memory = Memory::default();
         let mut told = Vec::new();
         for used in [50, 91, 92, 89, 91, 88, 90] {
-            told.extend(after_look(&mut memory, &server(), &Ok(output(used, ""))).1);
+            told.extend(after_look(&mut memory, &server(), &Limits::default(), &Ok(output(used, ""))).1);
         }
         assert_eq!(told, vec!["Disk is 92% full"]);
-        assert!(after_look(&mut memory, &server(), &Ok(output(80, ""))).0.problems.is_empty());
+        assert!(after_look(&mut memory, &server(), &Limits::default(), &Ok(output(80, ""))).0.problems.is_empty());
+    }
+
+    #[test]
+    fn own_limits_count_and_a_short_peak_does_not() {
+        let host = |cpu, disk| NodeUsage {
+            cpu_m: Some(cpu),
+            cpu_capacity_m: Some(100),
+            disk_used: Some(disk),
+            disk_capacity: Some(100),
+            ..Default::default()
+        };
+        let limits = Limits { cpu: Some(80.0), memory: Some(10.0), disk: None };
+        let (mut before, mut busy) = (BTreeMap::new(), BTreeMap::new());
+        let mut told = Vec::new();
+        for cpu in [90, 90, 20, 90, 90, 90, 90, 90, 78, 70] {
+            before = usage_problems(&host(cpu, 99), &limits, &before, &mut busy);
+            told.push(before.len());
+        }
+        assert_eq!(told, vec![0, 0, 0, 0, 0, 0, 0, 1, 1, 0]);
     }
 
     #[test]
@@ -404,7 +480,7 @@ pub mod tests {
         let down = || Err(Failure::Network("timed out".into()));
         let mut told = Vec::new();
         for seen in [Ok(output(95, "")), down(), down(), down(), Ok(output(95, "")), Ok(output(95, ""))] {
-            told.extend(after_look(&mut memory, &server(), &seen).1);
+            told.extend(after_look(&mut memory, &server(), &Limits::default(), &seen).1);
         }
         // The disk was already full at the first look, and stays known through the outage.
         assert_eq!(told, vec!["The server does not answer"]);

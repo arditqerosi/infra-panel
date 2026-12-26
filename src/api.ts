@@ -10,7 +10,9 @@ import type {
   ClusterHealth,
   ClusterStatus,
   ConfigMapInfo,
+  ContainerHistory,
   CreateProject,
+  DeployPreview,
   Deployment,
   ErrorPage,
   ExpiryList,
@@ -18,28 +20,39 @@ import type {
   GitCommit,
   GitRepo,
   ImageCheck,
+  ImageCleanUp,
+  ImageScan,
+  ImageSpace,
   ImportResult,
   IngressInfo,
   KubeContext,
+  Limits,
   LoadedProfile,
   LockInfo,
+  LockState,
+  LogHits,
   MetricsSnapshot,
   PipelineRun,
-  RunPage,
+  PlannedDeploy,
   PolicyRule,
   Project,
   RemoteFolder,
   RunDetail,
   RunKind,
+  RunPage,
   SaveCluster,
   SaveCommand,
   SavedCommand,
   Scope,
   SecretInfo,
+  SecurityFinding,
   Series,
   Server,
   ServerHealth,
   ServiceRef,
+  SignInKey,
+  SignIns,
+  SiteState,
   Snapshot,
   TunnelInfo,
   Version,
@@ -112,6 +125,43 @@ export const api = {
 
   serverHistory: (serverId: string, minutes: number) =>
     invoke<Series[]>("server_history", { serverId, minutes }),
+
+  /** In how many days the disk is full; null = it does not grow, or too little is known. */
+  diskForecast: (serverId: string) => invoke<number | null>("disk_forecast", { serverId }),
+  containerHistory: (serverId: string, minutes: number) =>
+    invoke<ContainerHistory>("container_history", { serverId, minutes }),
+  serverLimits: (serverId: string) => invoke<Limits>("server_limits", { serverId }),
+  setServerLimits: (serverId: string, limits: Limits) => invoke<void>("set_server_limits", { serverId, limits }),
+  searchLogs: (serverId: string, text: string, minutes: number) =>
+    invoke<LogHits>("search_logs", { serverId, text, minutes }),
+  imageSpace: (serverId: string) => invoke<ImageSpace>("image_space", { serverId }),
+  /** Returns how much space it freed. */
+  cleanImages: (serverId: string, what: ImageCleanUp) => invoke<string>("clean_images", { serverId, what }),
+  /** The image it is at arrives as `scan-<sessionId>`; `logsStop` stops it. */
+  scanImages: (serverId: string, sessionId: string) => invoke<ImageScan[]>("scan_images", { serverId, sessionId }),
+  securityCheck: (serverId: string) => invoke<SecurityFinding[]>("security_check", { serverId }),
+  listSignIns: (serverId: string) => invoke<SignIns>("list_sign_ins", { serverId }),
+  listSignInKeys: (serverId: string) => invoke<SignInKey[]>("list_sign_in_keys", { serverId }),
+  addSignInKey: (serverId: string, key: string) => invoke<void>("add_sign_in_key", { serverId, key }),
+  deleteSignInKey: (serverId: string, fingerprint: string) =>
+    invoke<void>("delete_sign_in_key", { serverId, fingerprint }),
+  /** Output arrives as `command-output-<sessionId>`; `logsStop` stops it. */
+  runCommand: (serverId: string, command: string, sessionId: string) =>
+    invoke<void>("run_command", { serverId, command, sessionId }),
+
+  previewDeploy: (projectId: string) => invoke<DeployPreview>("preview_deploy", { projectId }),
+  listPlannedDeploys: () => invoke<PlannedDeploy[]>("list_planned_deploys"),
+  /** A null time drops the plan. */
+  planDeploy: (projectId: string, at: string | null) => invoke<void>("plan_deploy", { projectId, at }),
+
+  listSites: (refresh: boolean) => invoke<SiteState[]>("list_sites", { refresh }),
+
+  lockState: () => invoke<LockState>("lock_state"),
+  unlockApp: () => invoke<void>("unlock_app"),
+  lockActivity: () => invoke<void>("lock_activity"),
+  lockApp: () => invoke<void>("lock_app"),
+  /** Null turns the lock off. */
+  setAppLock: (minutes: number | null) => invoke<void>("set_app_lock", { minutes }),
 
   listBackups: (projectId: string) => invoke<BackupList>("list_backups", { projectId }),
   /** Returns how many databases were backed up. */

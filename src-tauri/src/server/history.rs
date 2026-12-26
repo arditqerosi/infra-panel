@@ -79,6 +79,47 @@ async fn read(pool: &DbPool, server_id: &str, minutes: i64, now: i64) -> Result<
         .collect())
 }
 
+const HOUR: i64 = 60 * 60;
+const FORECAST_FROM: i64 = 7 * 24 * HOUR;
+/// Less than this says nothing about the coming days.
+const FORECAST_NEEDS: i64 = 24 * HOUR;
+const FORECAST_DAYS: f64 = 365.0;
+/// A drop of this many percent was a clean-up: what came before it is no guide.
+const CLEANED: f64 = 3.0;
+
+/// In how many days the disk is full when it goes on as in the last week: a straight line through
+/// the hourly averages. `None` = it does not grow, or too little is known.
+fn days_until_full(points: &[(f64, f64)]) -> Option<f64> {
+    let start = (1..points.len()).rev().find(|&i| points[i - 1].1 - points[i].1 >= CLEANED).unwrap_or(0);
+    let points = &points[start..];
+    let (first, last) = (points.first()?, points.last()?);
+    if last.0 - first.0 < FORECAST_NEEDS as f64 {
+        return None;
+    }
+    let count = points.len() as f64;
+    let mean_at = points.iter().map(|p| p.0).sum::<f64>() / count;
+    let mean_disk = points.iter().map(|p| p.1).sum::<f64>() / count;
+    let slope = points.iter().map(|p| (p.0 - mean_at) * (p.1 - mean_disk)).sum::<f64>()
+        / points.iter().map(|p| (p.0 - mean_at).powi(2)).sum::<f64>();
+    let days = (100.0 - last.1) / (slope * 24.0 * HOUR as f64);
+    (slope > 0.0 && days <= FORECAST_DAYS).then_some(days)
+}
+
+#[tauri::command]
+pub async fn disk_forecast(pool: State<'_, DbPool>, server_id: String) -> CmdResult<Option<f64>> {
+    let points: Vec<(f64, f64)> = sqlx::query_as(
+        "SELECT CAST(at / ?1 * ?1 AS REAL), AVG(disk) FROM server_metrics
+         WHERE server_id = ?2 AND at >= ?3 AND disk IS NOT NULL GROUP BY 1 ORDER BY 1",
+    )
+    .bind(HOUR)
+    .bind(&server_id)
+    .bind(Utc::now().timestamp() - FORECAST_FROM)
+    .fetch_all(pool.inner())
+    .await
+    .map_err(map_err)?;
+    Ok(days_until_full(&points))
+}
+
 #[tauri::command]
 pub async fn server_history(pool: State<'_, DbPool>, server_id: String, minutes: i64) -> CmdResult<Vec<Series>> {
     read(pool.inner(), &server_id, minutes, Utc::now().timestamp()).await
@@ -87,6 +128,21 @@ pub async fn server_history(pool: State<'_, DbPool>, server_id: String, minutes:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_forecast_follows_the_growth_since_the_last_clean_up() {
+        let grow = |from: f64, per_day: f64, hours: std::ops::Range<i64>| {
+            hours.clone().map(move |h| ((h * HOUR) as f64, from + per_day * (h - hours.start) as f64 / 24.0)).collect::<Vec<_>>()
+        };
+        let days = days_until_full(&grow(50.0, 2.0, 0..49)).unwrap();
+        assert!((days - 23.0).abs() < 0.01, "{days}");
+        let cleaned = [grow(80.0, 5.0, 0..48), grow(40.0, 1.0, 48..97)].concat();
+        assert!((days_until_full(&cleaned).unwrap() - 58.0).abs() < 0.01);
+        assert_eq!(days_until_full(&grow(50.0, 5.0, 0..12)), None);
+        assert_eq!(days_until_full(&grow(50.0, 0.0, 0..100)), None);
+        assert_eq!(days_until_full(&grow(50.0, 0.01, 0..100)), None);
+        assert_eq!(days_until_full(&[]), None);
+    }
 
     #[tokio::test]
     async fn history_is_averaged_and_old_values_go() {

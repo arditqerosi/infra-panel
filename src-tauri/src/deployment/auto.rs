@@ -28,6 +28,17 @@ pub fn new_commit(output: &str) -> Option<String> {
     (service::is_commit(deployed) && service::is_commit(latest) && deployed != latest).then(|| latest.to_string())
 }
 
+/// It failed before, maybe before the app was started again: trying it at every start would take
+/// the site down for a moment each time.
+async fn failed_before(pool: &DbPool, project_id: &str, commit: &str) -> bool {
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM deployments WHERE project_id = ? AND commit_hash = ? AND status = 'failed')")
+        .bind(project_id)
+        .bind(commit)
+        .fetch_one(pool)
+        .await
+        .unwrap_or(false)
+}
+
 pub async fn watch(app: AppHandle, pool: DbPool) {
     // A commit that failed to deploy is not tried again and again: only a newer one is.
     let mut tried: HashMap<String, String> = HashMap::new();
@@ -52,7 +63,7 @@ pub async fn watch(app: AppHandle, pool: DbPool) {
                 continue;
             };
             let Some(commit) = new_commit(&output) else { continue };
-            if tried.get(&project.id) == Some(&commit) {
+            if tried.get(&project.id) == Some(&commit) || failed_before(&pool, &project.id, &commit).await {
                 continue;
             }
             if service::start(app.clone(), pool.clone(), &project.id, DeployKind::Auto).await.is_ok() {
@@ -65,6 +76,21 @@ pub async fn watch(app: AppHandle, pool: DbPool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_failed_commit_is_remembered_after_a_restart() {
+        let pool = crate::live_tests::pool().await;
+        for sql in [
+            "INSERT INTO servers (id, name, host, username, created_at) VALUES ('s', 's', 'h', 'u', '')",
+            "INSERT INTO projects (id, server_id, name, deploy_path, created_at) VALUES ('p', 's', 'shop', '/srv', '')",
+            "INSERT INTO deployments (id, project_id, status, commit_hash, started_at) VALUES ('1', 'p', 'failed', 'bad', ''), ('2', 'p', 'success', 'good', '')",
+        ] {
+            sqlx::query(sql).execute(&pool).await.unwrap();
+        }
+        assert!(failed_before(&pool, "p", "bad").await);
+        assert!(!failed_before(&pool, "p", "good").await);
+        assert!(!failed_before(&pool, "other", "bad").await);
+    }
 
     #[test]
     fn only_a_different_commit_is_new() {

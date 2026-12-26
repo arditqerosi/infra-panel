@@ -623,6 +623,107 @@ export interface ServerHealth {
   problems: string[];
 }
 
+/** Percent; null = no message. */
+export interface Limits {
+  cpu: number | null;
+  memory: number | null;
+  disk: number | null;
+}
+
+export interface ContainerHistory {
+  cpu: Series[];
+  memory: Series[];
+}
+
+export interface LogHits {
+  /** Newest first. */
+  hits: { container: string; at: string; line: string }[];
+  containers: number;
+  /** Containers with more matches than are shown. */
+  cut: string[];
+}
+
+export interface ImageSpace {
+  space: { kind: string; size: string; reclaimable: string }[];
+  /** A null name = left over from a build or a pull. */
+  unused: { name: string | null; size: string; age: string }[];
+}
+
+export type ImageCleanUp = "leftovers" | "unused" | "cache";
+
+export interface ImageScan {
+  image: string;
+  vulnerabilities: {
+    severity: "CRITICAL" | "HIGH";
+    id: string;
+    package: string;
+    installed: string;
+    /** Empty = there is no fix yet. */
+    fixed: string;
+    title: string;
+  }[];
+  error: string | null;
+}
+
+export interface SecurityFinding {
+  level: "bad" | "warning" | "unknown" | "fine";
+  title: string;
+  detail: string;
+}
+
+export interface SignIns {
+  accepted: { user: string; address: string; method: string; count: number; last: string; new: boolean }[];
+  refused: { address: string; count: number; users: string[]; last: string }[];
+}
+
+export interface SignInKey {
+  fingerprint: string;
+  kind: string;
+  comment: string;
+  /** The key this app signs in with. */
+  ours: boolean;
+}
+
+export interface PreviewCommit {
+  hash: string;
+  author: string;
+  at: string;
+  subject: string;
+}
+
+export interface DeployPreview {
+  commits: PreviewCommit[];
+  files: { change: string; path: string }[];
+  more_files: number;
+  /** On the server, but not on the branch. */
+  dropped: PreviewCommit[];
+  /** Edited on the server. */
+  overwritten: string[];
+}
+
+export interface PlannedDeploy {
+  project_id: string;
+  at: string;
+}
+
+export interface SiteState {
+  id: string;
+  address: string;
+  last: { at: number; up: boolean; status: number | null; ms: number | null; error: string | null } | null;
+  /** Percent; null = not checked in that time. */
+  up_day: number | null;
+  up_month: number | null;
+  speed: Series;
+}
+
+export interface LockState {
+  /** This computer can ask who it is. */
+  available: boolean;
+  /** null = the lock is off */
+  minutes: number | null;
+  locked: boolean;
+}
+
 export interface ProjectDatabase {
   service: string;
   name: string;

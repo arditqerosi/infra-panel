@@ -25,7 +25,7 @@ Everything runs on your computer. No hosted service, no account.
 
 | | |
 | --- | --- |
-| **Deploy Compose projects**<br>By hand or on every new commit, with live logs and rollback.<br><br><img src="docs/screenshots/projects.png" alt="The projects of a server"> | **Watch your clusters**<br>Health, workloads, logs, shells and deploys of each Kubernetes cluster.<br><br><img src="docs/screenshots/clusters.png" alt="Two clusters, one with a problem"> |
+| **Deploy Compose projects**<br>Builds first and swaps after. A version that does not come up is rolled back by itself.<br><br><img src="docs/screenshots/projects.png" alt="The projects of a server"> | **Watch your clusters**<br>Health, workloads, logs, shells and deploys of each Kubernetes cluster.<br><br><img src="docs/screenshots/clusters.png" alt="Two clusters, one with a problem"> |
 | **Back up databases**<br>On a schedule, with a copy on your computer or another server.<br><br><img src="docs/screenshots/backups.png" alt="The backups of a project"> | **See how servers are doing**<br>30 days of CPU, memory and disk, and a notification when something breaks.<br><br><img src="docs/screenshots/usage.png" alt="A chart of CPU, memory and disk"> |
 
 Also: terminals, a file browser, cron jobs, jump servers, DNS records at GoDaddy and Cloudflare, and expiry dates of domains and certificates. SSH keys, passwords and tokens are kept in the keychain of your operating system.
@@ -38,8 +38,14 @@ Also: terminals, a file browser, cron jobs, jump servers, DNS records at GoDaddy
 - Save SSH servers (key or password auth) and test the connection, also through a jump server
 - Interactive terminal with multiple sessions per server (xterm.js)
 - Docker Compose projects: add by hand or discover them on the server, deploy with live logs, see the deploy history and roll back to an earlier commit
+- Safer deploys: the old version runs until the new one is built, and comes back by itself when the new one crashes or is unhealthy
+- See the commits and files a deploy brings before it runs, or plan it for a chosen time while the app runs
 - Auto-deploy: a project can deploy each new commit on its branch, while the app runs
-- Background watch of every server: CPU, memory and disk in the list, and a notification when a server does not answer, its disk is almost full or a container is down. CPU, memory and disk of the last 30 days as a chart
+- Background watch of every server: CPU, memory and disk in the list, and a notification when a server does not answer, its disk is almost full or a container is down. CPU, memory and disk of the last 30 days as a chart, the same per container for 7 days, limits of your own, and a forecast of when the disk is full
+- Security view: waiting updates, SSH settings, open ports and databases, firewall, sign-ins and failed tries, the SSH keys that can sign in, and known vulnerabilities in Docker images (with [Trivy](https://github.com/aquasecurity/trivy), run on the server and removed afterwards)
+- Search the logs of all containers of a server at once
+- See what Docker images and the build cache take, and clean them up
+- Run one command on several servers
 - Database backups for Compose projects (PostgreSQL, MySQL, MariaDB): by hand, before each deploy, or every day or week while the app runs, with download and restore. They are kept on the server in `~/.deployment-backups`, and can be copied to this computer or to another server
 - Saved commands per server, run with one click or from the search
 - Several environments of one project (staging, production), and variables per project kept in the OS keychain
@@ -69,6 +75,8 @@ Also: terminals, a file browser, cron jobs, jump servers, DNS records at GoDaddy
 **Everywhere**
 
 - Closing the window keeps the app running in the menu bar, with problems and recent deploys in its menu
+- Website checks every minute while the app runs: up or down, answer code, speed and uptime
+- Lock with Touch ID or the password of the Mac
 - Expiry dates of domains, cluster certificates and websites on one page, with a notification 14 days before
 - `Cmd+F` / `Ctrl+F` jumps to a cluster, workload, server or page
 - `Cmd+K` clears the terminal on macOS

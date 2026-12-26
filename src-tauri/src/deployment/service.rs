@@ -1,12 +1,12 @@
 use crate::backup::service::{self as backup, Busy, Reason};
 use crate::db::DbPool;
-use crate::deployment::log;
+use crate::deployment::{log, rollout};
 use crate::deployment::model::{Deployment, DeploymentStatus};
 use crate::error::map_err;
 use crate::notify;
 use crate::project::env;
 use crate::project::model::Project;
-use crate::runtime::compose::deploy_script;
+use crate::runtime::compose::{deploy_script, REPLACING};
 use crate::secrets;
 use crate::server::model::Server;
 use crate::server::service::{self as server_service, ssh_connect, ssh_session_long_lived};
@@ -22,6 +22,8 @@ pub enum DeployKind {
     Manual,
     /// Started by a new commit on the branch.
     Auto,
+    /// At a time that was chosen before.
+    Planned,
     /// Back to the code of this commit.
     Rollback(String),
 }
@@ -179,6 +181,7 @@ async fn run_deploy_task(
     let mut log_lines = vec![match &kind {
         DeployKind::Manual => "Connected. Starting deployment...".to_string(),
         DeployKind::Auto => "Connected. Starting deployment of a new commit...".to_string(),
+        DeployKind::Planned => "Connected. Starting the planned deployment...".to_string(),
         DeployKind::Rollback(commit) => format!("Connected. Rolling back to {commit}..."),
     }];
     log::emit(&app, &deployment_id, &log_lines[0], false, false);
@@ -199,43 +202,111 @@ async fn run_deploy_task(
                 log::emit(&app, &deployment_id, &line, false, false);
                 log_lines.push(line);
             }
-            send_variables(&conn, &project).await
+            match rollout::keep_variables(&conn, &project).await {
+                Ok(()) => send_variables(&conn, &project).await,
+                Err(e) => Err(e),
+            }
         }
         Err(e) => Err(format!("nothing was deployed, because the backup before it failed. {e}")),
     };
+    let mut say = |line: String| {
+        log::emit(&app, &deployment_id, &line, false, false);
+        log_lines.push(line);
+    };
+    let mut deployed = None;
     let result = match prepared {
-        Ok(has_variables) => conn
-            .execute_streaming(&deploy_script(&project, commit, has_variables), |chunk| {
-                for line in chunk.lines() {
-                    if !line.is_empty() {
-                        log_lines.push(line.to_string());
-                        log::emit(&app, &deployment_id, line, false, false);
-                    }
-                }
-            })
-            .await
-            .map_err(|e| e.to_string()),
+        Ok(has_variables) => roll_out(&conn, &project, commit, has_variables, &mut deployed, &mut say).await,
         Err(e) => Err(e),
     };
     let success = result.is_ok();
-
     if let Err(e) = &result {
-        let line = format!("Deploy failed: {}", e);
-        log::emit(&app, &deployment_id, &line, false, false);
-        log_lines.push(line);
+        say(format!("Deploy failed: {e}"));
     }
-    let deployed = conn
-        .execute(&format!("cd {} && git rev-parse HEAD", project.deploy_path))
-        .await
-        .ok()
-        .map(|hash| hash.trim().to_string())
-        .filter(|hash| is_commit(hash));
 
     finalize_deploy(&pool, &deployment_id, success, &log_lines.join("\n"), deployed.as_deref()).await;
     let final_msg = if success { "Deployment complete." } else { "Deployment failed." };
     log::emit(&app, &deployment_id, final_msg, true, success);
     notify::send(&app, &title(success), &format!("on {}", server.name));
     tray::refresh(&app).await;
+}
+
+async fn head(conn: &SshConnection, project: &Project) -> Option<String> {
+    conn.execute(&format!("cd {} && git rev-parse HEAD", project.deploy_path))
+        .await
+        .ok()
+        .map(|hash| hash.trim().to_string())
+        .filter(|hash| is_commit(hash))
+}
+
+/// Builds, replaces the containers, waits until they are up, and puts the old version back when
+/// one of these fails. `deployed` becomes the commit this was about.
+pub(crate) async fn roll_out(
+    conn: &SshConnection,
+    project: &Project,
+    commit: Option<&str>,
+    has_variables: bool,
+    deployed: &mut Option<String>,
+    say: &mut (dyn FnMut(String) + Send),
+) -> Result<(), String> {
+    let before = rollout::look_before(conn, project, has_variables).await?;
+    let mut replacing = false;
+    let ran = conn
+        .execute_streaming(&deploy_script(project, commit, has_variables), |chunk| {
+            for line in chunk.lines().filter(|line| !line.is_empty()) {
+                replacing |= line.contains(REPLACING);
+                say(line.to_string());
+            }
+        })
+        .await
+        .map_err(|e| e.to_string());
+    *deployed = head(conn, project).await;
+    let result = match ran {
+        Ok(()) => {
+            say("Waiting until the containers are up...".to_string());
+            rollout::wait_until_up(conn, project, has_variables, &before).await
+        }
+        Err(e) => Err(e),
+    };
+    let Err(why) = result else {
+        rollout::drop_variables(conn, project).await;
+        return after_deploy(conn, project, say).await;
+    };
+
+    // The commands may still run on the server when only the connection ended. Two at once would
+    // leave a mix of both versions.
+    if conn.execute("true").await.is_err() {
+        return Err(format!("{why}. The connection to the server was lost: check what runs there."));
+    }
+    if replacing {
+        for line in rollout::last_words(conn, project, has_variables).await {
+            say(line);
+        }
+        if before.is_first() {
+            return Err(format!("{why}. There is no earlier version to go back to."));
+        }
+        say(format!("{why}. Putting the old version back..."));
+    }
+    match rollout::restore(conn, project, has_variables, &before, replacing).await {
+        Err(e) => return Err(format!("{why}. The old version could not be put back: {e}")),
+        Ok(()) if !replacing => return Err(format!("{why}. The running containers were not touched.")),
+        Ok(()) => {}
+    }
+    match rollout::wait_until_up(conn, project, has_variables, &before).await {
+        Ok(()) => Err(format!("{why}. The old version runs again.")),
+        Err(e) => Err(format!("{why}. The old version was put back, but {e}")),
+    }
+}
+
+/// Its failure marks the deploy as failed, but the new version is up and stays.
+async fn after_deploy(conn: &SshConnection, project: &Project, say: &mut (dyn FnMut(String) + Send)) -> Result<(), String> {
+    let Some(command) = project.post_deploy.as_deref().filter(|c| !c.trim().is_empty()) else { return Ok(()) };
+    conn.execute_streaming(&format!("cd {} && {command}", project.deploy_path), |chunk| {
+        for line in chunk.lines().filter(|line| !line.is_empty()) {
+            say(line.to_string());
+        }
+    })
+    .await
+    .map_err(|e| format!("The new version is up, but the post-deploy command failed: {e}"))
 }
 
 async fn finalize_deploy(pool: &DbPool, deployment_id: &str, success: bool, log: &str, commit: Option<&str>) {

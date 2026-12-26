@@ -82,6 +82,7 @@ export function CommandPalette({ open, setOpen, onToggleTheme }: Props) {
       go("Go to", "Clusters", "/clusters"),
       go("Go to", "DNS", "/dns"),
       go("Go to", "Git accounts", "/git"),
+      go("Go to", "Websites", "/websites"),
       go("Go to", "Expiry dates", "/expiry"),
       go("Go to", "Settings", "/settings"),
       go("Action", "Add a server", "/servers/add"),

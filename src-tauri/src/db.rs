@@ -49,6 +49,12 @@ pub(crate) async fn run_migrations(pool: &DbPool) -> Result<()> {
     crate::expiry::migrate(pool).await?;
     crate::backup::schedule::migrate(pool).await?;
     crate::server::history::migrate(pool).await?;
+    crate::server::container_history::migrate(pool).await?;
+    crate::server::limits::migrate(pool).await?;
+    crate::server::sign_ins::migrate(pool).await?;
+    crate::deployment::planned::migrate(pool).await?;
+    crate::sites::migrate(pool).await?;
+    crate::lock::migrate(pool).await?;
     Ok(())
 }
 

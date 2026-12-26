@@ -13,6 +13,7 @@ use crate::git::GitAccount;
 use crate::project::model::Project;
 use crate::saved_commands::{self, SavedCommand};
 use crate::secrets;
+use crate::server::limits::{self, Limits};
 use crate::server::model::Server;
 use crate::server::service::{key_account, password_account, stash};
 use crate::ssh::known_hosts;
@@ -52,6 +53,10 @@ struct Contents {
     dns_providers: Vec<Item<Provider>>,
     /// Host and port.
     sites: Vec<(String, i64)>,
+    /// The page of a site that is checked, where it is not the first one: host, port, path.
+    pages: Vec<(String, i64, String)>,
+    /// By server.
+    limits: BTreeMap<String, Limits>,
     known_hosts: Vec<String>,
 }
 
@@ -139,6 +144,13 @@ async fn collect(pool: &DbPool, keychain: bool) -> Result<Contents, String> {
     }
     contents.commands = saved_commands::list(pool, None).await?;
     contents.sites = sqlx::query_as("SELECT host, port FROM watched_sites").fetch_all(pool).await.map_err(map_err)?;
+    contents.pages = sqlx::query_as("SELECT host, port, path FROM watched_sites WHERE path <> '/'").fetch_all(pool).await.map_err(map_err)?;
+    for Item { row, .. } in &contents.servers {
+        let limits = limits::of(pool, &row.id).await;
+        if limits != Limits::default() {
+            contents.limits.insert(row.id.clone(), limits);
+        }
+    }
     Ok(contents)
 }
 
@@ -255,6 +267,11 @@ async fn add(pool: &DbPool, contents: Contents) -> Result<Imported, String> {
         row.password_encrypted = stashed(password_account(&row.id));
         let written = insert_server(pool, &row).await;
         import.finish("servers", &row.id, &row.name, written, &[], &secrets).await;
+        if let Some(own) = contents.limits.get(&row.id) {
+            if let Err(e) = limits::save(pool, &row.id, own).await {
+                import.result.errors.push(format!("{}: {e}", row.name));
+            }
+        }
     }
     for Item { mut row, secrets } in contents.projects {
         if import.is_here("projects", &row.id).await {
@@ -307,10 +324,12 @@ async fn add(pool: &DbPool, contents: Contents) -> Result<Imported, String> {
         import.finish("saved_commands", &id, &name, written, &[], &BTreeMap::new()).await;
     }
     for (host, port) in contents.sites {
-        let added = sqlx::query("INSERT OR IGNORE INTO watched_sites (id, host, port) VALUES (?, ?, ?)")
+        let page = contents.pages.iter().find(|(h, p, _)| *h == host && *p == port).map_or("/", |(_, _, path)| path);
+        let added = sqlx::query("INSERT OR IGNORE INTO watched_sites (id, host, port, path) VALUES (?, ?, ?, ?)")
             .bind(uuid::Uuid::new_v4().to_string())
             .bind(&host)
             .bind(port)
+            .bind(page)
             .execute(pool)
             .await;
         match added {
@@ -378,7 +397,8 @@ mod tests {
             "INSERT INTO clusters (id, name, access_kind, server_id, created_at) VALUES ('c', 'prod', 'ssh_tunnel', 's2', 'x')",
             "INSERT INTO saved_commands (id, server_id, name, command, confirm) VALUES ('k', 's1', 'disk', 'df -h', 1)",
             "INSERT INTO git_accounts (id, provider, name, created_at) VALUES ('g', 'github', 'ann', 'x')",
-            "INSERT INTO watched_sites (id, host, port) VALUES ('w', 'example.com', 443)",
+            "INSERT INTO watched_sites (id, host, port, path) VALUES ('w', 'example.com', 443, '/health')",
+            "INSERT INTO server_limits (server_id, cpu, disk) VALUES ('s1', 70, 80)",
         ] {
             sqlx::query(statement).execute(&old).await.unwrap();
         }
@@ -390,6 +410,8 @@ mod tests {
         let new = crate::live_tests::pool().await;
         let result = add(&new, unlock(&file, "a long passphrase".into()).unwrap()).await.unwrap();
         assert_eq!(result, Imported { added: 7, skipped: 0, auto_deploy_off: vec!["shop".into()], errors: vec![] });
+        assert_eq!(limits::of(&new, "s1").await, Limits { cpu: Some(70.0), memory: None, disk: Some(80.0) });
+        assert_eq!(sqlx::query_scalar::<_, String>("SELECT path FROM watched_sites").fetch_one(&new).await.unwrap(), "/health");
         let project = &all::<Project>(&new, "projects").await.unwrap()[0];
         assert!(!project.auto_deploy);
         assert_eq!((project.backup_schedule.as_deref(), project.backup_hour, project.backup_copy_to.as_deref()), (Some("daily"), 4, Some("s1")));

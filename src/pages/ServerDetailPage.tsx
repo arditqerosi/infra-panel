@@ -16,7 +16,9 @@ import {
 } from "@/components";
 import { api } from "@/api";
 import { FilesPanel } from "@/components/FilesPanel";
+import { LogSearchPanel } from "@/components/LogSearchPanel";
 import { SavedCommandsPanel } from "@/components/SavedCommandsPanel";
+import { SecurityPanel } from "@/components/SecurityPanel";
 import { ServerHistory } from "@/components/ServerHistory";
 import { ServerHealthInfo } from "@/components/ServerHealthInfo";
 import { ContainersPanel } from "@/components/infra/ContainersPanel";
@@ -25,7 +27,9 @@ import { useServerHealth } from "@/lib/useServerHealth";
 const TABS = [
   ["projects", "Projects"],
   ["containers", "Containers"],
+  ["logs", "Logs"],
   ["usage", "Usage"],
+  ["security", "Security"],
   ["files", "Files"],
   ["cron", "Cron jobs"],
   ["commands", "Commands"],
@@ -46,6 +50,8 @@ function ServerDetail({ id }: { id: string }) {
   const [showAddForm, setShowAddForm] = useState(false);
   const [showDiscover, setShowDiscover] = useState(false);
   const [tab, setTab] = useState<(typeof TABS)[number][0]>("projects");
+  /** It reads the whole log of the server, so not before somebody asks. */
+  const [securityOpened, setSecurityOpened] = useState(false);
 
   useEffect(() => {
     async function load() {
@@ -132,7 +138,14 @@ function ServerDetail({ id }: { id: string }) {
         </div>
       )}
 
-      <Tabs tabs={TABS} value={tab} onChange={setTab} />
+      <Tabs
+        tabs={TABS}
+        value={tab}
+        onChange={(next) => {
+          setTab(next);
+          if (next === "security") setSecurityOpened(true);
+        }}
+      />
 
       {/* Hidden, not removed: what was typed or loaded in one view stays while another is open. */}
       <div className="mt-6" hidden={tab !== "projects"}>
@@ -201,6 +214,16 @@ function ServerDetail({ id }: { id: string }) {
       <div className="mt-6" hidden={tab !== "containers"}>
         <ContainersPanel serverId={id} />
       </div>
+
+      <div className="mt-6" hidden={tab !== "logs"}>
+        <LogSearchPanel serverId={id} />
+      </div>
+
+      {securityOpened && (
+        <div className="mt-6" hidden={tab !== "security"}>
+          <SecurityPanel serverId={id} username={server.username} />
+        </div>
+      )}
 
       {/* Only while it is open: a chart cannot measure itself in a hidden view. */}
       {tab === "usage" && (

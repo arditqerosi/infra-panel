@@ -6,7 +6,7 @@ interface Props {
   onChange: (value: string) => void;
   label?: string;
   hint?: ReactNode;
-  type?: "text" | "password" | "number";
+  type?: "text" | "password" | "number" | "datetime-local";
   placeholder?: string;
   required?: boolean;
   min?: number;

@@ -68,6 +68,13 @@ tokio-rustls = { version = "0.26", default-features = false, features = ["ring",
 x509-parser = "0.18"
 tauri-plugin-updater = "2"
 
+# Touch ID
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+objc2 = "0.6"
+objc2-foundation = "0.3"
+objc2-local-authentication = "0.3"
+
 # macOS opens an app once by itself; elsewhere a second start must bring back the hidden window.
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 tauri-plugin-single-instance = "2"

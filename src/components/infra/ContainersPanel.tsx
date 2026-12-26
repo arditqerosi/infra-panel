@@ -3,6 +3,7 @@ import { api } from "@/api";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { Spinner } from "@/components/Spinner";
+import { ImagesPanel } from "@/components/ImagesPanel";
 import { WorkloadsPanel } from "@/components/infra/WorkloadsPanel";
 import { Notice, UsageBar } from "@/components/infra/bits";
 import { formatBytes, percent } from "@/lib/format";
@@ -78,6 +79,7 @@ export function ContainersPanel({ serverId }: { serverId: string }) {
         ) : (
           <WorkloadsPanel scope={scope} snapshot={snapshot} metrics={metrics} readOnly={false} onChanged={load} />
         ))}
+      <ImagesPanel serverId={serverId} />
     </div>
   );
 }

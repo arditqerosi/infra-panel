@@ -21,6 +21,10 @@ const PS_FORMAT: &str = r#"{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.State}}\t{{.Statu
 const STATS_FORMAT: &str = r#"{{.Name}}\t{{.CPUPerc}}\t{{.MemUsage}}"#;
 const SHELL: &str = "command -v bash >/dev/null 2>&1 && exec bash || exec sh";
 
+pub fn stats_command() -> String {
+    format!("docker stats --no-stream --format {}", shell_quote(STATS_FORMAT))
+}
+
 pub struct ComposeRuntime {
     pub server: Server,
 }
@@ -372,7 +376,7 @@ impl Runtime for ComposeRuntime {
         let conn = self.connect().await?;
         let containers = self.containers(&conn).await?;
         let stats = conn
-            .execute(&format!("docker stats --no-stream --format {}", shell_quote(STATS_FORMAT)))
+            .execute(&stats_command())
             .await
             .map_err(|e| e.to_string())?;
         let host = conn.execute(HOST_COMMAND).await.map_err(|e| e.to_string())?;
@@ -385,11 +389,34 @@ impl Runtime for ComposeRuntime {
     }
 }
 
+/// Printed by the deploy script between building and replacing: before it, the old containers were
+/// not touched.
+pub const REPLACING: &str = "Built. Replacing the containers...";
+
+/// `docker compose` for a project, to be run in its folder. `panel_env` makes Compose read the
+/// variables kept in this app as well.
+pub fn compose_command(project: &Project, panel_env: bool) -> String {
+    if !panel_env {
+        return format!("docker compose -f {}", project.compose_file);
+    }
+    // Naming any file turns off the default `.env` beside the Compose file, so it is named too.
+    let default_env = match project.compose_file.rsplit_once('/') {
+        Some((folder, _)) => format!("{folder}/.env"),
+        None => ".env".to_string(),
+    };
+    format!(
+        "docker compose $([ -f {default_env} ] && echo \"--env-file {default_env}\") --env-file {} -f {}",
+        crate::project::env::ENV_FILE, project.compose_file
+    )
+}
+
 /// The command a Compose project is deployed with. `commit` deploys that commit instead of the
-/// branch; `panel_env` makes Compose read the variables kept in this app as well.
+/// branch.
+///
+/// The old containers run until the new images are built. All of them are then recreated, also the
+/// unchanged ones: code that is mounted from the folder is only read again by a new process.
 pub fn deploy_script(project: &Project, commit: Option<&str>, panel_env: bool) -> String {
-    let mut script = String::new();
-    script.push_str(&format!("cd {} && ", project.deploy_path));
+    let mut script = format!("cd {} && ", project.deploy_path);
     if let Some(ref pre) = project.pre_deploy {
         script.push_str(&format!("{} && ", pre));
     }
@@ -400,24 +427,10 @@ pub fn deploy_script(project: &Project, commit: Option<&str>, panel_env: bool) -
         };
         script.push_str(&format!("git fetch origin && \\\ngit reset --hard {target} && "));
     }
-    let mut compose = format!("docker compose -f {}", project.compose_file);
-    if panel_env {
-        // Naming any file turns off the default `.env` beside the Compose file, so it is named too.
-        let default_env = match project.compose_file.rsplit_once('/') {
-            Some((folder, _)) => format!("{folder}/.env"),
-            None => ".env".to_string(),
-        };
-        compose = format!(
-            "docker compose $([ -f {default_env} ] && echo \"--env-file {default_env}\") --env-file {} -f {}",
-            crate::project::env::ENV_FILE, project.compose_file
-        );
-    }
+    let compose = compose_command(project, panel_env);
     script.push_str(&format!(
-        "{compose} pull && \\\n{compose} down && \\\n{compose} up -d --build"
+        "{compose} pull && \\\n{compose} build && \\\necho '{REPLACING}' && \\\n{compose} up -d --force-recreate"
     ));
-    if let Some(ref post) = project.post_deploy {
-        script.push_str(&format!(" && {}", post));
-    }
     script
 }
 
@@ -536,7 +549,7 @@ ddd444\twatchtower\tcontainrrr/watchtower\trunning\tUp 5 days\t\t\t\t\n";
     }
 
     #[test]
-    fn the_deploy_script_is_unchanged() {
+    fn the_old_containers_run_until_the_new_images_are_built() {
         let project = Project {
             id: "p".into(),
             server_id: "s".into(),
@@ -558,13 +571,13 @@ ddd444\twatchtower\tcontainrrr/watchtower\trunning\tUp 5 days\t\t\t\t\n";
         };
         assert_eq!(
             deploy_script(&project, None, false),
-            "cd /srv/shop && make backup && git fetch origin && \\\ngit reset --hard origin/main && docker compose -f compose.yml pull && \\\ndocker compose -f compose.yml down && \\\ndocker compose -f compose.yml up -d --build && make smoke"
+            "cd /srv/shop && make backup && git fetch origin && \\\ngit reset --hard origin/main && docker compose -f compose.yml pull && \\\ndocker compose -f compose.yml build && \\\necho 'Built. Replacing the containers...' && \\\ndocker compose -f compose.yml up -d --force-recreate"
         );
 
         let commit = "a".repeat(40);
         let rollback = deploy_script(&project, Some(&commit), true);
         assert!(rollback.contains(&format!("git reset --hard {commit} && ")));
-        assert!(rollback.contains("--env-file .env.panel -f compose.yml up -d --build"));
+        assert!(rollback.contains("--env-file .env.panel -f compose.yml up -d --force-recreate"));
         assert_eq!(rollback.matches("[ -f .env ] && echo").count(), 3);
     }
 }

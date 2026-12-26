@@ -6,6 +6,7 @@ export { EditProjectPage } from "@/pages/EditProjectPage";
 export { DnsPage } from "@/pages/DnsPage";
 export { DnsDomainPage } from "@/pages/DnsDomainPage";
 export { ExpiryPage } from "@/pages/ExpiryPage";
+export { WebsitesPage } from "@/pages/WebsitesPage";
 export { GitAccountsPage } from "@/pages/GitAccountsPage";
 export { SettingsPage } from "@/pages/SettingsPage";
 export { ClustersPage } from "@/pages/cluster/ClustersPage";

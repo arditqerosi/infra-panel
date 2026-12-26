@@ -3,6 +3,7 @@ import { api } from "@/api";
 import { Button, Card, PageHeader, TextField } from "@/components";
 import { Modal } from "@/components/infra/Modal";
 import { Notice } from "@/components/infra/bits";
+import { AppLockSettings } from "@/components/AppLockSettings";
 import { inventoryChanged } from "@/lib/inventory";
 import type { AppUpdate, ImportResult } from "@/types";
 
@@ -109,6 +110,8 @@ export function SettingsPage() {
             </Button>
           )}
         </Card>
+
+        <AppLockSettings />
 
         <Card className="p-6">
           <h3 className="text-lg font-semibold text-ink">Move to another computer</h3>

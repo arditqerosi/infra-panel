@@ -42,31 +42,36 @@ docker compose -f {compose_file} pull
 
 Pulls the latest versions of all images defined in the compose file.
 
-### 5. Stop running containers
+### 5. Build
 
 ```bash
-docker compose -f {compose_file} down
+docker compose -f {compose_file} build
 ```
 
-Stops and removes all containers defined in the compose file.
+The old containers run until this has ended. When something fails up to here, they were not touched, and the code, the variables and the image names go back to what they were.
 
-### 6. Start containers
+### 6. Replace the containers
 
 ```bash
-docker compose -f {compose_file} up -d --build
+docker compose -f {compose_file} up -d --force-recreate
 ```
 
-Builds any custom images and starts all containers in detached mode.
+All containers are made anew, also those whose image did not change: code that is mounted from the folder is only read again by a new process. The site is away for as long as the containers take to stop and start.
 
-### 7. Post-deploy command (optional)
+### 7. Wait until they are up
+
+The app looks every 3 seconds (`deployment/rollout.rs`), for at most 5 minutes. A deploy is good after four calm looks in a row. It is bad when a container stopped with an error, restarted 3 times or is `unhealthy` by its own `HEALTHCHECK`. A service that was already in trouble before the deploy does not count.
+
+A bad deploy is taken back: the last lines of the new containers go into the log, then the old commit, variables and images are put back and started. Data is not taken back. If the new version already changed the database, restore a backup.
+
+### 8. Post-deploy command (optional)
 
 ```bash
 {post_deploy}
 ```
 
-Runs a custom command after deployment. Common uses:
+Runs a custom command once the new version is up. When it fails the deploy is marked as failed, but the new version stays. Common uses:
 - Clean up old images (`docker system prune -f`)
-- Run health checks
 - Send notifications
 - Restart reverse proxy
 
@@ -81,4 +86,12 @@ Each deploy creates a record in the database with:
 
 ## Error Handling
 
-If any step in the pipeline fails (non-zero exit code), the entire deploy is marked as **failed** and the command output is stored in the deployment log.
+If any step in the pipeline fails (non-zero exit code), the deploy is marked as **failed** and the command output is stored in the deployment log.
+
+Auto-deploy does not try a commit again that failed once. Deploy it by hand, or push a new one.
+
+## Preview and planned deploys
+
+**Preview** only fetches: it shows the commits and files the next deploy brings, commits on the server that the branch does not have, and files that were edited on the server and would be overwritten.
+
+A planned deploy runs once at the chosen time, while the app runs. Up to 15 minutes late still counts; later than that, a notification says that it did not run.

@@ -62,6 +62,16 @@ pub fn parse_address(address: &str) -> Result<(String, u16), String> {
     Ok((host.trim_matches(['[', ']']).to_string(), url.port().unwrap_or(443)))
 }
 
+/// The page that is looked at, without what comes after `#`.
+pub fn page(address: &str) -> String {
+    let text = address.trim();
+    let text = if text.contains("://") { text.to_string() } else { format!("https://{text}") };
+    reqwest::Url::parse(&text).map_or_else(|_| "/".to_string(), |url| match url.query() {
+        Some(query) => format!("{}?{query}", url.path()),
+        None => url.path().to_string(),
+    })
+}
+
 /// From when until when the certificate is valid.
 pub async fn validity(host: &str, port: u16) -> Result<(DateTime<Utc>, DateTime<Utc>), String> {
     let provider = Arc::new(rustls::crypto::ring::default_provider());

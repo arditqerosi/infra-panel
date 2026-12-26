@@ -314,10 +314,11 @@ pub async fn list_expiry(
 #[tauri::command]
 pub async fn add_watched_site(pool: State<'_, DbPool>, address: String) -> CmdResult<()> {
     let (host, port) = site::parse_address(&address)?;
-    sqlx::query("INSERT INTO watched_sites (id, host, port) VALUES (?, ?, ?) ON CONFLICT DO NOTHING")
+    sqlx::query("INSERT INTO watched_sites (id, host, port, path) VALUES (?, ?, ?, ?) ON CONFLICT(host, port) DO UPDATE SET path = excluded.path")
         .bind(Uuid::new_v4().to_string())
         .bind(host)
         .bind(port as i64)
+        .bind(site::page(&address))
         .execute(pool.inner())
         .await
         .map_err(map_err)?;

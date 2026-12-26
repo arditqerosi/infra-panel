@@ -3,12 +3,14 @@ import { useNavigate } from "react-router-dom";
 import { invoke } from "@tauri-apps/api/core";
 import { inventoryChanged } from "@/lib/inventory";
 import type { Server } from "@/types";
+import { RunOnServersModal } from "@/components/RunOnServersModal";
 import { ServerList, Button, Card, PageHeader, Spinner } from "@/components";
 
 export function ServersPage() {
   const navigate = useNavigate();
   const [servers, setServers] = useState<Server[]>([]);
   const [loading, setLoading] = useState(true);
+  const [running, setRunning] = useState(false);
 
   async function loadServers() {
     setLoading(true);
@@ -38,8 +40,14 @@ export function ServersPage() {
   return (
     <div>
       <PageHeader title="Servers">
+        {servers.length > 1 && (
+          <Button variant="secondary" onClick={() => setRunning(true)}>
+            Run command
+          </Button>
+        )}
         <Button onClick={() => navigate("/servers/add")}>Add server</Button>
       </PageHeader>
+      {running && <RunOnServersModal servers={servers} onClose={() => setRunning(false)} />}
       <ServerList
         servers={servers}
         onRefresh={() => {

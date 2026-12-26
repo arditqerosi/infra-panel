@@ -141,9 +141,38 @@ pub async fn run_saved_command(
         .await
         .map_err(map_err)?
         .ok_or("The command no longer exists")?;
-    let server = service::find(pool.inner(), &saved.server_id).await?;
-    let pool = pool.inner().clone();
-    let streams = streams.inner().clone();
+    run(app, pool.inner(), streams.inner(), &saved.server_id, saved.name, saved.command, session_id).await
+}
+
+/// The same for a command that is not saved. Run on several servers, each has a session of its own.
+#[tauri::command]
+pub async fn run_command(
+    app: AppHandle,
+    pool: State<'_, DbPool>,
+    streams: State<'_, SharedStreamRegistry>,
+    server_id: String,
+    command: String,
+    session_id: String,
+) -> CmdResult<()> {
+    let command = command.trim().to_string();
+    if command.is_empty() {
+        return Err("Type a command".to_string());
+    }
+    run(app, pool.inner(), streams.inner(), &server_id, String::new(), command, session_id).await
+}
+
+async fn run(
+    app: AppHandle,
+    pool: &DbPool,
+    streams: &SharedStreamRegistry,
+    server_id: &str,
+    name: String,
+    command: String,
+    session_id: String,
+) -> Result<(), String> {
+    let server = service::find(pool, server_id).await?;
+    let pool = pool.clone();
+    let streams = streams.clone();
     let cancel = streams.register(&session_id).await;
     tauri::async_runtime::spawn(async move {
         let event = format!("command-output-{session_id}");
@@ -154,7 +183,7 @@ pub async fn run_saved_command(
             let session = service::ssh_session_long_lived(&server).await?;
             session
                 .execute_streaming_until(
-                    &saved.command,
+                    &command,
                     |text| send(CommandOutput { text, done: false, status: None, error: None }),
                     cancel.clone(),
                 )
@@ -171,7 +200,7 @@ pub async fn run_saved_command(
             Ok(Some(status)) => Err(format!("Exit code {status}")),
             Ok(None) => Err("The connection ended before the command did".to_string()),
         };
-        audit::record(&pool, "server", &server.id, "run-command", &saved.name, Some(saved.command), &outcome).await;
+        audit::record(&pool, "server", &server.id, "run-command", &name, Some(command), &outcome).await;
         send(CommandOutput {
             text: String::new(),
             done: true,

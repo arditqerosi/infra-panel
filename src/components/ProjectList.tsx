@@ -1,11 +1,13 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { invoke } from "@tauri-apps/api/core";
 import { api } from "@/api";
+import { formatTime } from "@/lib/format";
 import type { Project, Deployment, GitCommit } from "@/types";
 import { Button, Card, ConfirmModal, DeployLogModal } from "@/components";
 import { AddEnvironmentModal } from "@/components/AddEnvironmentModal";
 import { BackupsModal } from "@/components/BackupsModal";
+import { DeployPreviewModal } from "@/components/DeployPreviewModal";
 import { DeployHistoryModal } from "@/components/DeployHistoryModal";
 import { EnvironmentTag, Notice } from "@/components/infra/bits";
 
@@ -26,6 +28,9 @@ export function ProjectList({ projects, onDelete, onDeploy, onAdded }: Props) {
   const [latest, setLatest] = useState<Record<string, GitCommit>>({});
   const [backups, setBackups] = useState<Project | null>(null);
   const [history, setHistory] = useState<Project | null>(null);
+  const [preview, setPreview] = useState<Project | null>(null);
+  /** When a deploy is planned, by project. */
+  const [planned, setPlanned] = useState<Record<string, string>>({});
   const [activeDeploymentId, setActiveDeploymentId] = useState<string | null>(null);
 
   // Only an extra on the card: without a matching git account there is nothing to show.
@@ -38,6 +43,19 @@ export function ProjectList({ projects, onDelete, onDeploy, onAdded }: Props) {
         .catch(() => {});
     }
   }, [withRepo]);
+
+  const loadPlanned = useCallback(() => {
+    api
+      .listPlannedDeploys()
+      .then((list) => setPlanned(Object.fromEntries(list.map((plan) => [plan.project_id, plan.at]))))
+      .catch(() => {});
+  }, []);
+  useEffect(() => {
+    loadPlanned();
+    // A plan is gone once it ran.
+    const timer = setInterval(loadPlanned, 30_000);
+    return () => clearInterval(timer);
+  }, [loadPlanned]);
 
   async function handleDelete() {
     if (!deleteId) return;
@@ -89,6 +107,11 @@ export function ProjectList({ projects, onDelete, onDeploy, onAdded }: Props) {
                         auto-deploy
                       </span>
                     )}
+                    {planned[project.id] && (
+                      <span className="text-xs px-2 py-0.5 rounded-full bg-busybg text-busyink">
+                        deploys {formatTime(planned[project.id])}
+                      </span>
+                    )}
                     {project.discovered && (
                       <span className="text-xs px-2 py-0.5 rounded-full bg-warnbg text-warnink">
                         discovered
@@ -122,6 +145,9 @@ export function ProjectList({ projects, onDelete, onDeploy, onAdded }: Props) {
                   loading={deploying === project.id}
                 >
                   Deploy
+                </Button>
+                <Button variant="secondary" size="sm" title="What the next deploy brings, or deploy at a chosen time" onClick={() => setPreview(project)}>
+                  Preview
                 </Button>
                 <Button variant="secondary" size="sm" onClick={() => setHistory(project)}>
                   History
@@ -161,6 +187,19 @@ export function ProjectList({ projects, onDelete, onDeploy, onAdded }: Props) {
         onCancel={() => setDeleteId(null)}
         danger
       />
+
+      {preview && (
+        <DeployPreviewModal
+          project={preview}
+          plannedAt={planned[preview.id]}
+          onClose={() => setPreview(null)}
+          onDeploy={() => {
+            setPreview(null);
+            handleDeploy(preview.id);
+          }}
+          onPlanned={loadPlanned}
+        />
+      )}
 
       {history && (
         <DeployHistoryModal
