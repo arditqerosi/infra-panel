@@ -1,8 +1,37 @@
+<div align="center">
+
+<img src="src-tauri/icons/128x128@2x.png" width="96" alt="">
+
 # Deployment Manager
 
-A desktop app for running your own infrastructure: SSH servers, Docker Compose projects, Kubernetes clusters and DNS records, from one window. Built with Tauri v2 (Rust backend, React frontend). Everything runs on your machine; there is no hosted service in between.
+**Your servers, Docker Compose projects, Kubernetes clusters and DNS in one desktop app.**
+
+Everything runs on your computer. No hosted service, no account.
+
+[![Release](https://img.shields.io/github/v/release/arditqerosi/infra-panel)](https://github.com/arditqerosi/infra-panel/releases/latest)
+[![License: MIT](https://img.shields.io/github/license/arditqerosi/infra-panel)](LICENSE)
+![macOS, Windows, Linux](https://img.shields.io/badge/macOS%20%7C%20Windows%20%7C%20Linux-lightgrey)
+
+[**Download**](https://github.com/arditqerosi/infra-panel/releases/latest) · [Features](#features) · [Development](#development) · [Docs](docs)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/servers-dark.png">
+  <img src="docs/screenshots/servers.png" width="900" alt="The list of servers with their CPU, memory and disk; one has a full disk">
+</picture>
+
+</div>
 
 ## Features
+
+| | |
+| --- | --- |
+| **Deploy Compose projects**<br>By hand or on every new commit, with live logs and rollback.<br><br><img src="docs/screenshots/projects.png" alt="The projects of a server"> | **Watch your clusters**<br>Health, workloads, logs, shells and deploys of each Kubernetes cluster.<br><br><img src="docs/screenshots/clusters.png" alt="Two clusters, one with a problem"> |
+| **Back up databases**<br>On a schedule, with a copy on your computer or another server.<br><br><img src="docs/screenshots/backups.png" alt="The backups of a project"> | **See how servers are doing**<br>30 days of CPU, memory and disk, and a notification when something breaks.<br><br><img src="docs/screenshots/usage.png" alt="A chart of CPU, memory and disk"> |
+
+Also: terminals, a file browser, cron jobs, jump servers, DNS records at GoDaddy and Cloudflare, and expiry dates of domains and certificates. SSH keys, passwords and tokens are kept in the keychain of your operating system.
+
+<details>
+<summary><b>All features</b></summary>
 
 **Servers**
 
@@ -55,7 +84,24 @@ A desktop app for running your own infrastructure: SSH servers, Docker Compose p
 
 - Every action the app takes on a server or cluster is recorded locally.
 
-## Requirements
+</details>
+
+## Install
+
+Download the file for your system from the [latest release](https://github.com/arditqerosi/infra-panel/releases/latest):
+
+| System | File |
+| --- | --- |
+| macOS, Apple chip | `.dmg` with `aarch64` in its name |
+| macOS, Intel | `.dmg` with `x64` in its name |
+| Windows | `.exe` or `.msi` |
+| Linux | `.AppImage`, `.deb` or `.rpm` |
+
+The app is not signed with an Apple or Microsoft certificate, so the system may warn you when you first open it. On macOS, allow it under **System Settings → Privacy & Security → Open Anyway**.
+
+Later versions are offered inside the app, under **Settings**.
+
+## Requirements for development
 
 - [Node.js](https://nodejs.org/) (LTS)
 - [Rust](https://rustup.rs/) (stable)
