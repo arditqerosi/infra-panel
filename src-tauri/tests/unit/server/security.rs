@@ -35,3 +35,11 @@ fn what_cannot_be_read_is_not_called_fine() {
     let (findings, _) = read(&["apt\n0\n", "", "permitrootlogin no\npasswordauthentication no\nkbdinteractiveauthentication no\n", "", "", "-P INPUT DROP\n"].join(SECTION));
     assert!(findings.iter().all(|f| f.level == Level::Fine), "{findings:?}");
 }
+
+#[test]
+fn ssh_settings_are_read_in_any_case() {
+    // As OpenSSH 10.6 prints them; older versions print the names in lowercase.
+    let findings = sign_in("PermitRootLogin yes\nPasswordAuthentication no\nKbdInteractiveAuthentication yes\nUsePAM yes\n");
+    assert_eq!(level(&findings, "Sign-in with a password"), Level::Warning);
+    assert_eq!(level(&findings, "Sign-in as root"), Level::Bad);
+}

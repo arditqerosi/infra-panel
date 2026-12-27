@@ -116,7 +116,9 @@ fn updates(text: &str) -> Finding {
 }
 
 fn sign_in(text: &str) -> Vec<Finding> {
-    let settings: HashMap<&str, &str> = text.lines().filter_map(|l| l.trim().split_once(' ')).collect();
+    // Some versions of OpenSSH print the names in lowercase, others (10.6) as in the manual.
+    let settings: HashMap<String, &str> =
+        text.lines().filter_map(|l| l.trim().split_once(' ')).map(|(name, value)| (name.to_ascii_lowercase(), value)).collect();
     let (Some(password), Some(root)) = (settings.get("passwordauthentication"), settings.get("permitrootlogin")) else {
         return vec![finding(
             Level::Unknown,
