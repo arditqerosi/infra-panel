@@ -1,6 +1,6 @@
 use crate::db::DbPool;
 use crate::secrets;
-use crate::server::model::Server;
+use crate::server::model::{AuthType, CreateServer, Server};
 use crate::ssh::{Login, SshConnection, SshSession, Target};
 use std::sync::OnceLock;
 
@@ -11,6 +11,23 @@ pub fn encode_ssh_key(key: &str, passphrase: Option<&str>) -> Result<Vec<u8>, St
     russh_keys::encode_pkcs8_pem(&decoded, &mut buf)
         .map_err(|e| format!("Failed to encode key: {}", e))?;
     Ok(buf)
+}
+
+/// The SSH key and the password.
+type Credentials = (Option<Vec<u8>>, Option<Vec<u8>>);
+
+/// The credentials of a new server. A field left empty in the form counts as not given.
+pub fn credentials(data: &CreateServer) -> Result<Credentials, String> {
+    let given = |value: &Option<String>| value.clone().filter(|value| !value.is_empty());
+    let key = given(&data.ssh_private_key)
+        .map(|key| encode_ssh_key(&key, data.key_passphrase.as_deref()))
+        .transpose()?;
+    let password = given(&data.password).map(String::into_bytes);
+    match data.auth_type {
+        AuthType::Key if key.is_none() => Err("SSH private key is required for key authentication".to_string()),
+        AuthType::Password if password.is_none() => Err("Password is required for password authentication".to_string()),
+        _ => Ok((key, password)),
+    }
 }
 
 pub fn key_account(server_id: &str) -> String {

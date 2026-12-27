@@ -32,7 +32,7 @@ pub async fn create_server(pool: State<'_, DbPool>, data: CreateServer) -> CmdRe
     let id = Uuid::new_v4().to_string();
     let now = Utc::now().to_rfc3339();
     let port = data.port.unwrap_or(22);
-    let jump_server_id = data.jump_server_id.filter(|id| !id.is_empty());
+    let jump_server_id = data.jump_server_id.clone().filter(|id| !id.is_empty());
     service::check_jump(pool.inner(), None, jump_server_id.as_deref()).await?;
 
     let auth_type_str = match data.auth_type {
@@ -40,23 +40,7 @@ pub async fn create_server(pool: State<'_, DbPool>, data: CreateServer) -> CmdRe
         AuthType::Password => "password",
     };
 
-    let ssh_key_encrypted = if let Some(ref key) = data.ssh_private_key {
-        Some(service::encode_ssh_key(key, data.key_passphrase.as_deref())?)
-    } else {
-        None
-    };
-    let password_encrypted = data.password.map(|p| p.as_bytes().to_vec());
-
-    match data.auth_type {
-        AuthType::Key if ssh_key_encrypted.is_none() => {
-            return Err("SSH private key is required for key authentication".to_string());
-        }
-        AuthType::Password if password_encrypted.is_none() => {
-            return Err("Password is required for password authentication".to_string());
-        }
-        _ => {}
-    }
-
+    let (ssh_key_encrypted, password_encrypted) = service::credentials(&data)?;
     let ssh_key_encrypted =
         ssh_key_encrypted.and_then(|key| service::stash(&service::key_account(&id), key));
     let password_encrypted = password_encrypted
