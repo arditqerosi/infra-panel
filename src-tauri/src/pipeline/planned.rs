@@ -109,7 +109,9 @@ pub async fn cancel_planned_run(pool: State<'_, DbPool>, cluster_id: String) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use crate::pipeline::executor::Executor;
+    #[cfg(unix)]
     use crate::pipeline::preview::preview;
 
     #[tokio::test]

@@ -201,7 +201,9 @@ pub async fn cluster_terminal_start(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use crate::events::testing::Collector;
+    #[cfg(unix)]
     use std::time::Duration;
 
     #[test]
