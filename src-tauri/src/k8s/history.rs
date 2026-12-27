@@ -161,4 +161,5 @@ pub async fn cluster_history(pool: State<'_, DbPool>, cluster_id: String, minute
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/k8s/history.rs"]
 mod tests;

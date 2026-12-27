@@ -384,4 +384,5 @@ impl GitProvider for Bitbucket {
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/git/providers.rs"]
 mod tests;

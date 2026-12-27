@@ -454,4 +454,5 @@ pub async fn set_server_monitored(
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/server/monitor.rs"]
 pub mod tests;

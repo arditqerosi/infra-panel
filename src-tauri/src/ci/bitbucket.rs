@@ -194,4 +194,5 @@ impl CiHost for Bitbucket {
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/ci/bitbucket.rs"]
 mod tests;

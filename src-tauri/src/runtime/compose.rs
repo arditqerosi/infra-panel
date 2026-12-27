@@ -503,4 +503,5 @@ pub async fn discover(conn: &SshConnection) -> Result<Vec<DiscoveredProject>, St
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/runtime/compose.rs"]
 mod tests;

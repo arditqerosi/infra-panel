@@ -16,6 +16,7 @@ pub mod sign_ins;
 pub mod ssh_keys;
 pub mod upkeep;
 #[cfg(test)]
+#[path = "../../tests/feature/server/upkeep.rs"]
 mod upkeep_live_tests;
 
 pub use commands::*;

@@ -116,4 +116,5 @@ pub async fn search(client: &Client, pods: &[Arc<Pod>], namespaces: Option<&[Str
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/k8s/log_search.rs"]
 mod tests;

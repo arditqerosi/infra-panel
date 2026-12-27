@@ -99,4 +99,5 @@ pub async fn validity(host: &str, port: u16) -> Result<(DateTime<Utc>, DateTime<
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/expiry/site.rs"]
 mod tests;

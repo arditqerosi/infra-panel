@@ -107,4 +107,5 @@ pub fn encode(value: &str) -> String {
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/k8s/http.rs"]
 mod tests;

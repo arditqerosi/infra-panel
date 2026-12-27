@@ -107,4 +107,5 @@ pub async fn cancel_planned_run(pool: State<'_, DbPool>, cluster_id: String) -> 
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/pipeline/planned.rs"]
 mod tests;

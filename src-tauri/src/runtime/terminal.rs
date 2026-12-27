@@ -199,4 +199,5 @@ pub async fn cluster_terminal_start(
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/runtime/terminal.rs"]
 mod tests;

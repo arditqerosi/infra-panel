@@ -151,4 +151,5 @@ impl Tracker {
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/health.rs"]
 mod tests;

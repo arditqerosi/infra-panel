@@ -150,4 +150,5 @@ pub async fn delete_sign_in_key(pool: State<'_, DbPool>, server_id: String, fing
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/server/ssh_keys.rs"]
 pub mod tests;

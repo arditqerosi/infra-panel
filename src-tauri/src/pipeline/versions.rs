@@ -118,4 +118,5 @@ pub async fn list(executor: &Executor, repo: &str, versions: &Versions) -> Resul
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/pipeline/versions.rs"]
 mod tests;

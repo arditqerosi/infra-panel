@@ -193,4 +193,5 @@ pub async fn trigger_cronjob(client: &Client, namespace: &str, name: &str) -> Re
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/k8s/actions.rs"]
 mod tests;

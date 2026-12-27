@@ -254,4 +254,5 @@ pub fn merge(on_server: Vec<Backup>, copies: Vec<Backup>) -> Vec<Backup> {
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/backup/copies.rs"]
 mod tests;

@@ -156,4 +156,5 @@ pub async fn drain(client: &Client, node: &str, cancel: &CancellationToken, mut 
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/k8s/nodes.rs"]
 mod tests;

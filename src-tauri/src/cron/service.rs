@@ -147,4 +147,5 @@ fn parse_crontab(raw: &str) -> Vec<CronJob> {
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/cron/service.rs"]
 mod tests;

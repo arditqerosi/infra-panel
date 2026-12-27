@@ -96,4 +96,5 @@ pub async fn search_logs(pool: State<'_, DbPool>, server_id: String, text: Strin
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/server/logs.rs"]
 mod tests;

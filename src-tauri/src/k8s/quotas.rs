@@ -144,4 +144,5 @@ pub async fn list_quotas(pool: State<'_, DbPool>, clusters: State<'_, SharedClus
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/k8s/quotas.rs"]
 mod tests;

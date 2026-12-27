@@ -156,4 +156,5 @@ pub async fn force_release(client: &Client, namespace: &str, name: &str) -> Resu
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/k8s/lease.rs"]
 mod tests;

@@ -179,4 +179,5 @@ impl CiHost for GitLab {
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/ci/gitlab.rs"]
 mod tests;

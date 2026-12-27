@@ -415,4 +415,5 @@ pub async fn import_settings(app: AppHandle, pool: State<'_, DbPool>, passphrase
 }
 
 #[cfg(test)]
+#[path = "../tests/unit/transfer.rs"]
 mod tests;

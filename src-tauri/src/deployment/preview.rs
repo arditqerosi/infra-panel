@@ -105,4 +105,5 @@ pub(crate) async fn preview(conn: &crate::ssh::SshConnection, project: &Project)
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/deployment/preview.rs"]
 mod tests;

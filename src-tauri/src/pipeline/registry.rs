@@ -147,4 +147,5 @@ pub async fn check(images: &[String], tag: &str, credentials: Option<(String, St
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/pipeline/registry.rs"]
 mod tests;

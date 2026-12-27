@@ -128,4 +128,5 @@ fn local_shell(command: &str) -> tokio::process::Command {
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/pipeline/executor.rs"]
 mod tests;

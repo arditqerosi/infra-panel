@@ -152,4 +152,5 @@ pub async fn list_helm_releases(pool: State<'_, DbPool>, clusters: State<'_, Sha
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/k8s/helm.rs"]
 pub(crate) mod tests;

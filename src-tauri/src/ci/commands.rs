@@ -152,4 +152,5 @@ pub async fn run_ci_job(pool: State<'_, DbPool>, project_id: String, run_id: Str
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/ci/commands.rs"]
 mod tests;

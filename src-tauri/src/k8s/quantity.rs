@@ -45,4 +45,5 @@ pub fn bytes(quantity: &str) -> Option<i64> {
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/k8s/quantity.rs"]
 mod tests;

@@ -203,4 +203,5 @@ pub(crate) async fn load(pool: &DbPool, session: &crate::ssh::SshSession, server
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/server/sign_ins.rs"]
 mod tests;

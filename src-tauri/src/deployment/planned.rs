@@ -124,4 +124,5 @@ pub async fn plan_deploy(pool: State<'_, DbPool>, project_id: String, at: Option
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/deployment/planned.rs"]
 mod tests;

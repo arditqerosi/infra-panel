@@ -147,4 +147,5 @@ pub async fn watch(app: AppHandle, pool: DbPool) {
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/ci/watch.rs"]
 mod tests;

@@ -64,4 +64,5 @@ pub(crate) async fn run_migrations(pool: &DbPool) -> Result<()> {
 }
 
 #[cfg(test)]
+#[path = "../tests/unit/db.rs"]
 mod tests;

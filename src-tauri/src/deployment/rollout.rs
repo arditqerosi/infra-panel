@@ -229,4 +229,5 @@ pub async fn last_words(conn: &SshConnection, project: &Project, panel_env: bool
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/deployment/rollout.rs"]
 pub mod tests;

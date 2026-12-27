@@ -232,4 +232,5 @@ impl Profile {
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/profile/model.rs"]
 mod tests;

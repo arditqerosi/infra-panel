@@ -221,4 +221,5 @@ pub async fn list_sites(pool: State<'_, DbPool>, refresh: bool) -> CmdResult<Vec
 }
 
 #[cfg(test)]
+#[path = "../tests/unit/sites.rs"]
 mod tests;

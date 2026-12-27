@@ -249,4 +249,5 @@ impl DnsDriver for CloudflareDriver {
 }
 
 #[cfg(test)]
+#[path = "../../../tests/unit/dns/providers/cloudflare.rs"]
 mod tests;

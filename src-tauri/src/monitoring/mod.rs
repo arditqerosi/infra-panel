@@ -372,4 +372,5 @@ pub async fn list_errors(
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/monitoring.rs"]
 mod tests;

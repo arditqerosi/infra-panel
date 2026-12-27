@@ -219,4 +219,5 @@ fn resource(container: &k8s_openapi::api::core::v1::Container, limit: bool, key:
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/k8s/metrics.rs"]
 mod tests;

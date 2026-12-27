@@ -92,4 +92,5 @@ pub fn forget(host: &str, port: u16) {
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/ssh/known_hosts.rs"]
 mod tests;

@@ -75,4 +75,5 @@ pub(super) async fn record(pool: &DbPool, deployment_id: &str, project: &Project
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/deployment/rebuild.rs"]
 mod tests;

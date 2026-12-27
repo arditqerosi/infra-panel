@@ -111,4 +111,5 @@ pub async fn start(
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/k8s/exec.rs"]
 mod tests;

@@ -122,4 +122,5 @@ pub async fn change_configmap(
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/k8s/configmap.rs"]
 mod tests;

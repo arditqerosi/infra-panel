@@ -377,4 +377,5 @@ async fn finalize_deploy(pool: &DbPool, deployment_id: &str, success: bool, log:
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/deployment/service.rs"]
 mod tests;

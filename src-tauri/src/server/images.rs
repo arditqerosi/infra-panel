@@ -380,4 +380,5 @@ pub async fn scan_images(
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/server/images.rs"]
 mod tests;

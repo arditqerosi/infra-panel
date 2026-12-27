@@ -155,4 +155,5 @@ pub async fn list_services(pool: State<'_, DbPool>, clusters: State<'_, SharedCl
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/k8s/services.rs"]
 mod tests;

@@ -373,4 +373,5 @@ pub async fn restart_run(server_id: String) -> CmdResult<Option<RestartRun>> {
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/server/restart.rs"]
 mod tests;

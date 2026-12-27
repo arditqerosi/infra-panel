@@ -176,4 +176,5 @@ mod person {
 }
 
 #[cfg(test)]
+#[path = "../tests/unit/lock.rs"]
 mod tests;

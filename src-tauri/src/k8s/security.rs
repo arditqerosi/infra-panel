@@ -481,4 +481,5 @@ pub fn running_images(inputs: &Inputs, namespaces: Option<&[String]>) -> Vec<Run
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/k8s/security.rs"]
 mod tests;

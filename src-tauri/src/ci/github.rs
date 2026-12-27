@@ -255,4 +255,5 @@ impl CiHost for GitHub {
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/ci/github.rs"]
 mod tests;

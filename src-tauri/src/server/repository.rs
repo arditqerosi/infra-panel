@@ -68,4 +68,5 @@ async fn allow_no_key(pool: &DbPool) -> Result<()> {
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/server/repository.rs"]
 mod tests;

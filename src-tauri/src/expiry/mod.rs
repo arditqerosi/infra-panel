@@ -336,4 +336,5 @@ pub async fn delete_watched_site(pool: State<'_, DbPool>, id: String) -> CmdResu
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/expiry.rs"]
 mod tests;

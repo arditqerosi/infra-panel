@@ -264,4 +264,5 @@ pub async fn security_check(pool: State<'_, DbPool>, server_id: String) -> CmdRe
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/server/security.rs"]
 mod tests;

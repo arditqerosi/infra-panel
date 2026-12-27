@@ -246,4 +246,5 @@ pub async fn find(pool: &DbPool, id: &str) -> Result<Server, String> {
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/server/service.rs"]
 mod tests;

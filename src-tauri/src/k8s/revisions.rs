@@ -83,4 +83,5 @@ pub async fn go_back(client: &Client, namespace: &str, name: &str, number: i64) 
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/k8s/revisions.rs"]
 mod tests;

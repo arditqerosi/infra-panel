@@ -126,4 +126,5 @@ pub async fn server_history(pool: State<'_, DbPool>, server_id: String, minutes:
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/server/history.rs"]
 mod tests;

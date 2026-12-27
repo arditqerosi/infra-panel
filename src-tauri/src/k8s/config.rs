@@ -393,4 +393,5 @@ pub async fn certificates(client: &Client, namespaces: Option<&[String]>) -> Res
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/k8s/config.rs"]
 mod tests;

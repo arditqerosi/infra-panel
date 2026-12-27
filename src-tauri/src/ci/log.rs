@@ -102,4 +102,5 @@ pub fn label(text: &str) -> String {
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/ci/log.rs"]
 mod tests;

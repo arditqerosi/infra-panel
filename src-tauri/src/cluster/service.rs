@@ -224,4 +224,5 @@ pub async fn connect_once(pool: &DbPool, cluster: Cluster) -> Result<ClusterConn
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/cluster/service.rs"]
 mod tests;

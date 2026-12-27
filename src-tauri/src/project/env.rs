@@ -81,4 +81,5 @@ pub async fn set_project_env(project_id: String, name: String, value: Option<Str
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/project/env.rs"]
 mod tests;

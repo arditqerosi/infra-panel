@@ -95,4 +95,5 @@ pub async fn container_history(pool: State<'_, DbPool>, server_id: String, minut
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/server/container_history.rs"]
 mod tests;

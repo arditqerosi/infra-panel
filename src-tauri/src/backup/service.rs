@@ -431,4 +431,5 @@ pub async fn restore(
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/backup/service.rs"]
 mod tests;

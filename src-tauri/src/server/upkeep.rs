@@ -172,4 +172,5 @@ pub(super) fn read_docker(text: &str) -> Option<Docker> {
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/server/upkeep.rs"]
 mod tests;

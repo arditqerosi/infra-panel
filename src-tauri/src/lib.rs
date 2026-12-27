@@ -34,6 +34,7 @@ mod tunnel;
 mod updates;
 
 #[cfg(test)]
+#[path = "../tests/feature/mod.rs"]
 mod live_tests;
 
 use session::{create_pty_session_manager, create_session_manager};

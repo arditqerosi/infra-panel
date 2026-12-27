@@ -504,4 +504,5 @@ pub async fn updates_run(app: AppHandle, pool: State<'_, DbPool>, server_id: Str
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/server/install_updates.rs"]
 mod tests;

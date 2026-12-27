@@ -187,4 +187,5 @@ pub async fn execute(
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/pipeline/runner.rs"]
 mod tests;

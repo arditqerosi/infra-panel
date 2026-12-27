@@ -181,4 +181,5 @@ pub fn dial(client: Client, target: ServiceRef) -> crate::tunnel::Dial {
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/k8s/portforward.rs"]
 mod tests;

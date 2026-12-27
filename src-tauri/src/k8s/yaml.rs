@@ -60,4 +60,5 @@ pub async fn replace(client: &Client, workload_id: &str, yaml: &str, dry_run: bo
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/k8s/yaml.rs"]
 mod tests;

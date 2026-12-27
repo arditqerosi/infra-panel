@@ -25,6 +25,7 @@ pub mod watch;
 pub mod yaml;
 
 #[cfg(test)]
+#[path = "../../tests/feature/k8s/objects.rs"]
 mod objects_live_tests;
 
 pub use commands::*;

@@ -80,4 +80,5 @@ pub async fn pass(pool: &DbPool, project: &Project, kind: &DeployKind) -> Result
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/ci/guard.rs"]
 mod tests;

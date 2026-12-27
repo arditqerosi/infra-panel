@@ -218,4 +218,5 @@ fn tell_once(app: &AppHandle) {
 }
 
 #[cfg(test)]
+#[path = "../tests/unit/tray.rs"]
 mod tests;

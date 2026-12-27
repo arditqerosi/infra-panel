@@ -248,4 +248,5 @@ pub async fn upload_file(
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/server/files.rs"]
 mod tests;

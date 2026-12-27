@@ -180,4 +180,5 @@ pub async fn watch(app: AppHandle, pool: DbPool) {
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/backup/schedule.rs"]
 mod tests;

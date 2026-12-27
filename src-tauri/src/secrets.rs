@@ -231,4 +231,5 @@ pub fn available() -> bool {
 }
 
 #[cfg(test)]
+#[path = "../tests/unit/secrets.rs"]
 mod tests;
