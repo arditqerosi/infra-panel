@@ -1304,6 +1304,7 @@ dependencies = [
  "russh-keys",
  "russh-sftp 4.0.0",
  "rustls",
+ "security-framework",
  "serde",
  "serde_json",
  "serde_norway",

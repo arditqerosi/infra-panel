@@ -33,6 +33,22 @@ impl Keychain {
     fn entry(account: &str) -> Result<keyring::Entry, String> {
         keyring::Entry::new(&service(), account).map_err(|e| format!("Keychain unavailable: {e}"))
     }
+
+    /// The entry itself, without its secret: finding it that way never asks the person.
+    #[cfg(target_os = "macos")]
+    fn item(account: &str) -> Result<Option<security_framework::os::macos::keychain_item::SecKeychainItem>, String> {
+        use security_framework::item::{ItemClass, ItemSearchOptions, Reference, SearchResult};
+        const NOT_FOUND: i32 = -25300;
+        let found = ItemSearchOptions::new().class(ItemClass::generic_password()).service(&service()).account(account).load_refs(true).search();
+        match found {
+            Ok(items) => Ok(items.into_iter().find_map(|item| match item {
+                SearchResult::Ref(Reference::KeychainItem(item)) => Some(item),
+                _ => None,
+            })),
+            Err(e) if e.code() == NOT_FOUND => Ok(None),
+            Err(e) => Err(format!("Could not look in the keychain: {e}")),
+        }
+    }
 }
 
 impl Entries for Keychain {
@@ -45,11 +61,30 @@ impl Entries for Keychain {
     }
 
     fn write(&self, account: &str, value: &[u8]) -> Result<(), String> {
+        // keyring reads an entry before it replaces it, and that read is one more question.
+        #[cfg(target_os = "macos")]
+        if let Some(mut item) = Self::item(account)? {
+            return item.set_password(value).map_err(|e| format!("Could not save to the keychain: {e}"));
+        }
         Self::entry(account)?
             .set_secret(value)
             .map_err(|e| format!("Could not save to the keychain: {e}"))
     }
 
+    /// keyring cannot delete what another build of the app made (macOS error -25244), and every
+    /// update is another build.
+    #[cfg(target_os = "macos")]
+    fn remove(&self, account: &str) -> Result<(), String> {
+        let Some(item) = Self::item(account)? else { return Ok(()) };
+        // It does not say whether it worked.
+        item.delete();
+        match Self::item(account)? {
+            None => Ok(()),
+            Some(_) => Err("Could not delete from the keychain".to_string()),
+        }
+    }
+
+    #[cfg(not(target_os = "macos"))]
     fn remove(&self, account: &str) -> Result<(), String> {
         match Self::entry(account)?.delete_credential() {
             Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
@@ -85,6 +120,10 @@ impl<E: Entries> Store<E> {
                 Some(bytes) => serde_json::from_slice(&bytes).map_err(|e| format!("The keychain entry of the app is damaged: {e}"))?,
                 None => Shared::new(),
             };
+            // What was read back here is safe, so older entries of the same secrets can go.
+            for account in read.keys() {
+                let _ = self.entries.remove(account);
+            }
             self.shared = Some(read);
         }
         Ok(self.shared.get_or_insert_default())
@@ -116,22 +155,11 @@ impl<E: Entries> Store<E> {
         let value = self.entries.read(account)?;
         self.single.insert(account.to_string(), value.clone());
         if let (true, Some(value)) = (self.one_entry, &value) {
-            self.move_to_shared(account, value);
+            // Versions up to 0.4.0 kept every secret in its own entry. That entry stays until the
+            // next start has read the shared one: reading it back now would ask once more.
+            let _ = self.put_shared(account, value);
         }
         Ok(value)
-    }
-
-    /// Versions up to 0.4.0 kept every secret in its own entry. That entry only goes once the
-    /// shared one was read back with the secret in it; otherwise the next start tries again.
-    fn move_to_shared(&mut self, account: &str, value: &[u8]) {
-        if self.put_shared(account, value).is_err() {
-            return;
-        }
-        let stored = self.entries.read(SHARED).ok().flatten();
-        let stored = stored.and_then(|bytes| serde_json::from_slice::<Shared>(&bytes).ok());
-        if stored.is_some() && stored == self.shared {
-            let _ = self.entries.remove(account);
-        }
     }
 
     fn set(&mut self, account: &str, value: &[u8]) -> Result<(), String> {
@@ -260,7 +288,8 @@ mod tests {
         for name in ["a", "b", "c"] {
             assert_eq!(first.get(name).unwrap().unwrap(), name.as_bytes());
         }
-        assert_eq!(fake.names(), [SHARED]);
+        assert_eq!(fake.questions.get(), 3);
+        assert_eq!(fake.names(), ["a", SHARED, "b", "c"]);
 
         fake.questions.set(0);
         let mut next = Store::new(&fake, true);
@@ -269,6 +298,7 @@ mod tests {
         }
         assert_eq!(next.get("none").unwrap(), None);
         assert_eq!(fake.questions.get(), 1);
+        assert_eq!(fake.names(), [SHARED]);
     }
 
     #[test]
@@ -332,12 +362,31 @@ mod tests {
         let mut store = Store::new(Keychain, true);
         assert_eq!(store.get("old").unwrap().unwrap(), b"from before");
         store.set("long", &long).unwrap();
-        assert_eq!(Keychain.read("old").unwrap(), None);
         let mut next = Store::new(Keychain, true);
         assert_eq!(next.get("old").unwrap().unwrap(), b"from before");
+        assert_eq!(Keychain.read("old").unwrap(), None);
         assert_eq!(next.get("long").unwrap().unwrap(), long);
         assert!(available());
         Keychain.remove(SHARED).unwrap();
         assert_eq!(Keychain.read(SHARED).unwrap(), None);
+    }
+
+    /// An entry that another program made stands for one of an older build. With questions
+    /// switched off, anything that would ask fails instead.
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore]
+    fn live_74_entries_of_another_build_are_changed_and_deleted_without_a_question() {
+        assert!(std::env::var("DEPLOYMENT_KEYCHAIN_SERVICE").is_ok_and(|s| s.starts_with("deployment-test")));
+        let _quiet = security_framework::os::macos::keychain::SecKeychain::disable_user_interaction().unwrap();
+        let made = std::process::Command::new("security")
+            .args(["add-generic-password", "-s", &service(), "-a", "foreign", "-w", "fake"])
+            .status()
+            .unwrap();
+        assert!(made.success());
+        assert!(Keychain.read("foreign").is_err(), "reading it would ask");
+        Keychain.write("foreign", b"new").unwrap();
+        Keychain.remove("foreign").unwrap();
+        assert_eq!(Keychain.read("foreign").unwrap(), None);
     }
 }
