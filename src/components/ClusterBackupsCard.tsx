@@ -91,7 +91,7 @@ export function ClusterBackupsCard({ cluster }: { cluster: Cluster }) {
           <p className="text-sm text-muted">
             {list.databases.length > 0
               ? `Databases: ${list.databases.map((d) => `${d.name} (${d.service})`).join(", ")}.`
-              : "PostgreSQL, MySQL, MariaDB, MongoDB, Redis and SQLite in the pods of this cluster."}{" "}
+              : "PostgreSQL, MySQL, MariaDB, MongoDB, Redis, SQLite, SQL Server and Oracle in the pods of this cluster."}{" "}
             Backups are kept on this computer, not in the cluster: they would be lost with it.
           </p>
           {list.databases_error && <Notice kind="warning">{list.databases_error}</Notice>}

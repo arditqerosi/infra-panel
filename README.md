@@ -46,7 +46,7 @@ Also: terminals, a file browser, cron jobs, jump servers, DNS records at GoDaddy
 - Search the logs of all containers of a server at once
 - See what Docker images and the build cache take, and clean them up
 - Run one command on several servers
-- Database backups for Compose projects (PostgreSQL, MySQL, MariaDB, MongoDB, Redis, SQLite): by hand, before each deploy, or every day or week while the app runs, with download and restore. They are kept on the server in `~/.deployment-backups`, and can be copied to this computer or to another server
+- Database backups for Compose projects (PostgreSQL, MySQL, MariaDB, MongoDB, Redis, SQLite, SQL Server, Oracle): by hand, before each deploy, or every day or week while the app runs, with download and restore. They are kept on the server in `~/.deployment-backups`, and can be copied to this computer or to another server
 - Saved commands per server, run with one click or from the search
 - Several environments of one project (staging, production), and variables per project kept in the OS keychain
 - Browse, edit, upload, download, rename and delete the server's files over SFTP

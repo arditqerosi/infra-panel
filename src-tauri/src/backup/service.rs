@@ -48,10 +48,7 @@ impl Found {
 
 /// Databases that are known, and that this app cannot back up.
 pub(super) fn not_supported(image: &str) -> Option<&'static str> {
-    const NAMES: [(&str, &str); 9] = [
-        ("mssql", "SQL Server"),
-        ("azure-sql", "SQL Server"),
-        ("oracle", "Oracle"),
+    const NAMES: [(&str, &str); 6] = [
         ("elasticsearch", "Elasticsearch"),
         ("opensearch", "OpenSearch"),
         ("clickhouse", "ClickHouse"),

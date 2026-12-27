@@ -14,6 +14,8 @@ pub enum Kind {
     Mongo,
     Redis,
     Sqlite,
+    Mssql,
+    Oracle,
 }
 
 pub struct Engine {
@@ -44,11 +46,13 @@ impl Kind {
             Kind::Mongo => &MONGO,
             Kind::Redis => &REDIS,
             Kind::Sqlite => &SQLITE,
+            Kind::Mssql => &MSSQL,
+            Kind::Oracle => &ORACLE,
         }
     }
 }
 
-pub const ALL: [Kind; 5] = [Kind::Postgres, Kind::Mysql, Kind::Mongo, Kind::Redis, Kind::Sqlite];
+pub const ALL: [Kind; 7] = [Kind::Postgres, Kind::Mysql, Kind::Mongo, Kind::Redis, Kind::Sqlite, Kind::Mssql, Kind::Oracle];
 
 /// By the names of the variables in a container. SQLite is a file and has no such mark.
 pub fn of_variables<'a>(names: impl Iterator<Item = &'a str>) -> Option<Kind> {
@@ -280,6 +284,89 @@ gzip -dc > "$work/data" && sound "$work/data" "$file""#,
     all_or_nothing: true,
 };
 
+/// SQL Server only writes a backup to a file of its own, so the container needs free space for it.
+const MSSQL: Engine = Engine {
+    extension: "bak.gz",
+    marks: &["MSSQL_RPC_PORT", "MSSQL_PID"],
+    login: concat!(
+        work!(),
+        r#"export SQLCMDPASSWORD="${MSSQL_SA_PASSWORD:-$SA_PASSWORD}"
+[ -n "$SQLCMDPASSWORD" ] || { echo 'The password of sa is not in MSSQL_SA_PASSWORD' >&2; exit 1; }
+tool=$(ls -d /opt/mssql-tools*/bin/sqlcmd 2>/dev/null | tail -n 1)
+[ -n "$tool" ] || { echo 'sqlcmd is missing in this image' >&2; exit 1; }
+sql() { "$tool" -S localhost -U sa -C -x -b -h -1 -W -Q "SET NOCOUNT ON; $1" </dev/null; }
+quiet() { sql "$1" >"$work/log" 2>&1 || { cat "$work/log" >&2; return 1; }; }
+"#
+    ),
+    list: r##"sql "IF EXISTS (SELECT 1 FROM sys.dm_hadr_availability_replica_states WHERE is_local = 1 AND role = 2) PRINT '#replica'
+SELECT name FROM sys.databases WHERE database_id > 4 AND state = 0 AND source_database_id IS NULL AND is_distributor = 0 ORDER BY 1""##,
+    // COPY_ONLY: the server's own chain of backups goes on as if this one was not made.
+    dump: r#"quiet "BACKUP DATABASE [$1] TO DISK = N'$work/data' WITH COPY_ONLY, CHECKSUM" || exit 1
+gzip -c "$work/data""#,
+    check: r#"gzip -dc > "$work/data" && quiet "RESTORE VERIFYONLY FROM DISK = N'$work/data' WITH CHECKSUM""#,
+    // SINGLE_USER ends the connections of others, who would block it.
+    restore: r#"gzip -dc > "$work/data" || exit 1
+quiet "IF DATABASEPROPERTYEX(N'$1', 'Status') = 'ONLINE' ALTER DATABASE [$1] SET SINGLE_USER WITH ROLLBACK IMMEDIATE;
+RESTORE DATABASE [$1] FROM DISK = N'$work/data' WITH REPLACE, CHECKSUM"; done=$?
+sql "IF DATABASEPROPERTYEX(N'$1', 'Status') = 'ONLINE' ALTER DATABASE [$1] SET MULTI_USER" >&2
+exit $done"#,
+    all_or_nothing: false,
+};
+
+/// What other engines call a database is a user with its tables here, inside a pluggable database:
+/// `FREEPDB1.SHOP`. It signs in as the system user that owns the server, so it needs no password.
+const ORACLE: Engine = Engine {
+    extension: "dmp.gz",
+    marks: &["ORACLE_SID"],
+    login: concat!(
+        work!(),
+        r#"PATH="$ORACLE_HOME/bin:$PATH"
+command -v sqlplus >/dev/null && command -v expdp >/dev/null || { echo 'This image has no Data Pump (expdp). The small "lite" images leave it out.' >&2; exit 1; }
+owner="${1#*.}"; [ -z "$1" ] || export ORACLE_PDB_SID="${1%%.*}"
+sql() { printf 'WHENEVER SQLERROR EXIT FAILURE\nWHENEVER OSERROR EXIT FAILURE\nSET HEADING OFF FEEDBACK OFF PAGESIZE 0 LINESIZE 32767 TRIMOUT ON TRIMSPOOL ON VERIFY OFF DEFINE OFF\n%s\nEXIT\n' "$1" | sqlplus -s -l / as sysdba >"$work/out" 2>&1 || { cat "$work/out" >&2; return 1; }; cat "$work/out"; }
+# Data Pump only knows folders that the database has a name for.
+pump() { t=$1; shift; dir="PANEL_$(basename "$work" | tr -dc 'A-Za-z0-9' | tr a-z A-Z)"
+  trap 'sql "DROP DIRECTORY \"$dir\";" >/dev/null 2>&1; rm -rf "$work"' EXIT
+  sql "CREATE DIRECTORY \"$dir\" AS '$work';" >/dev/null || return 1
+  printf '%s\n' "directory=\"$dir\"" 'dumpfile=data.dmp' 'logfile=pump.log' "$@" > "$work/par"
+  "$t" "'/ as sysdba'" parfile="$work/par" >"$work/log" 2>&1 </dev/null; code=$?
+  # 5: it went on after a complaint. Only a view or procedure that did not compile is no loss.
+  [ $code = 5 ] && ! grep '^ORA-' "$work/log" | grep -qv '^ORA-39082' && code=0
+  [ $code = 0 ] || { grep -A 1 '^ORA-\|^UDE-\|^UDI-\|^LRM-' "$work/log" | head -n 12 >&2; return 1; }; }
+"#
+    ),
+    list: r##"[ "$(sql 'SELECT database_role FROM v$database;')" = PRIMARY ] || echo '#replica'
+pdbs=$(sql "SELECT name FROM v\$pdbs WHERE open_mode LIKE 'READ%' AND name <> 'PDB\$SEED';") || { cat "$work/out" >&2; exit 1; }
+for pdb in $pdbs; do
+  ORACLE_PDB_SID=$pdb; export ORACLE_PDB_SID
+  sql "SELECT '$pdb.' || username FROM dba_users u WHERE oracle_maintained = 'N' AND EXISTS (SELECT 1 FROM dba_objects o WHERE o.owner = u.username) ORDER BY 1;" || exit 1
+done"##,
+    dump: r#"pump expdp "schemas=\"$owner\"" 'flashback_time=systimestamp' && gzip -c "$work/data.dmp""#,
+    check: r#"gzip -dc > "$work/data.dmp" && pump impdp 'sqlfile=all.sql'"#,
+    // The backup has the user itself and the rights others have on its tables, but not the rights
+    // it has on the tables of others: those are written down before the user goes.
+    restore: r#"gzip -dc > "$work/data.dmp" || exit 1
+sql "SELECT 'GRANT ' || privilege || ' ON ' || CASE type WHEN 'DIRECTORY' THEN 'DIRECTORY ' END || '\"' || owner || '\".\"' || table_name || '\" TO \"' || grantee || '\"' || CASE grantable WHEN 'YES' THEN ' WITH GRANT OPTION' END || ';' FROM dba_tab_privs WHERE grantee = '$owner';" | sed 's/ON DIRECTORY "[^"]*"\./ON DIRECTORY /' > "$work/grants"
+sql "ALTER USER \"$owner\" ACCOUNT LOCK;
+BEGIN
+  FOR tries IN 1..30 LOOP
+    FOR s IN (SELECT sid, serial# AS n FROM v\$session WHERE username = '$owner') LOOP
+      BEGIN EXECUTE IMMEDIATE 'ALTER SYSTEM KILL SESSION ''' || s.sid || ',' || s.n || ''' IMMEDIATE'; EXCEPTION WHEN OTHERS THEN NULL; END;
+    END LOOP;
+    BEGIN
+      EXECUTE IMMEDIATE 'DROP USER \"$owner\" CASCADE';
+      RETURN;
+    EXCEPTION WHEN OTHERS THEN IF SQLCODE <> -1940 OR tries = 30 THEN RAISE; END IF;
+    END;
+    DBMS_SESSION.SLEEP(1);
+  END LOOP;
+END;
+/" >/dev/null || exit 1
+pump impdp "schemas=\"$owner\"" || exit 1
+[ ! -s "$work/grants" ] || sql "$(cat "$work/grants")" >/dev/null"#,
+    all_or_nothing: false,
+};
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -342,14 +429,14 @@ mod tests {
             async move { docker(&["exec", "-i", "-e", "PANEL_PASSWORD=$SECRET", &container, "sh", "-c", &script, "sh", case.database], &input).await }
         };
         let mut filled = (false, Vec::new(), String::new());
-        for _ in 0..60 {
+        for _ in 0..90 {
             filled = sh(case.fill.into(), vec![]).await;
             if filled.0 {
                 break;
             }
             tokio::time::sleep(std::time::Duration::from_secs(1)).await;
         }
-        assert!(filled.0, "{}: {}", case.name, filled.2);
+        assert!(filled.0, "{}: {} {}", case.name, String::from_utf8_lossy(&filled.1), filled.2);
         let state = || async {
             let (_, out, err) = sh(case.state.into(), vec![]).await;
             format!("{}{err}", String::from_utf8_lossy(&out))
@@ -438,6 +525,74 @@ mod tests {
                 state: py("SELECT * FROM t; SELECT name FROM sqlite_master"),
             }),
         ])
+        .await;
+    }
+
+    /// The two big images only start for someone who agreed to a license: read it, then set
+    /// PANEL_TEST_LICENSES=accepted.
+    fn licenses_accepted() -> bool {
+        let accepted = std::env::var("PANEL_TEST_LICENSES").as_deref() == Ok("accepted");
+        if !accepted {
+            println!("PANEL_TEST_LICENSES not set: skipped");
+        }
+        accepted
+    }
+
+    #[tokio::test]
+    #[ignore]
+    async fn live_46_sql_server_goes_back_to_its_backup() {
+        if !licenses_accepted() {
+            return;
+        }
+        let mssql = |sql: &str| -> &'static str {
+            Box::leak(format!(r#"/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$MSSQL_SA_PASSWORD" -C -b -h -1 -W -Q "SET NOCOUNT ON; {sql}""#).into_boxed_str())
+        };
+        round_trip(Case {
+            name: "mssql",
+            kind: Kind::Mssql,
+            run: &["--platform", "linux/amd64", "-e", "ACCEPT_EULA=Y", "-e", "MSSQL_SA_PASSWORD=Pass'w 0rd$x", "mcr.microsoft.com/mssql/server:2022-latest"],
+            database: "shop",
+            fill: mssql("CREATE DATABASE shop; EXEC('USE shop; CREATE TABLE t (n int, s nvarchar(20)); INSERT INTO t VALUES (1, N''ë''), (2, N''b'')')"),
+            change: mssql("USE shop; DELETE FROM t WHERE n = 1; EXEC('CREATE TABLE added (n int)')"),
+            state: mssql("SELECT n, CONVERT(varbinary, s) FROM shop.dbo.t ORDER BY n; SELECT name FROM shop.sys.tables ORDER BY 1; SELECT user_access_desc FROM sys.databases WHERE name = 'shop'"),
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    #[ignore]
+    async fn live_47_oracle_goes_back_to_its_backup() {
+        if !licenses_accepted() {
+            return;
+        }
+        let oracle = |sql: &str| -> &'static str {
+            Box::leak(format!("printf '%s\n' 'WHENEVER SQLERROR EXIT FAILURE' 'SET HEADING OFF FEEDBACK OFF' \"{sql}\" | ORACLE_PDB_SID=FREEPDB1 sqlplus -s -l / as sysdba").into_boxed_str())
+        };
+        round_trip(Case {
+            name: "oracle",
+            kind: Kind::Oracle,
+            run: &["container-registry.oracle.com/database/free:latest"],
+            database: "FREEPDB1.SHOP",
+            fill: oracle("CREATE USER other NO AUTHENTICATION QUOTA UNLIMITED ON users;
+CREATE TABLE other.theirs (n number);
+CREATE USER shop IDENTIFIED BY abc QUOTA UNLIMITED ON users;
+GRANT CREATE SESSION TO shop;
+GRANT SELECT ON other.theirs TO shop;
+CREATE TABLE shop.t (n number PRIMARY KEY, s varchar2(20));
+INSERT INTO shop.t VALUES (1, 'a');
+INSERT INTO shop.t VALUES (2, 'b');
+GRANT SELECT ON shop.t TO other;
+CREATE VIEW shop.broken AS SELECT n FROM shop.t;"),
+            change: oracle("DELETE FROM shop.t WHERE n = 1;
+CREATE TABLE shop.added (n number);
+DROP VIEW shop.broken;
+REVOKE SELECT ON shop.t FROM other;"),
+            state: oracle("SELECT n || s FROM shop.t ORDER BY 1;
+SELECT object_type || ' ' || object_name FROM dba_objects WHERE owner = 'SHOP' AND object_name NOT LIKE 'SYS%' ORDER BY 1;
+SELECT grantee || ' ' || table_name FROM dba_tab_privs WHERE grantee IN ('SHOP', 'OTHER') ORDER BY 1;
+SELECT account_status FROM dba_users WHERE username = 'SHOP';
+SELECT count(*) || ' folders' FROM dba_directories WHERE directory_name LIKE 'PANEL%';"),
+        })
         .await;
     }
 }

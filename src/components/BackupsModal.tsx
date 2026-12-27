@@ -54,7 +54,7 @@ export function BackupsModal({ project, onClose }: Props) {
           <p className="text-sm text-muted">
             {list && list.databases.length > 0
               ? `Databases: ${list.databases.map((d) => `${d.name} (${d.service})`).join(", ")}.`
-              : "PostgreSQL, MySQL, MariaDB, MongoDB, Redis and SQLite in the containers of this project."}{" "}
+              : "PostgreSQL, MySQL, MariaDB, MongoDB, Redis, SQLite, SQL Server and Oracle in the containers of this project."}{" "}
             {project.backup_copy_to
               ? "Backups made by hand or on schedule are also copied to a second place."
               : "Backups are kept on the same server only. Set a place for copies on the project's Edit page."}

@@ -829,7 +829,7 @@ export interface LockState {
 export interface ProjectDatabase {
   service: string;
   name: string;
-  kind: "postgres" | "mysql" | "mongo" | "redis" | "sqlite";
+  kind: "postgres" | "mysql" | "mongo" | "redis" | "sqlite" | "mssql" | "oracle";
 }
 
 export interface Backup {
