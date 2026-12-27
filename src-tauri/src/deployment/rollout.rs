@@ -139,6 +139,25 @@ pub async fn look_before(conn: &SshConnection, project: &Project, panel_env: boo
     Ok(Before::read(&output.stdout))
 }
 
+/// A name for each image that ran before.
+fn kept_images<'a>(project: &'a Project, before: &'a Before) -> impl Iterator<Item = (String, &'a str)> {
+    before.images.iter().enumerate().map(|(index, (_, id))| (shell_quote(&format!("deployment-before:{}-{index}", project.id)), id.as_str()))
+}
+
+/// Docker's containerd image store deletes an image when a build takes over its last name, also
+/// while a container runs from it. Then there would be nothing to go back to.
+pub async fn keep_images(conn: &SshConnection, project: &Project, before: &Before) {
+    for (name, id) in kept_images(project, before) {
+        let _ = conn.execute(&format!("docker tag {} {name}", shell_quote(id))).await;
+    }
+}
+
+pub async fn drop_images(conn: &SshConnection, project: &Project, before: &Before) {
+    for (name, _) in kept_images(project, before) {
+        let _ = conn.execute(&format!("docker rmi {name}")).await;
+    }
+}
+
 /// Waits until the containers are up and stay up. The error names those that did not.
 pub async fn wait_until_up(conn: &SshConnection, project: &Project, panel_env: bool, before: &Before) -> Result<(), String> {
     let command = format!("cd {} && {{ {}; }}", project.deploy_path, inspect(&compose_command(project, panel_env)));

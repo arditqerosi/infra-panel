@@ -40,9 +40,14 @@ Also: terminals, a file browser, cron jobs, jump servers, DNS records at GoDaddy
 - Docker Compose projects: add by hand or discover them on the server, deploy with live logs, see the deploy history and roll back to an earlier commit
 - Safer deploys: the old version runs until the new one is built, and comes back by itself when the new one crashes or is unhealthy
 - See the commits and files a deploy brings before it runs, or plan it for a chosen time while the app runs
+- Rebuild with fresh images: a deploy without cached layers, so that security fixes in base images arrive
 - Auto-deploy: a project can deploy each new commit on its branch, while the app runs
+- Only when CI passed: a project can wait for the CI of its commit, and then deploys exactly that commit
+- Projects that CI deploys: Deploy starts or repeats the CI run instead of deploying over it
 - Background watch of every server: CPU, memory and disk in the list, and a notification when a server does not answer, its disk is almost full or a container is down. CPU, memory and disk of the last 30 days as a chart, the same per container for 7 days, limits of your own, and a forecast of when the disk is full
 - Security view: waiting updates, SSH settings, open ports and databases, firewall, sign-ins and failed tries, the SSH keys that can sign in, and known vulnerabilities in Docker images (with [Trivy](https://github.com/aquasecurity/trivy), run on the server and removed afterwards)
+- Install the waiting updates of a Debian or Ubuntu server: the installation runs on the server itself, so a lost connection or a closed app does not break it off
+- Restart a server: says before what will not come back by itself, checks after that it really restarted and which containers run again
 - Search the logs of all containers of a server at once
 - See what Docker images and the build cache take, and clean them up
 - Run one command on several servers
@@ -71,13 +76,19 @@ Also: terminals, a file browser, cron jobs, jump servers, DNS records at GoDaddy
 - Alerts from Alertmanager (with silencing) and application errors from a Sentry-compatible tracker
 - Deploy pipeline: pick a version (commit or tag), check its images exist in the registry, run the steps, with a deploy lock so two people cannot deploy at once
 - Tunnels to in-cluster services over Kubernetes port-forward or SSH
-- Config view: secrets, config maps, network policies, ingresses, certificates
+- Config view: secrets, network policies, ingresses, certificates
+- Services: their ports and which pods answer, with the ones that nobody answers for on top
+- View a ConfigMap and edit it: the change is shown as a diff first, and refused when somebody else changed it in between
+- Quotas and limit ranges per namespace: how much of each quota is used, with the almost full ones marked
+- Installed Helm releases: chart, versions, revision and state, without the values
 - Data actions defined by the stack (list database dumps, show Kafka topics, and so on)
 - A cluster can be marked read-only
 
 **Git hosts**
 
 - GitHub, GitLab (also self-hosted) and Bitbucket accounts (access tokens), used to pick a repository and show its latest commit
+- CI runs of a project's repository with jobs, steps and logs; start, repeat and cancel them, and get a notification when one fails. The rights a token needs are named under **Git accounts**
+- A Trivy step for GitHub Actions and GitLab CI, ready to copy, that scans your image
 
 **Everywhere**
 
@@ -205,7 +216,9 @@ kubectl apply -f deploy/panel-rbac.yaml
 kubectl -n infra-panel create token infra-panel --duration=720h
 ```
 
-Put the token in a kubeconfig and select that kubeconfig in the app. For a read-only setup, remove the `infra-panel-operate` ClusterRole and its binding from the file before applying it. Four optional roles, `infra-panel-secrets-reader`, `infra-panel-roles-reader`, `infra-panel-nodes` and `infra-panel-yaml-editor`, are created but not granted: read their comments before binding them.
+Put the token in a kubeconfig and select that kubeconfig in the app. For a read-only setup, remove the `infra-panel-operate` ClusterRole and its binding from the file before applying it. Six optional roles, `infra-panel-secrets-reader`, `infra-panel-helm-reader`, `infra-panel-roles-reader`, `infra-panel-nodes`, `infra-panel-yaml-editor` and `infra-panel-configmap-editor`, are created but not granted: read their comments before binding them.
+
+After an update of the app, apply the file again: the read role grows with the screens.
 
 ## Stack profile
 
@@ -246,7 +259,7 @@ src-tauri/src/        Rust backend, one folder per domain
   cluster/ k8s/ runtime/                 Clusters; `runtime` is one interface over Kubernetes and Compose
   pipeline/ profile/                     Deploy pipeline and the stack profile
   monitoring/ dataops/ tunnel/ audit/    Prometheus and alerts, data actions, tunnels, audit log
-  git/ health/                           Git hosts, cluster health and notifications
+  git/ ci/ health/                       Git hosts, their CI, cluster health and notifications
   dns/                                   DNS providers
   backup/                                Database backups, their schedule and copies
   transfer.rs updates.rs                 Export and import, app updates

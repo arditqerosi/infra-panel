@@ -7,9 +7,11 @@
 # A read-only panel: delete the `infra-panel-operate` ClusterRole and its binding below.
 #
 # What it can never do, because no rule here grants it: delete a namespace, a volume or a
-# claim; create workloads from manifests; change RBAC, network policies, secrets or config maps.
-# Four optional roles below are created but not granted: reading secrets, reading who has which
-# rights, emptying nodes, and editing workload YAML.
+# claim; create workloads from manifests; change RBAC, network policies, services, quotas or
+# secrets.
+# Six optional roles below are created but not granted: reading secrets, reading Helm releases,
+# reading who has which rights, emptying nodes, editing workload YAML, and changing config maps.
+# Until you bind them, the panel cannot do any of that either.
 #
 # One thing to know about `infra-panel-operate`: Kubernetes cannot allow "restart" alone. The
 # `patch` it needs also lets the holder of this token change the image of a workload, or mount a
@@ -40,6 +42,13 @@ rules:
     verbs: [get, list]
   - apiGroups: [storage.k8s.io]
     resources: [storageclasses]
+    verbs: [get, list]
+  # The Config tab: which pods answer behind a service, and what a namespace may use.
+  - apiGroups: [discovery.k8s.io]
+    resources: [endpointslices]
+    verbs: [get, list]
+  - apiGroups: [""]
+    resources: [resourcequotas, limitranges]
     verbs: [get, list]
   # The node's disk figures come from the kubelet's summary (`nodes/proxy`). This also lets the
   # holder read other kubelet endpoints: drop it if that is too much, and disk shows as unknown.
@@ -120,6 +129,21 @@ rules:
     resources: [secrets]
     verbs: [get, list]
 ---
+# OPTIONAL: the Config tab then shows the installed Helm releases. Helm keeps each release in a
+# Secret, and Kubernetes cannot limit this right to Helm's own type of Secret: whoever holds this
+# token can then read EVERY secret in the cluster, exactly as with `infra-panel-secrets-reader`
+# (one of the two is enough for both views). The app reads Helm's Secrets only, and shows the
+# name, chart, versions, state and date, never the values or manifests in them. Without this role
+# the view says which right is missing.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: infra-panel-helm-reader
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [get, list]
+---
 # OPTIONAL: the Security tab then also shows who is cluster admin and who may read secrets.
 # It reads names and rules, no secret. Without this role the tab says that it does not know.
 apiVersion: rbac.authorization.k8s.io/v1
@@ -161,6 +185,20 @@ rules:
     resources: [jobs, cronjobs]
     verbs: [update]
 ---
+# OPTIONAL: changing the values of a ConfigMap (Config tab). A ConfigMap is often a program's
+# settings or a script that it runs, so whoever may change it can change what the program does.
+# In kube-system it can be the cluster's own: its DNS, and with some providers who may sign in.
+# To allow it only where it is needed, bind this role with a RoleBinding in one namespace instead
+# of a ClusterRoleBinding. Without this role ConfigMaps can still be read.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: infra-panel-configmap-editor
+rules:
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [patch]
+---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
@@ -177,4 +215,5 @@ roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: infra-p
 subjects:
   - { kind: ServiceAccount, name: infra-panel, namespace: infra-panel }
 # To grant an optional role, add a ClusterRoleBinding like the two above for
-# `infra-panel-secrets-reader`, `infra-panel-roles-reader`, `infra-panel-nodes` or `infra-panel-yaml-editor`.
+# `infra-panel-secrets-reader`, `infra-panel-helm-reader`, `infra-panel-roles-reader`,
+# `infra-panel-nodes`, `infra-panel-yaml-editor` or `infra-panel-configmap-editor`.

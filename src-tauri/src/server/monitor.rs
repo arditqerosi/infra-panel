@@ -56,6 +56,10 @@ pub struct ServerMonitor {
     health: Mutex<HashMap<String, ServerHealth>>,
     sessions: Mutex<HashMap<String, SshSession>>,
     refused: Mutex<HashMap<String, (Instant, String)>>,
+    /// Servers that are away because a person restarts one, and until when that is believed.
+    away: Mutex<HashMap<String, Instant>>,
+    /// Restarts whose end was told, and whether the server came back.
+    told: Mutex<HashMap<String, bool>>,
     wake: Notify,
 }
 
@@ -72,6 +76,47 @@ impl ServerMonitor {
         self.refused.lock().await.remove(server_id);
         self.health.lock().await.remove(server_id);
         self.wake.notify_one();
+    }
+
+    /// These servers are not looked at until `away_is_over`, or at most this long.
+    pub async fn expect_away(&self, server_ids: &[String], at_most: Duration) {
+        let until = Instant::now() + at_most;
+        self.away.lock().await.extend(server_ids.iter().map(|id| (id.clone(), until)));
+        self.wake.notify_one();
+    }
+
+    /// The restart of `server_id` ended, and the person was told how.
+    pub async fn away_is_over(&self, server_id: &str, server_ids: &[String], came_back: bool) {
+        self.told.lock().await.insert(server_id.to_string(), came_back);
+        for id in server_ids {
+            self.away.lock().await.remove(id);
+            self.look_again(id).await;
+        }
+    }
+
+    async fn is_away(&self, server_id: &str) -> bool {
+        let mut away = self.away.lock().await;
+        away.retain(|_, until| *until > Instant::now());
+        away.contains_key(server_id)
+    }
+
+    /// What is wrong now was already told with the end of a restart. A server that came back and
+    /// is gone again was not: that waits for a look that gets through.
+    async fn is_told(&self, server_id: &str, reachable: bool) -> bool {
+        let mut told = self.told.lock().await;
+        let known = told.get(server_id).is_some_and(|came_back| !came_back || reachable);
+        if known {
+            told.remove(server_id);
+        }
+        known
+    }
+}
+
+fn restarting() -> ServerHealth {
+    ServerHealth {
+        at: chrono::Utc::now().to_rfc3339(),
+        problems: vec!["The server is away for a restart".to_string()],
+        ..Default::default()
     }
 }
 
@@ -298,11 +343,21 @@ pub async fn watch(app: AppHandle, pool: DbPool, monitor: SharedServerMonitor) {
         monitor.sessions.lock().await.retain(|id, _| known(id));
         monitor.health.lock().await.retain(|id, _| known(id));
 
+        let mut here = Vec::new();
+        for server in servers.iter().cloned() {
+            if monitor.is_away(&server.id).await {
+                monitor.sessions.lock().await.remove(&server.id);
+                monitor.health.lock().await.insert(server.id, restarting());
+            } else {
+                here.push(server);
+            }
+        }
+
         let measure = measured.is_none_or(|at| at.elapsed().as_secs() as i64 >= container_history::EVERY_SECONDS);
         if measure {
             measured = Some(Instant::now());
         }
-        let seen: Vec<(Server, Result<String, Failure>)> = futures::stream::iter(servers.clone())
+        let seen: Vec<(Server, Result<String, Failure>)> = futures::stream::iter(here)
             .map(|server| {
                 let (monitor, pool) = (monitor.clone(), pool.clone());
                 async move {
@@ -331,6 +386,14 @@ pub async fn watch(app: AppHandle, pool: DbPool, monitor: SharedServerMonitor) {
         }
 
         for (server, seen) in &seen {
+            // Its restart began during the look.
+            if monitor.is_away(&server.id).await {
+                monitor.health.lock().await.insert(server.id.clone(), restarting());
+                continue;
+            }
+            if monitor.is_told(&server.id, seen.is_ok()).await {
+                memories.remove(&server.id);
+            }
             let health = if no_network {
                 let error = seen.as_ref().err().map(|e| e.text().to_string());
                 ServerHealth {
@@ -453,6 +516,26 @@ pub mod tests {
         }
         assert_eq!(told, vec!["Disk is 92% full"]);
         assert!(after_look(&mut memory, &server(), &Limits::default(), &Ok(output(80, ""))).0.problems.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_restart_that_was_asked_for_is_told_once() {
+        let monitor = ServerMonitor::default();
+        let ids = ["jump".to_string(), "behind".to_string()];
+        monitor.expect_away(&ids, Duration::from_secs(60)).await;
+        assert!(monitor.is_away("jump").await && monitor.is_away("behind").await && !monitor.is_away("other").await);
+        monitor.away_is_over("jump", &ids, true).await;
+        assert!(!monitor.is_away("jump").await && !monitor.is_away("behind").await);
+        // Gone again after it came back: that is news. Containers that stayed down are not.
+        assert!(!monitor.is_told("jump", false).await && monitor.is_told("jump", true).await && !monitor.is_told("jump", true).await);
+        assert!(!monitor.is_told("behind", true).await);
+
+        monitor.away_is_over("jump", &ids, false).await;
+        assert!(monitor.is_told("jump", false).await && !monitor.is_told("jump", false).await);
+
+        // An app that lost sight of the restart looks again by itself.
+        monitor.expect_away(&ids, Duration::ZERO).await;
+        assert!(!monitor.is_away("jump").await);
     }
 
     #[test]

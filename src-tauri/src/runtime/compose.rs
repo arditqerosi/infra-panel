@@ -417,6 +417,15 @@ pub fn compose_command(project: &Project, panel_env: bool) -> String {
 /// The old containers run until the new images are built. All of them are then recreated, also the
 /// unchanged ones: code that is mounted from the folder is only read again by a new process.
 pub fn deploy_script(project: &Project, commit: Option<&str>, panel_env: bool) -> String {
+    script(project, commit, panel_env, "build")
+}
+
+/// The same with images that are built anew from newly downloaded base images.
+pub fn rebuild_script(project: &Project, commit: Option<&str>, panel_env: bool) -> String {
+    script(project, commit, panel_env, "build --pull --no-cache")
+}
+
+fn script(project: &Project, commit: Option<&str>, panel_env: bool, build: &str) -> String {
     let mut script = format!("cd {} && ", project.deploy_path);
     if let Some(ref pre) = project.pre_deploy {
         script.push_str(&format!("{} && ", pre));
@@ -430,7 +439,7 @@ pub fn deploy_script(project: &Project, commit: Option<&str>, panel_env: bool) -
     }
     let compose = compose_command(project, panel_env);
     script.push_str(&format!(
-        "{compose} pull && \\\n{compose} build && \\\necho '{REPLACING}' && \\\n{compose} up -d --force-recreate"
+        "{compose} pull && \\\n{compose} {build} && \\\necho '{REPLACING}' && \\\n{compose} up -d --force-recreate"
     ));
     script
 }
@@ -568,11 +577,18 @@ ddd444\twatchtower\tcontainrrr/watchtower\trunning\tUp 5 days\t\t\t\t\n";
             backup_schedule: None,
             backup_hour: 3,
             backup_copy_to: None,
+            deployed_by: "app".into(),
+            only_when_ci_passed: false,
             created_at: String::new(),
         };
         assert_eq!(
             deploy_script(&project, None, false),
             "cd /srv/shop && make backup && git fetch origin && \\\ngit reset --hard origin/main && docker compose -f compose.yml pull && \\\ndocker compose -f compose.yml build && \\\necho 'Built. Replacing the containers...' && \\\ndocker compose -f compose.yml up -d --force-recreate"
+        );
+
+        assert_eq!(
+            rebuild_script(&project, None, false),
+            deploy_script(&project, None, false).replace("compose.yml build &&", "compose.yml build --pull --no-cache &&")
         );
 
         let commit = "a".repeat(40);

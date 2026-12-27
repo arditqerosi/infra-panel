@@ -1,5 +1,6 @@
 mod audit;
 mod backup;
+mod ci;
 mod cluster;
 mod cron;
 mod dataops;
@@ -100,6 +101,12 @@ fn commands() -> Commands {
         server::images::clean_images,
         server::images::scan_images,
         server::security::security_check,
+        server::install_updates::plan_updates,
+        server::install_updates::install_updates,
+        server::install_updates::updates_run,
+        server::restart::plan_restart,
+        server::restart::restart_server,
+        server::restart::restart_run,
         server::sign_ins::list_sign_ins,
         server::ssh_keys::list_sign_in_keys,
         server::ssh_keys::add_sign_in_key,
@@ -124,6 +131,7 @@ fn commands() -> Commands {
         deployment::list_deployments,
         deployment::trigger_deploy,
         deployment::rollback_deploy,
+        deployment::rebuild::rebuild_project,
         deployment::preview_deploy,
         deployment::list_planned_deploys,
         deployment::plan_deploy,
@@ -177,6 +185,16 @@ fn commands() -> Commands {
         git::delete_git_account,
         git::list_git_repos,
         git::latest_commit,
+        ci::ci_states,
+        ci::ci_guard,
+        ci::list_ci_runs,
+        ci::list_ci_jobs,
+        ci::ci_job_log,
+        ci::list_ci_workflows,
+        ci::start_ci_run,
+        ci::rerun_ci_run,
+        ci::cancel_ci_run,
+        ci::run_ci_job,
         audit::list_audit,
         cluster::list_clusters,
         cluster::get_cluster,
@@ -220,7 +238,11 @@ fn commands() -> Commands {
         k8s::scan_cluster_images,
         k8s::list_secrets,
         k8s::list_configmaps,
-        k8s::get_configmap_value,
+        k8s::configmap::get_configmap,
+        k8s::configmap::change_configmap,
+        k8s::services::list_services,
+        k8s::quotas::list_quotas,
+        k8s::helm::list_helm_releases,
         k8s::list_network_policies,
         k8s::list_ingresses,
         k8s::list_certificates,
@@ -284,6 +306,7 @@ pub fn run() {
                 tauri::async_runtime::spawn(backup::cluster::watch(app_handle.clone(), pool.clone()));
                 tauri::async_runtime::spawn(deployment::auto::watch(app_handle.clone(), pool.clone()));
                 tauri::async_runtime::spawn(deployment::planned::watch(app_handle.clone(), pool.clone()));
+                tauri::async_runtime::spawn(ci::watch::watch(app_handle.clone(), pool.clone()));
                 tauri::async_runtime::spawn(sites::watch(app_handle.clone(), pool.clone()));
                 let lock = lock::load(&pool).await;
                 tauri::async_runtime::spawn(lock::watch(app_handle.clone(), lock.clone()));

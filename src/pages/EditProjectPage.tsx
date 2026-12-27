@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { invoke } from "@tauri-apps/api/core";
 import { api } from "@/api";
-import type { BackupSchedule, Project, Server } from "@/types";
+import type { BackupSchedule, DeployedBy, Project, Server } from "@/types";
 import { PageHeader, Button, Card, Select, Spinner, TextField } from "@/components";
 import { ProjectEnvPanel } from "@/components/ProjectEnvPanel";
 
@@ -26,8 +26,11 @@ export function EditProjectPage() {
     backup_schedule: "" as BackupSchedule | "",
     backup_hour: 3,
     backup_copy_to: "",
+    deployed_by: "app" as DeployedBy,
+    only_when_ci_passed: false,
   });
   const [servers, setServers] = useState<Server[]>([]);
+  const byCi = form.deployed_by === "ci" && !!form.repo_url;
 
   useEffect(() => {
     api.listServers().then(setServers).catch(() => {});
@@ -53,6 +56,8 @@ export function EditProjectPage() {
             backup_schedule: project.backup_schedule ?? "",
             backup_hour: project.backup_hour,
             backup_copy_to: project.backup_copy_to ?? "",
+            deployed_by: project.deployed_by,
+            only_when_ci_passed: project.only_when_ci_passed,
           });
         }
       } catch (e) {
@@ -80,11 +85,13 @@ export function EditProjectPage() {
           pre_deploy: form.pre_deploy || null,
           post_deploy: form.post_deploy || null,
           environment: form.environment.trim() || null,
-          auto_deploy: form.auto_deploy && !!form.repo_url,
+          auto_deploy: form.auto_deploy && !!form.repo_url && !byCi,
           backup_before_deploy: form.backup_before_deploy,
           backup_schedule: form.backup_schedule || null,
           backup_hour: form.backup_hour,
           backup_copy_to: form.backup_copy_to || null,
+          deployed_by: byCi ? "ci" : "app",
+          only_when_ci_passed: form.only_when_ci_passed && !!form.repo_url && !byCi,
         },
       });
       navigate(`/servers/${id}`);
@@ -208,6 +215,41 @@ export function EditProjectPage() {
           </div>
 
           {form.repo_url && (
+            <Select
+              label="Deployed by"
+              value={form.deployed_by}
+              onChange={(value) => setForm({ ...form, deployed_by: value as DeployedBy })}
+              options={[
+                { value: "app", label: "This app" },
+                { value: "ci", label: "CI of the repository" },
+              ]}
+              hint={
+                byCi
+                  ? "Deploy then starts or repeats a CI run, and this app never deploys over it. You get a notification when a run on the branch fails. It needs a git account for the repository's host."
+                  : "Choose CI when a workflow or pipeline of the repository deploys this project already."
+              }
+            />
+          )}
+
+          {form.repo_url && !byCi && (
+            <div className="flex items-center gap-4">
+              <Button
+                variant="secondary"
+                active={form.only_when_ci_passed}
+                aria-pressed={form.only_when_ci_passed}
+                onClick={() => setForm({ ...form, only_when_ci_passed: !form.only_when_ci_passed })}
+              >
+                Only when CI passed: {form.only_when_ci_passed ? "on" : "off"}
+              </Button>
+              <p className="text-sm text-muted">
+                Deploys only a commit whose CI passed. Auto-deploy waits while CI runs. By hand you can still deploy after
+                a warning, and a rollback is not checked. You get a notification when a run on the branch fails. It needs
+                a git account for the repository's host.
+              </p>
+            </div>
+          )}
+
+          {form.repo_url && !byCi && (
             <div className="flex items-center gap-4">
               <Button
                 variant="secondary"

@@ -1,5 +1,16 @@
 use crate::db::DbPool;
+use crate::error::map_err;
+use crate::project::model::Project;
 use anyhow::Result;
+
+pub async fn find(pool: &DbPool, id: &str) -> Result<Project, String> {
+    sqlx::query_as::<_, Project>("SELECT * FROM projects WHERE id = ?")
+        .bind(id)
+        .fetch_optional(pool)
+        .await
+        .map_err(map_err)?
+        .ok_or_else(|| "Project not found".to_string())
+}
 
 pub async fn migrate(pool: &DbPool) -> Result<()> {
     sqlx::query(
@@ -90,7 +101,13 @@ pub async fn migrate(pool: &DbPool) -> Result<()> {
         .execute(pool)
         .await
         .ok();
-    for column in ["backup_schedule TEXT", "backup_hour INTEGER NOT NULL DEFAULT 3", "backup_copy_to TEXT"] {
+    for column in [
+        "backup_schedule TEXT",
+        "backup_hour INTEGER NOT NULL DEFAULT 3",
+        "backup_copy_to TEXT",
+        "deployed_by TEXT NOT NULL DEFAULT 'app'",
+        "only_when_ci_passed INTEGER NOT NULL DEFAULT 0",
+    ] {
         sqlx::query(&format!("ALTER TABLE projects ADD COLUMN {column}"))
             .execute(pool)
             .await

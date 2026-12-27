@@ -59,6 +59,7 @@ pub(crate) async fn run_migrations(pool: &DbPool) -> Result<()> {
     crate::deployment::planned::migrate(pool).await?;
     crate::sites::migrate(pool).await?;
     crate::lock::migrate(pool).await?;
+    crate::ci::watch::migrate(pool).await?;
     Ok(())
 }
 

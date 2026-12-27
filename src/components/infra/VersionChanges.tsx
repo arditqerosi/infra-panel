@@ -1,6 +1,7 @@
+import { CiBadge } from "@/components/ci/CiBadge";
 import { Notice } from "@/components/infra/bits";
 import { formatTime } from "@/lib/format";
-import type { ChangedFile, PreviewCommit } from "@/types";
+import type { ChangedFile, CiState, PreviewCommit } from "@/types";
 
 const CHANGES: Record<string, { name: string; className: string }> = {
   A: { name: "added", className: "text-fineink" },
@@ -9,13 +10,14 @@ const CHANGES: Record<string, { name: string; className: string }> = {
   R: { name: "renamed", className: "text-muted" },
 };
 
-export function Commits({ commits }: { commits: PreviewCommit[] }) {
+export function Commits({ commits, ci = {} }: { commits: PreviewCommit[]; ci?: Record<string, CiState> }) {
   return (
     <ul className="flex flex-col gap-1.5 text-sm">
       {commits.map((commit) => (
         <li key={commit.hash} className="flex gap-3">
           <code className="font-mono text-xs leading-5 text-muted">{commit.hash.slice(0, 7)}</code>
           <span className="min-w-0 flex-1 text-ink">{commit.subject}</span>
+          <CiBadge state={ci[commit.hash]} />
           <span className="text-xs leading-5 text-muted" title={formatTime(commit.at)}>
             {commit.author}
           </span>

@@ -45,7 +45,7 @@ pub async fn watch(app: AppHandle, pool: DbPool) {
     loop {
         tokio::time::sleep(EVERY).await;
         let projects = sqlx::query_as::<_, Project>(
-            "SELECT * FROM projects WHERE auto_deploy = 1 AND repo_url IS NOT NULL",
+            "SELECT * FROM projects WHERE auto_deploy = 1 AND repo_url IS NOT NULL AND deployed_by <> 'ci'",
         )
         .fetch_all(&pool)
         .await
@@ -66,7 +66,8 @@ pub async fn watch(app: AppHandle, pool: DbPool) {
             if tried.get(&project.id) == Some(&commit) || failed_before(&pool, &project.id, &commit).await {
                 continue;
             }
-            if service::start(app.clone(), pool.clone(), &project.id, DeployKind::Auto).await.is_ok() {
+            // Also an error while its CI runs or after it failed: the next look asks again.
+            if service::start(app.clone(), pool.clone(), &project.id, DeployKind::Auto(commit.clone())).await.is_ok() {
                 tried.insert(project.id, commit);
             }
         }

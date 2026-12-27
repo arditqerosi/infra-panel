@@ -9,12 +9,19 @@ import type {
   AppUpdate,
   AuditPage,
   BackupList,
+  CiJob,
+  CiJobAction,
+  CiLog,
+  CiRun,
+  CiState,
+  CiWorkflow,
   ClusterBackups,
   ClusterBackupSettings,
   CertificateInfo,
   Cluster,
   ClusterHealth,
   ClusterStatus,
+  ConfigMapContent,
   ConfigMapInfo,
   ContainerHistory,
   CreateProject,
@@ -25,6 +32,7 @@ import type {
   GitAccount,
   GitCommit,
   GitRepo,
+  HelmRelease,
   ImageCheck,
   ImageCleanUp,
   ImageScan,
@@ -43,7 +51,10 @@ import type {
   PlannedDeploy,
   PolicyRule,
   Project,
+  Quotas,
   RemoteFolder,
+  RestartPlan,
+  RestartRun,
   Revision,
   RunDetail,
   RunKind,
@@ -58,11 +69,14 @@ import type {
   Server,
   ServerHealth,
   ServiceRef,
+  Services,
   SignInKey,
   SignIns,
   SiteState,
   Snapshot,
   TunnelInfo,
+  UpdatesPlan,
+  UpdatesRun,
   Version,
   Volumes,
 } from "@/types";
@@ -143,6 +157,8 @@ export const api = {
   listDeployments: (projectId: string) => invoke<Deployment[]>("list_deployments", { projectId }),
   rollbackDeploy: (projectId: string, commit: string) =>
     invoke<Deployment>("rollback_deploy", { projectId, commit }),
+  /** A deploy with base images that are downloaded and built on anew. */
+  rebuildProject: (projectId: string) => invoke<Deployment>("rebuild_project", { projectId }),
   createProject: (data: CreateProject) => invoke<Project>("create_project", { data, discovered: false }),
   listProjectEnv: (projectId: string) => invoke<string[]>("list_project_env", { projectId }),
   /** A null value removes the variable. Returns the names that are left. */
@@ -171,6 +187,15 @@ export const api = {
   /** The image it is at arrives as `scan-<sessionId>`; `logsStop` stops it. */
   scanImages: (serverId: string, sessionId: string) => invoke<ImageScan[]>("scan_images", { serverId, sessionId }),
   securityCheck: (serverId: string) => invoke<SecurityFinding[]>("security_check", { serverId }),
+  /** Asks the package sources first, so it takes a while. */
+  planUpdates: (serverId: string) => invoke<UpdatesPlan>("plan_updates", { serverId }),
+  /** Every change of the run arrives as `updates-run`. */
+  installUpdates: (serverId: string) => invoke<void>("install_updates", { serverId }),
+  updatesRun: (serverId: string) => invoke<UpdatesRun | null>("updates_run", { serverId }),
+  planRestart: (serverId: string) => invoke<RestartPlan>("plan_restart", { serverId }),
+  /** `name` as the person typed it. Every step arrives as `server-restart`. */
+  restartServer: (serverId: string, name: string) => invoke<void>("restart_server", { serverId, name }),
+  restartRun: (serverId: string) => invoke<RestartRun | null>("restart_run", { serverId }),
   listSignIns: (serverId: string) => invoke<SignIns>("list_sign_ins", { serverId }),
   listSignInKeys: (serverId: string) => invoke<SignInKey[]>("list_sign_in_keys", { serverId }),
   addSignInKey: (serverId: string, key: string) => invoke<void>("add_sign_in_key", { serverId, key }),
@@ -258,6 +283,24 @@ export const api = {
   deleteGitAccount: (id: string) => invoke<void>("delete_git_account", { id }),
   listGitRepos: (accountId: string) => invoke<GitRepo[]>("list_git_repos", { accountId }),
   latestCommit: (projectId: string) => invoke<GitCommit | null>("latest_commit", { projectId }),
+
+  /** `anyway`: also when CI did not pass. */
+  triggerDeploy: (projectId: string, anyway: boolean) => invoke<Deployment>("trigger_deploy", { projectId, anyway }),
+  /** By commit, for the first 20 of them. Empty without a git account. */
+  ciStates: (projectId: string, commits: string[]) => invoke<Record<string, CiState>>("ci_states", { projectId, commits }),
+  /** Why a deploy by hand is held back; null = it is not. */
+  ciGuard: (projectId: string) => invoke<string | null>("ci_guard", { projectId }),
+  listCiRuns: (projectId: string, allBranches: boolean) => invoke<CiRun[]>("list_ci_runs", { projectId, allBranches }),
+  listCiJobs: (projectId: string, runId: string) => invoke<CiJob[]>("list_ci_jobs", { projectId, runId }),
+  ciJobLog: (projectId: string, runId: string, jobId: string) => invoke<CiLog>("ci_job_log", { projectId, runId, jobId }),
+  /** Empty: the host starts its whole pipeline. */
+  listCiWorkflows: (projectId: string) => invoke<CiWorkflow[]>("list_ci_workflows", { projectId }),
+  startCiRun: (projectId: string, workflowId?: string) => invoke<void>("start_ci_run", { projectId, workflowId }),
+  rerunCiRun: (projectId: string, runId: string) => invoke<void>("rerun_ci_run", { projectId, runId }),
+  cancelCiRun: (projectId: string, runId: string) => invoke<void>("cancel_ci_run", { projectId, runId }),
+  runCiJob: (projectId: string, runId: string, jobId: string, action: CiJobAction) =>
+    invoke<void>("run_ci_job", { projectId, runId, jobId, action }),
+
   setClusterMonitored: (clusterId: string, monitored: boolean) =>
     invoke<void>("set_cluster_monitored", { clusterId, monitored }),
   clusterHealth: (clusterId: string) => invoke<ClusterHealth>("cluster_health", { clusterId }),
@@ -269,8 +312,21 @@ export const api = {
   listVolumes: (clusterId: string) => invoke<Volumes>("list_volumes", { clusterId }),
   listSecrets: (clusterId: string) => invoke<SecretInfo[]>("list_secrets", { clusterId }),
   listConfigMaps: (clusterId: string) => invoke<ConfigMapInfo[]>("list_configmaps", { clusterId }),
-  configMapValue: (clusterId: string, namespace: string, name: string, key: string) =>
-    invoke<string>("get_configmap_value", { clusterId, namespace, name, key }),
+  configMap: (clusterId: string, namespace: string, name: string) =>
+    invoke<ConfigMapContent>("get_configmap", { clusterId, namespace, name }),
+  /** `changes`: the new value of each changed key, null removes it. With `dryRun` the cluster only checks it. */
+  changeConfigMap: (clusterId: string, map: ConfigMapContent, changes: Record<string, string | null>, dryRun: boolean) =>
+    invoke<ConfigMapContent>("change_configmap", {
+      clusterId,
+      namespace: map.namespace,
+      name: map.name,
+      version: map.version,
+      changes,
+      dryRun,
+    }),
+  listServices: (clusterId: string) => invoke<Services>("list_services", { clusterId }),
+  listQuotas: (clusterId: string) => invoke<Quotas>("list_quotas", { clusterId }),
+  listHelmReleases: (clusterId: string) => invoke<HelmRelease[]>("list_helm_releases", { clusterId }),
   listNetworkPolicies: (clusterId: string) =>
     invoke<PolicyRule[]>("list_network_policies", { clusterId }),
   listIngresses: (clusterId: string) => invoke<IngressInfo[]>("list_ingresses", { clusterId }),

@@ -1,0 +1,74 @@
+import { useState } from "react";
+import { api } from "@/api";
+import { Button, Pagination } from "@/components";
+import { SearchInput } from "@/components/SearchInput";
+import { td, th } from "@/components/infra/bits";
+import { formatBytes } from "@/lib/format";
+import { usePaged } from "@/lib/usePaged";
+import { ConfigMapModal } from "@/pages/cluster/config/ConfigMapModal";
+import { Loading, useLoad } from "@/pages/cluster/config/useLoad";
+import type { ConfigMapInfo } from "@/types";
+
+export function ConfigMaps({ clusterId, readOnly }: { clusterId: string; readOnly: boolean }) {
+  const [round, setRound] = useState(0);
+  const { data, error } = useLoad<ConfigMapInfo[]>(() => api.listConfigMaps(clusterId), [clusterId, round]);
+  const [open, setOpen] = useState<{ map: ConfigMapInfo; firstKey?: string } | null>(null);
+  const pages = usePaged(data ?? []);
+  if (!data) return <Loading error={error} />;
+  return (
+    <>
+      <SearchInput className="w-64 mb-3" placeholder="Search config maps" value={pages.search} onChange={pages.setSearch} />
+      <table className="w-full">
+        <thead>
+          <tr>
+            <th className={th}>ConfigMap</th>
+            <th className={th}>Keys (click to read)</th>
+            <th className={th}></th>
+          </tr>
+        </thead>
+        <tbody>
+          {pages.shown.map((map) => (
+            <tr key={`${map.namespace}/${map.name}`} className="border-t border-line">
+              <td className={td}>
+                <span className="font-medium">{map.name}</span>
+                <span className="block text-xs text-muted">{map.namespace}</span>
+              </td>
+              <td className={td}>
+                {map.keys.map((key) => (
+                  <Button
+                    key={key.name}
+                    size="sm"
+                    variant="secondary"
+                    className="mr-2 mb-1 font-mono"
+                    onClick={() => setOpen({ map, firstKey: key.name })}
+                  >
+                    {key.name} ({formatBytes(key.bytes)})
+                  </Button>
+                ))}
+              </td>
+              <td className={`${td} text-right`}>
+                <Button size="sm" variant="secondary" onClick={() => setOpen({ map })}>
+                  Open
+                </Button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <Pagination {...pages.pager} />
+      {open && (
+        <ConfigMapModal
+          clusterId={clusterId}
+          namespace={open.map.namespace}
+          name={open.map.name}
+          firstKey={open.firstKey}
+          readOnly={readOnly}
+          onClose={(changed) => {
+            setOpen(null);
+            if (changed) setRound(round + 1);
+          }}
+        />
+      )}
+    </>
+  );
+}

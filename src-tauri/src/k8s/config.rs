@@ -139,16 +139,6 @@ pub async fn configmaps(client: &Client, namespaces: Option<&[String]>) -> Resul
     Ok(out)
 }
 
-pub async fn configmap_value(client: &Client, namespace: &str, name: &str, key: &str) -> Result<String, String> {
-    let map = Api::<ConfigMap>::namespaced(client.clone(), namespace)
-        .get(name)
-        .await
-        .map_err(|e| e.to_string())?;
-    map.data
-        .and_then(|mut data| data.remove(key))
-        .ok_or_else(|| format!("{name} has no key {key}"))
-}
-
 pub fn selector_text(selector: &LabelSelector) -> String {
     let mut parts: Vec<String> = selector
         .match_labels

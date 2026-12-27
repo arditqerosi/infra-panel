@@ -1,7 +1,7 @@
 use crate::backup::schedule;
 use crate::db::DbPool;
 use crate::error::{map_err, CmdResult};
-use crate::project::model::{CreateProject, DiscoveredProject, Project, UpdateProject};
+use crate::project::model::{CreateProject, DiscoveredProject, Project, UpdateProject, BY_APP, BY_CI};
 use crate::server::model::Server;
 use crate::server::service::ssh_connect;
 use chrono::Utc;
@@ -76,6 +76,8 @@ pub async fn create_project(
         backup_schedule: None,
         backup_hour: 3,
         backup_copy_to: None,
+        deployed_by: BY_APP.to_string(),
+        only_when_ci_passed: false,
         created_at: now,
     })
 }
@@ -94,8 +96,14 @@ pub async fn update_project(pool: State<'_, DbPool>, data: UpdateProject) -> Cmd
     if data.backup_copy_to.as_deref() == Some(existing.server_id.as_str()) {
         return Err("Copies on the project's own server would be lost with it. Choose another place.".to_string());
     }
+    if ![BY_APP, BY_CI].contains(&data.deployed_by.as_str()) {
+        return Err("A project is deployed by this app or by CI".to_string());
+    }
+    if data.deployed_by == BY_CI && data.repo_url.is_none() {
+        return Err("Only a project with a git repository can be deployed by CI".to_string());
+    }
 
-    sqlx::query("UPDATE projects SET name = ?, repo_url = ?, branch = ?, deploy_path = ?, compose_file = ?, pre_deploy = ?, post_deploy = ?, environment = ?, auto_deploy = ?, backup_before_deploy = ?, backup_schedule = ?, backup_hour = ?, backup_copy_to = ? WHERE id = ?")
+    sqlx::query("UPDATE projects SET name = ?, repo_url = ?, branch = ?, deploy_path = ?, compose_file = ?, pre_deploy = ?, post_deploy = ?, environment = ?, auto_deploy = ?, backup_before_deploy = ?, backup_schedule = ?, backup_hour = ?, backup_copy_to = ?, deployed_by = ?, only_when_ci_passed = ? WHERE id = ?")
         .bind(&data.name)
         .bind(&data.repo_url)
         .bind(&branch)
@@ -109,6 +117,8 @@ pub async fn update_project(pool: State<'_, DbPool>, data: UpdateProject) -> Cmd
         .bind(&data.backup_schedule)
         .bind(data.backup_hour)
         .bind(&data.backup_copy_to)
+        .bind(&data.deployed_by)
+        .bind(data.only_when_ci_passed)
         .bind(&data.id)
         .execute(pool.inner())
         .await
@@ -134,6 +144,8 @@ pub async fn update_project(pool: State<'_, DbPool>, data: UpdateProject) -> Cmd
         backup_schedule: data.backup_schedule,
         backup_hour: data.backup_hour,
         backup_copy_to: data.backup_copy_to,
+        deployed_by: data.deployed_by,
+        only_when_ci_passed: data.only_when_ci_passed,
         created_at: existing.created_at,
     })
 }

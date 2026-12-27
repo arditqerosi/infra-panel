@@ -3,12 +3,16 @@ import { api } from "@/api";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { ImageScanCard } from "@/components/ImageScanCard";
+import { InstallUpdatesModal } from "@/components/InstallUpdatesModal";
+import { RestartServerButton } from "@/components/RestartServer";
 import { SecurityCheckCard } from "@/components/SecurityCheckCard";
 import { SignInKeysCard } from "@/components/SignInKeysCard";
 import { Spinner } from "@/components/Spinner";
+import { UpdatesRunCard } from "@/components/UpdatesRunCard";
 import { Notice, SectionTitle, td, th } from "@/components/infra/bits";
 import { formatTime } from "@/lib/format";
-import type { SignIns } from "@/types";
+import { useServerRun } from "@/lib/useServerRun";
+import type { SecurityFinding, SignIns, UpdatesRun } from "@/types";
 
 const SHOWN = 10;
 
@@ -99,10 +103,43 @@ function SignInsCard({ serverId }: { serverId: string }) {
   );
 }
 
-export function SecurityPanel({ serverId, username }: { serverId: string; username: string }) {
+export function SecurityPanel({ serverId, serverName, username }: { serverId: string; serverName: string; username: string }) {
+  const [run, reload] = useServerRun<UpdatesRun>("updates-run", serverId, api.updatesRun);
+  const [installing, setInstalling] = useState(false);
+  const running = run?.status === "running";
+
+  function action(finding: SecurityFinding) {
+    if (finding.title === "Restart needed") return <RestartServerButton serverId={serverId} serverName={serverName} size="sm" />;
+    if (finding.title !== "System updates" || finding.level === "fine" || finding.level === "unknown") return null;
+    return (
+      <Button size="sm" disabled={running} onClick={() => setInstalling(true)}>
+        Install updates
+      </Button>
+    );
+  }
+
   return (
     <div className="flex flex-col gap-4">
-      <SecurityCheckCard id={serverId} check={api.securityCheck} note="Only reads, and changes nothing on the server." />
+      {run && <UpdatesRunCard run={run} />}
+      {/* A run that ended changed what the check finds. */}
+      <SecurityCheckCard
+        key={run?.status === "success" || run?.status === "failed" ? "after" : "before"}
+        id={serverId}
+        check={api.securityCheck}
+        note="The check only reads, and changes nothing on the server."
+        action={action}
+      />
+      {installing && (
+        <InstallUpdatesModal
+          serverId={serverId}
+          serverName={serverName}
+          onClose={() => setInstalling(false)}
+          onStarted={() => {
+            setInstalling(false);
+            reload();
+          }}
+        />
+      )}
       <SignInKeysCard serverId={serverId} username={username} />
       <SignInsCard serverId={serverId} />
       <ImageScanCard scan={(session) => api.scanImages(serverId, session)} empty="No container runs on this server." where="on the server, for the images of running containers" />

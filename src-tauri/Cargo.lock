@@ -1286,6 +1286,7 @@ dependencies = [
  "block2",
  "chrono",
  "dirs",
+ "flate2",
  "futures",
  "http",
  "http-body-util",

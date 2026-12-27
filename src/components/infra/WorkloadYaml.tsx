@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "@/api";
 import { Button } from "@/components/Button";
-import { CodeArea, codeBox, codeColors } from "@/components/CodeArea";
+import { CodeArea } from "@/components/CodeArea";
 import { Spinner } from "@/components/Spinner";
+import { DiffLines } from "@/components/infra/DiffLines";
 import { Notice } from "@/components/infra/bits";
 import { changedLines, lineDiff } from "@/lib/lineDiff";
 
@@ -11,12 +12,6 @@ interface Props {
   workloadId: string;
   readOnly: boolean;
 }
-
-const LINE = {
-  same: { sign: "  ", className: "" },
-  added: { sign: "+ ", className: "bg-green-500/20 text-green-300" },
-  removed: { sign: "- ", className: "bg-red-500/20 text-red-300" },
-};
 
 /** Reads a workload's definition. An edit is checked by the server first and shown as a diff. */
 export function WorkloadYaml({ clusterId, workloadId, readOnly }: Props) {
@@ -110,21 +105,7 @@ export function WorkloadYaml({ clusterId, workloadId, readOnly }: Props) {
         <Notice kind="warning">The next deploy from the repository can undo this edit. Change it there too.</Notice>
       )}
       {diff ? (
-        <div className={`${codeBox} h-[60vh]`} style={codeColors}>
-          {diff.length === 0 && "No changes."}
-          {diff.map((line, index) =>
-            line ? (
-              <div key={index} className={LINE[line.kind].className}>
-                {LINE[line.kind].sign}
-                {line.text}
-              </div>
-            ) : (
-              <div key={index} className="opacity-50">
-                …
-              </div>
-            ),
-          )}
-        </div>
+        <DiffLines className="h-[60vh]" lines={diff} />
       ) : (
         <CodeArea className="h-[60vh]" value={draft ?? saved} onChange={draft === null ? undefined : setDraft} />
       )}

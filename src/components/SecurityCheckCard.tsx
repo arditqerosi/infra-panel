@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { ReactNode, useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { Spinner } from "@/components/Spinner";
@@ -41,10 +41,13 @@ export function SecurityCheckCard({
   id,
   check,
   note,
+  action,
 }: {
   id: string;
   check: (id: string) => Promise<SecurityFinding[]>;
   note: string;
+  /** What can be done about a finding. */
+  action?: (finding: SecurityFinding) => ReactNode;
 }) {
   const [findings, setFindings] = useState<SecurityFinding[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -90,6 +93,7 @@ export function SecurityCheckCard({
               <p className="text-sm text-muted">{finding.detail}</p>
               <Items items={finding.items} />
             </div>
+            {action?.(finding)}
           </li>
         ))}
       </ul>

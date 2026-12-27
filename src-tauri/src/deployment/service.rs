@@ -1,6 +1,7 @@
 use crate::backup::service::{self as backup, Busy, Reason};
+use crate::ci::guard::{self, Checked};
 use crate::db::DbPool;
-use crate::deployment::{log, rollout};
+use crate::deployment::{log, rebuild, rollout};
 use crate::deployment::model::{Deployment, DeploymentStatus};
 use crate::error::map_err;
 use crate::notify;
@@ -10,6 +11,7 @@ use crate::runtime::compose::{deploy_script, REPLACING};
 use crate::secrets;
 use crate::server::model::Server;
 use crate::server::service::{self as server_service, ssh_connect, ssh_session_long_lived};
+use crate::server::upkeep;
 use crate::ssh::SshConnection;
 use crate::tray;
 use chrono::Utc;
@@ -20,17 +22,30 @@ use uuid::Uuid;
 #[derive(Debug, Clone, PartialEq)]
 pub enum DeployKind {
     Manual,
-    /// Started by a new commit on the branch.
-    Auto,
+    /// By hand as well, after a warning about CI.
+    Anyway,
+    /// Started by this new commit on the branch.
+    Auto(String),
     /// At a time that was chosen before.
     Planned,
     /// Back to the code of this commit.
     Rollback(String),
+    /// With base images that are downloaded and built on anew.
+    Rebuild,
 }
 
 /// A full commit hash (SHA-1 or SHA-256).
 pub fn is_commit(text: &str) -> bool {
     matches!(text.len(), 40 | 64) && text.chars().all(|c| c.is_ascii_hexdigit())
+}
+
+/// The commit that was checked, not the branch: a push may have come in between. `None` = the
+/// newest one of the branch.
+fn exact_commit<'a>(kind: &'a DeployKind, checked: Option<&'a Checked>) -> Option<&'a str> {
+    match kind {
+        DeployKind::Rollback(commit) => Some(commit),
+        _ => checked.map(|checked| checked.commit.as_str()),
+    }
 }
 
 /// Records a deploy and runs it in the background.
@@ -43,6 +58,7 @@ pub async fn start(app: AppHandle, pool: DbPool, project_id: &str, kind: DeployK
         .ok_or("Project not found")?;
     let server = server_service::find(&pool, &project.server_id).await?;
 
+    let checked = guard::pass(&pool, &project, &kind).await?;
     if let DeployKind::Rollback(commit) = &kind {
         if project.repo_url.is_none() {
             return Err("Only a project with a git repository can be rolled back".to_string());
@@ -84,18 +100,27 @@ pub async fn start(app: AppHandle, pool: DbPool, project_id: &str, kind: DeployK
         return Err(format!("{} is already being deployed", project.name));
     }
     // After the deploy is recorded: a restore looks for a running deploy after it took its lock.
-    if backup::is_busy(project_id) {
+    let in_the_way = if backup::is_busy(project_id) {
+        Some(format!("A backup or a restore of {} is running", project.name))
+    } else {
+        upkeep::doing(&server.id).map(str::to_string)
+    };
+    if let Some(why) = in_the_way {
         sqlx::query("DELETE FROM deployments WHERE id = ?")
             .bind(&deployment.id)
             .execute(&pool)
             .await
             .map_err(map_err)?;
-        return Err(format!("A backup or a restore of {} is running", project.name));
+        return Err(why);
     }
 
     let deployment_id = deployment.id.clone();
     tauri::async_runtime::spawn(async move {
-        run_deploy_task(app, pool, deployment_id, project, server, kind).await;
+        let rebuilt = (kind == DeployKind::Rebuild).then(|| (pool.clone(), deployment_id.clone(), project.clone()));
+        run_deploy_task(app, pool, deployment_id, project, server, kind, checked).await;
+        if let Some((pool, deployment_id, project)) = rebuilt {
+            rebuild::record(&pool, &deployment_id, &project).await;
+        }
     });
     Ok(deployment)
 }
@@ -159,10 +184,13 @@ async fn run_deploy_task(
     project: Project,
     server: Server,
     kind: DeployKind,
+    checked: Option<Checked>,
 ) {
     let title = |success: bool| match (&kind, success) {
         (DeployKind::Rollback(_), true) => format!("{} rolled back", project.name),
         (DeployKind::Rollback(_), false) => format!("{}: rollback failed", project.name),
+        (DeployKind::Rebuild, true) => format!("{} rebuilt", project.name),
+        (DeployKind::Rebuild, false) => format!("{}: rebuild failed", project.name),
         (_, true) => format!("{} deployed", project.name),
         (_, false) => format!("{}: deploy failed", project.name),
     };
@@ -181,16 +209,19 @@ async fn run_deploy_task(
 
     let mut log_lines = vec![match &kind {
         DeployKind::Manual => "Connected. Starting deployment...".to_string(),
-        DeployKind::Auto => "Connected. Starting deployment of a new commit...".to_string(),
+        DeployKind::Anyway => "Connected. Starting deployment, whatever CI says...".to_string(),
+        DeployKind::Auto(_) => "Connected. Starting deployment of a new commit...".to_string(),
         DeployKind::Planned => "Connected. Starting the planned deployment...".to_string(),
         DeployKind::Rollback(commit) => format!("Connected. Rolling back to {commit}..."),
+        DeployKind::Rebuild => "Connected. Rebuilding with fresh images...".to_string(),
     }];
     log::emit(&app, &deployment_id, &log_lines[0], false, false);
 
-    let commit = match &kind {
-        DeployKind::Rollback(commit) => Some(commit.as_str()),
-        _ => None,
-    };
+    let commit = exact_commit(&kind, checked.as_ref());
+    if let Some(checked) = &checked {
+        log::emit(&app, &deployment_id, &checked.note, false, false);
+        log_lines.push(checked.note.clone());
+    }
     let backed_up = if project.backup_before_deploy {
         log::emit(&app, &deployment_id, "Backing up the databases...", false, false);
         back_up(&project, &server).await
@@ -216,6 +247,9 @@ async fn run_deploy_task(
     };
     let mut deployed = None;
     let result = match prepared {
+        Ok(has_variables) if kind == DeployKind::Rebuild => {
+            rebuild::roll_out(&conn, &project, commit, has_variables, &mut deployed, &mut say).await
+        }
         Ok(has_variables) => roll_out(&conn, &project, commit, has_variables, &mut deployed, &mut say).await,
         Err(e) => Err(e),
     };
@@ -250,9 +284,25 @@ pub(crate) async fn roll_out(
     say: &mut (dyn FnMut(String) + Send),
 ) -> Result<(), String> {
     let before = rollout::look_before(conn, project, has_variables).await?;
+    rollout::keep_images(conn, project, &before).await;
+    let result = run_script(conn, project, &deploy_script(project, commit, has_variables), has_variables, &before, deployed, say).await;
+    rollout::drop_images(conn, project, &before).await;
+    result
+}
+
+/// `roll_out` with another script. It must print `REPLACING` before it touches the containers.
+pub(crate) async fn run_script(
+    conn: &SshConnection,
+    project: &Project,
+    script: &str,
+    has_variables: bool,
+    before: &rollout::Before,
+    deployed: &mut Option<String>,
+    say: &mut (dyn FnMut(String) + Send),
+) -> Result<(), String> {
     let mut replacing = false;
     let ran = conn
-        .execute_streaming(&deploy_script(project, commit, has_variables), |chunk| {
+        .execute_streaming(script, |chunk| {
             for line in chunk.lines().filter(|line| !line.is_empty()) {
                 replacing |= line.contains(REPLACING);
                 say(line.to_string());
@@ -264,7 +314,7 @@ pub(crate) async fn roll_out(
     let result = match ran {
         Ok(()) => {
             say("Waiting until the containers are up...".to_string());
-            rollout::wait_until_up(conn, project, has_variables, &before).await
+            rollout::wait_until_up(conn, project, has_variables, before).await
         }
         Err(e) => Err(e),
     };
@@ -287,12 +337,12 @@ pub(crate) async fn roll_out(
         }
         say(format!("{why}. Putting the old version back..."));
     }
-    match rollout::restore(conn, project, has_variables, &before, replacing).await {
+    match rollout::restore(conn, project, has_variables, before, replacing).await {
         Err(e) => return Err(format!("{why}. The old version could not be put back: {e}")),
         Ok(()) if !replacing => return Err(format!("{why}. The running containers were not touched.")),
         Ok(()) => {}
     }
-    match rollout::wait_until_up(conn, project, has_variables, &before).await {
+    match rollout::wait_until_up(conn, project, has_variables, before).await {
         Ok(()) => Err(format!("{why}. The old version runs again.")),
         Err(e) => Err(format!("{why}. The old version was put back, but {e}")),
     }
@@ -324,4 +374,18 @@ async fn finalize_deploy(pool: &DbPool, deployment_id: &str, success: bool, log:
         .bind(deployment_id)
         .execute(pool)
         .await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_checked_commit_is_deployed_and_not_the_branch() {
+        let checked = Checked { commit: "a".repeat(40), note: String::new() };
+        assert_eq!(exact_commit(&DeployKind::Manual, Some(&checked)), Some(checked.commit.as_str()));
+        assert_eq!(exact_commit(&DeployKind::Auto("b".repeat(40)), Some(&checked)), Some(checked.commit.as_str()));
+        assert_eq!(exact_commit(&DeployKind::Rollback("old".into()), None), Some("old"));
+        assert_eq!(exact_commit(&DeployKind::Planned, None), None);
+    }
 }

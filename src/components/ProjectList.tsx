@@ -3,12 +3,16 @@ import { useNavigate } from "react-router-dom";
 import { invoke } from "@tauri-apps/api/core";
 import { api } from "@/api";
 import { formatTime } from "@/lib/format";
-import type { Project, Deployment, GitCommit } from "@/types";
+import type { Project, GitCommit } from "@/types";
 import { Button, Card, ConfirmModal, DeployLogModal } from "@/components";
 import { AddEnvironmentModal } from "@/components/AddEnvironmentModal";
 import { BackupsModal } from "@/components/BackupsModal";
 import { DeployPreviewModal } from "@/components/DeployPreviewModal";
 import { DeployHistoryModal } from "@/components/DeployHistoryModal";
+import { CiRunsModal } from "@/components/ci/CiRunsModal";
+import { CommitCi } from "@/components/ci/CommitCi";
+import { StartCiModal } from "@/components/ci/StartCiModal";
+import { RebuildButton } from "@/components/RebuildButton";
 import { EnvironmentTag, Notice } from "@/components/infra/bits";
 
 interface Props {
@@ -29,6 +33,10 @@ export function ProjectList({ projects, onDelete, onDeploy, onAdded }: Props) {
   const [backups, setBackups] = useState<Project | null>(null);
   const [history, setHistory] = useState<Project | null>(null);
   const [preview, setPreview] = useState<Project | null>(null);
+  const [ciRuns, setCiRuns] = useState<Project | null>(null);
+  const [startCi, setStartCi] = useState<Project | null>(null);
+  /** A deploy that CI holds back, until the person decides. */
+  const [held, setHeld] = useState<{ project: Project; why: string } | null>(null);
   /** When a deploy is planned, by project. */
   const [planned, setPlanned] = useState<Record<string, string>>({});
   const [activeDeploymentId, setActiveDeploymentId] = useState<string | null>(null);
@@ -68,13 +76,19 @@ export function ProjectList({ projects, onDelete, onDeploy, onAdded }: Props) {
     setDeleteId(null);
   }
 
-  async function handleDeploy(id: string) {
-    setDeploying(id);
+  async function handleDeploy(project: Project, anyway = false) {
+    if (project.deployed_by === "ci") return setStartCi(project);
+    setDeploying(project.id);
     setError(null);
     try {
-      const deployment = await invoke<Deployment>("trigger_deploy", { projectId: id });
-      setActiveDeploymentId(deployment.id);
-      onDeploy(id);
+      const why = project.only_when_ci_passed && !anyway ? await api.ciGuard(project.id) : null;
+      if (why) {
+        setHeld({ project, why });
+      } else {
+        const deployment = await api.triggerDeploy(project.id, anyway);
+        setActiveDeploymentId(deployment.id);
+        onDeploy(project.id);
+      }
     } catch (e) {
       setError(String(e));
     }
@@ -107,6 +121,11 @@ export function ProjectList({ projects, onDelete, onDeploy, onAdded }: Props) {
                         auto-deploy
                       </span>
                     )}
+                    {project.deployed_by === "ci" && (
+                      <span className="text-xs px-2 py-0.5 rounded-full bg-busybg text-busyink">
+                        deployed by CI
+                      </span>
+                    )}
                     {planned[project.id] && (
                       <span className="text-xs px-2 py-0.5 rounded-full bg-busybg text-busyink">
                         deploys {formatTime(planned[project.id])}
@@ -134,6 +153,7 @@ export function ProjectList({ projects, onDelete, onDeploy, onAdded }: Props) {
                         {latest[project.id].hash.slice(0, 7)} {latest[project.id].subject}
                       </span>
                     )}
+                    {latest[project.id] && <CommitCi projectId={project.id} commit={latest[project.id].hash} />}
                   </div>
                 </div>
               </div>
@@ -141,17 +161,23 @@ export function ProjectList({ projects, onDelete, onDeploy, onAdded }: Props) {
                 <Button
                   variant="primary"
                   size="sm"
-                  onClick={() => handleDeploy(project.id)}
+                  onClick={() => handleDeploy(project)}
                   loading={deploying === project.id}
                 >
                   Deploy
                 </Button>
+                <RebuildButton project={project} onStarted={(deployment) => setActiveDeploymentId(deployment.id)} />
                 <Button variant="secondary" size="sm" title="What the next deploy brings, or deploy at a chosen time" onClick={() => setPreview(project)}>
                   Preview
                 </Button>
                 <Button variant="secondary" size="sm" onClick={() => setHistory(project)}>
                   History
                 </Button>
+                {project.repo_url && (
+                  <Button variant="secondary" size="sm" title="The CI runs of its repository" onClick={() => setCiRuns(project)}>
+                    CI
+                  </Button>
+                )}
                 <Button variant="secondary" size="sm" onClick={() => setBackups(project)}>
                   Backups
                 </Button>
@@ -188,6 +214,32 @@ export function ProjectList({ projects, onDelete, onDeploy, onAdded }: Props) {
         danger
       />
 
+      <ConfirmModal
+        open={!!held}
+        danger
+        title={`Deploy ${held?.project.name ?? ""} without CI?`}
+        message={`${held?.why ?? ""} If you deploy anyway, the newest commit of ${held?.project.branch ?? ""} goes to the server without that check.`}
+        confirmText="Deploy anyway"
+        onConfirm={() => {
+          if (held) handleDeploy(held.project, true);
+          setHeld(null);
+        }}
+        onCancel={() => setHeld(null)}
+      />
+
+      {startCi && (
+        <StartCiModal
+          project={startCi}
+          onClose={() => setStartCi(null)}
+          onStarted={() => {
+            setStartCi(null);
+            setCiRuns(startCi);
+          }}
+        />
+      )}
+
+      {ciRuns && <CiRunsModal project={ciRuns} onClose={() => setCiRuns(null)} />}
+
       {preview && (
         <DeployPreviewModal
           project={preview}
@@ -195,7 +247,7 @@ export function ProjectList({ projects, onDelete, onDeploy, onAdded }: Props) {
           onClose={() => setPreview(null)}
           onDeploy={() => {
             setPreview(null);
-            handleDeploy(preview.id);
+            handleDeploy(preview);
           }}
           onPlanned={loadPlanned}
         />

@@ -1,12 +1,15 @@
 //! One driver per git host.
 
+use crate::ci::host::CiHost;
 use async_trait::async_trait;
-use reqwest::{Client, RequestBuilder, Url};
+use reqwest::{Client, Method, RequestBuilder, Url};
 use serde::Serialize;
 use serde_json::Value;
 use std::time::Duration;
 
+const GITHUB_API: &str = "https://api.github.com";
 const GITLAB: &str = "https://gitlab.com";
+const BITBUCKET_API: &str = "https://api.bitbucket.org/2.0";
 const PER_PAGE: usize = 100;
 /// Enough to choose from; the newest come first.
 const MAX_PAGES: usize = 5;
@@ -30,7 +33,7 @@ pub struct Commit {
 }
 
 #[async_trait]
-pub trait GitProvider: Send + Sync {
+pub trait GitProvider: CiHost + Send + Sync {
     /// The name of the signed-in user: also how a token is checked.
     async fn user(&self) -> Result<String, String>;
     /// What the user can reach, last changed first.
@@ -98,7 +101,7 @@ pub fn provider(kind: &str, login: &str, address: &str, token: &str) -> Result<B
         .map_err(|e| e.to_string())?;
     let token = token.to_string();
     Ok(match kind {
-        "github" => Box::new(GitHub { client, token }),
+        "github" => Box::new(GitHub { client, api: GITHUB_API.to_string(), token }),
         "gitlab" => {
             let address = if address.is_empty() { GITLAB } else { address }.to_string();
             Box::new(GitLab { client, address, token })
@@ -106,7 +109,7 @@ pub fn provider(kind: &str, login: &str, address: &str, token: &str) -> Result<B
         "bitbucket" if login.is_empty() => {
             return Err("Bitbucket also needs the e-mail address of the account".to_string())
         }
-        "bitbucket" => Box::new(Bitbucket { client, login: login.to_string(), token }),
+        "bitbucket" => Box::new(Bitbucket { client, api: BITBUCKET_API.to_string(), login: login.to_string(), token }),
         other => return Err(format!("Unknown git host: {other}")),
     })
 }
@@ -124,13 +127,13 @@ pub fn host_and_path(url: &str) -> Option<(String, String)> {
     (!host.is_empty() && path.contains('/')).then(|| (host.to_lowercase(), path.to_string()))
 }
 
-fn encode(text: &str) -> String {
+pub(crate) fn encode(text: &str) -> String {
     crate::k8s::http::encode(text)
 }
 
 /// Why a host was not reached. The innermost error names the reason (an unknown certificate, no
 /// such host); `without_url`, because an error text must never carry what was sent.
-fn unreachable(error: reqwest::Error) -> String {
+pub(crate) fn unreachable(error: reqwest::Error) -> String {
     if error.is_timeout() {
         return "The git host did not answer in time. Does it need a VPN?".to_string();
     }
@@ -156,7 +159,7 @@ async fn json(request: RequestBuilder) -> Result<Value, String> {
     })
 }
 
-fn text(value: &Value) -> String {
+pub(crate) fn text(value: &Value) -> String {
     value.as_str().unwrap_or_default().to_string()
 }
 
@@ -164,24 +167,26 @@ fn first_line(value: &Value) -> String {
     value.as_str().unwrap_or_default().lines().next().unwrap_or_default().to_string()
 }
 
-fn rows(value: &Value) -> &[Value] {
+pub(crate) fn rows(value: &Value) -> &[Value] {
     value.as_array().map(Vec::as_slice).unwrap_or_default()
 }
 
-struct GitHub {
-    client: Client,
-    token: String,
+pub(crate) struct GitHub {
+    pub(crate) client: Client,
+    pub(crate) api: String,
+    pub(crate) token: String,
 }
 
 impl GitHub {
+    pub(crate) fn request(&self, method: Method, path: &str) -> RequestBuilder {
+        self.client
+            .request(method, format!("{}{path}", self.api))
+            .bearer_auth(&self.token)
+            .header("Accept", "application/vnd.github+json")
+    }
+
     async fn get(&self, path: &str) -> Result<Value, String> {
-        json(
-            self.client
-                .get(format!("https://api.github.com{path}"))
-                .bearer_auth(&self.token)
-                .header("Accept", "application/vnd.github+json"),
-        )
-        .await
+        json(self.request(Method::GET, path)).await
     }
 }
 
@@ -224,21 +229,22 @@ impl GitProvider for GitHub {
     }
 }
 
-struct GitLab {
-    client: Client,
-    address: String,
-    token: String,
+pub(crate) struct GitLab {
+    pub(crate) client: Client,
+    pub(crate) address: String,
+    pub(crate) token: String,
 }
 
 impl GitLab {
+    pub(crate) fn request(&self, method: Method, path: &str) -> RequestBuilder {
+        self.client
+            .request(method, format!("{}/api/v4{path}", self.address))
+            // Not `PRIVATE-TOKEN`: only this header is dropped when a redirect leaves the host.
+            .bearer_auth(&self.token)
+    }
+
     async fn get(&self, path: &str) -> Result<Value, String> {
-        json(
-            self.client
-                .get(format!("{}/api/v4{path}", self.address))
-                // Not `PRIVATE-TOKEN`: only this header is dropped when a redirect leaves the host.
-                .bearer_auth(&self.token),
-        )
-        .await
+        json(self.request(Method::GET, path)).await
     }
 }
 
@@ -290,20 +296,20 @@ impl GitProvider for GitLab {
     }
 }
 
-struct Bitbucket {
-    client: Client,
-    login: String,
-    token: String,
+pub(crate) struct Bitbucket {
+    pub(crate) client: Client,
+    pub(crate) api: String,
+    pub(crate) login: String,
+    pub(crate) token: String,
 }
 
 impl Bitbucket {
+    pub(crate) fn request(&self, method: Method, path: &str) -> RequestBuilder {
+        self.client.request(method, format!("{}{path}", self.api)).basic_auth(&self.login, Some(&self.token))
+    }
+
     async fn get(&self, path: &str) -> Result<Value, String> {
-        json(
-            self.client
-                .get(format!("https://api.bitbucket.org/2.0{path}"))
-                .basic_auth(&self.login, Some(&self.token)),
-        )
-        .await
+        json(self.request(Method::GET, path)).await
     }
 }
 

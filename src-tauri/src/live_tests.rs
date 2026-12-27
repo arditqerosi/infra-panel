@@ -12,7 +12,7 @@ use crate::events::testing::Collector;
 use crate::events::Emitter;
 use crate::k8s::portforward::ServiceRef;
 use crate::k8s::watch::WatchManager;
-use crate::k8s::{actions, autoscale, config, http, lease};
+use crate::k8s::{actions, autoscale, config, configmap, http, lease};
 use crate::runtime::kube::KubeRuntime;
 use crate::runtime::model::{LogTarget, ShellTarget};
 use crate::runtime::shell::ShellInput;
@@ -528,8 +528,8 @@ async fn live_11_reads_configuration_without_secret_values() {
 
     let maps = config::configmaps(&conn.client, Some(&platform)).await.unwrap();
     let map = maps.iter().find(|m| !m.keys.is_empty()).unwrap();
-    let value = config::configmap_value(&conn.client, &map.namespace, &map.name, &map.keys[0].name).await.unwrap();
-    assert_eq!(value.len(), map.keys[0].bytes);
+    let content = configmap::read(&conn.client, &map.namespace, &map.name).await.unwrap();
+    assert_eq!(content.data[&map.keys[0].name].len(), map.keys[0].bytes);
 
     assert!(config::ingresses(&conn.client, None).await.is_ok());
     assert!(config::certificates(&conn.client, None).await.is_ok());
@@ -1127,6 +1127,8 @@ git clone -q ~/origin ~/shop; cd ~/shop; git reset -q --hard HEAD~1; echo PLAIN=
         backup_schedule: None,
         backup_hour: 3,
         backup_copy_to: None,
+        deployed_by: "app".into(),
+        only_when_ci_passed: false,
         created_at: String::new(),
     };
 
@@ -1270,6 +1272,8 @@ mkdir notes; echo "PW=x" > .env.panel; docker compose --env-file .env.panel up -
         backup_schedule: None,
         backup_hour: 3,
         backup_copy_to: None,
+        deployed_by: "app".into(),
+        only_when_ci_passed: false,
         created_at: String::new(),
     };
     let pg = |sql: &str| format!("docker exec dbs-pg-1 psql -X -At -v ON_ERROR_STOP=1 -U shop -c {}", crate::ssh::shell_quote(sql));
@@ -1550,6 +1554,8 @@ git add -A; git commit -qm 'version one'; cd; git clone -q roll-origin roll"#).a
         backup_schedule: None,
         backup_hour: 3,
         backup_copy_to: None,
+        deployed_by: "app".into(),
+        only_when_ci_passed: false,
         created_at: String::new(),
     };
     let deploy = |mode: &'static str| {

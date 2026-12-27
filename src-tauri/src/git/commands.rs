@@ -1,3 +1,4 @@
+use crate::ci::host::{Answer, Failure};
 use crate::db::DbPool;
 use crate::error::{map_err, CmdResult};
 use crate::git::providers::{self, host_and_path, provider, Commit, GitProvider, Repo};
@@ -5,6 +6,8 @@ use crate::git::GitAccount;
 use crate::project::model::Project;
 use crate::secrets;
 use chrono::Utc;
+use std::future::Future;
+use std::sync::Arc;
 use tauri::State;
 use uuid::Uuid;
 
@@ -22,6 +25,30 @@ async fn accounts(pool: &DbPool) -> Result<Vec<GitAccount>, String> {
 fn open(account: &GitAccount) -> Result<Box<dyn GitProvider>, String> {
     let token = secrets::get_string(&token_account(&account.id))?.ok_or("The account has no saved token")?;
     provider(&account.provider, &account.login, &account.address, &token)
+}
+
+/// Asks the accounts on a repository's host, one after the other: another one may see what this one
+/// cannot. Only a refusal leads to the next account, so that nothing is started twice. `None` when
+/// no account is on that host.
+pub async fn ask<T, F, Fut>(pool: &DbPool, repo_url: Option<&str>, call: F) -> Answer<Option<T>>
+where
+    F: Fn(Arc<dyn GitProvider>, String) -> Fut,
+    Fut: Future<Output = Answer<T>>,
+{
+    let Some((host, path)) = repo_url.and_then(host_and_path) else { return Ok(None) };
+    let mut refused = None;
+    for account in accounts(pool).await.map_err(Failure::other)? {
+        let Some(path) = providers::path_at(&account.provider, &account.address, &host, &path) else {
+            continue;
+        };
+        let provider = open(&account).map_err(Failure::other)?;
+        match call(Arc::from(provider), path.to_string()).await {
+            Ok(answer) => return Ok(Some(answer)),
+            Err(e) if e.refused => refused = Some(e),
+            Err(e) => return Err(e),
+        }
+    }
+    refused.map_or(Ok(None), Err)
 }
 
 #[tauri::command]
@@ -97,19 +124,11 @@ pub async fn latest_commit(pool: State<'_, DbPool>, project_id: String) -> CmdRe
         .await
         .map_err(map_err)?
         .ok_or("Project not found")?;
-    let Some((host, path)) = project.repo_url.as_deref().and_then(host_and_path) else {
-        return Ok(None);
-    };
-    let mut refused = None;
-    for account in accounts(pool.inner()).await? {
-        let Some(path) = providers::path_at(&account.provider, &account.address, &host, &path) else {
-            continue;
-        };
-        // Another account of the same host may see a repository this one cannot.
-        match open(&account)?.latest_commit(path, &project.branch).await {
-            Ok(commit) => return Ok(Some(commit)),
-            Err(e) => refused = Some(e),
-        }
-    }
-    refused.map_or(Ok(None), Err)
+    let branch = project.branch.as_str();
+    // Any trouble with one account is a reason to try the next.
+    ask(pool.inner(), project.repo_url.as_deref(), |host, repo| async move {
+        host.latest_commit(&repo, branch).await.map_err(Failure::refusal)
+    })
+    .await
+    .map_err(|e| e.text)
 }

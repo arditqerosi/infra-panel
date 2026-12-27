@@ -3,10 +3,28 @@ export interface DiffLine {
   text: string;
 }
 
-/** A line diff (longest common subsequence). Meant for texts of a few hundred lines. */
+/** The table of a diff has a cell for each pair of lines: about 100 MB with this many. */
+const MAX_CELLS = 25_000_000;
+
+/** A line diff (longest common subsequence) of what is between the equal start and end. */
 export function lineDiff(before: string, after: string): DiffLine[] {
   const a = before.split("\n");
   const b = after.split("\n");
+  const shortest = Math.min(a.length, b.length);
+  let start = 0;
+  while (start < shortest && a[start] === b[start]) start++;
+  let end = 0;
+  while (end < shortest - start && a[a.length - 1 - end] === b[b.length - 1 - end]) end++;
+  const as = (kind: DiffLine["kind"], lines: string[]) => lines.map((text) => ({ kind, text }));
+  const [oldPart, newPart] = [a.slice(start, a.length - end), b.slice(start, b.length - end)];
+  const middle =
+    oldPart.length * newPart.length > MAX_CELLS
+      ? [...as("removed", oldPart), ...as("added", newPart)]
+      : longestCommon(oldPart, newPart);
+  return [...as("same", a.slice(0, start)), ...middle, ...as("same", a.slice(a.length - end))];
+}
+
+function longestCommon(a: string[], b: string[]): DiffLine[] {
   // lengths[i][j]: the longest common subsequence of a[i..] and b[j..].
   const lengths = Array.from({ length: a.length + 1 }, () => new Uint32Array(b.length + 1));
   for (let i = a.length - 1; i >= 0; i--) {

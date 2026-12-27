@@ -26,7 +26,21 @@ pub struct Project {
     /// Where backups are copied to: `local` (this computer) or a server's id.
     #[serde(default)]
     pub backup_copy_to: Option<String>,
+    /// `app`, or `ci`: then this app only starts and shows the CI.
+    #[serde(default = "by_app")]
+    pub deployed_by: String,
+    /// Only a commit whose CI passed is deployed.
+    #[serde(default)]
+    pub only_when_ci_passed: bool,
     pub created_at: String,
+}
+
+pub const BY_APP: &str = "app";
+pub const BY_CI: &str = "ci";
+
+/// For a file of an older app, which had no such choice.
+fn by_app() -> String {
+    BY_APP.to_string()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -58,6 +72,8 @@ pub struct UpdateProject {
     pub backup_schedule: Option<String>,
     pub backup_hour: i64,
     pub backup_copy_to: Option<String>,
+    pub deployed_by: String,
+    pub only_when_ci_passed: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

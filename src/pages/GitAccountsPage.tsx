@@ -4,15 +4,22 @@ import { Button, Card, ConfirmModal, PageHeader, Select, Spinner, TextField } fr
 import { Notice, SectionTitle } from "@/components/infra/bits";
 import type { GitAccount } from "@/types";
 
-const PROVIDERS: Record<string, { label: string; token: string }> = {
+/** `ci`: what the CI of a project needs on top. */
+const PROVIDERS: Record<string, { label: string; token: string; ci: string }> = {
   github: {
     label: "GitHub",
     token: "A fine-grained token with read access to Contents and Metadata, or a classic token with the repo scope.",
+    ci: "To see CI, a fine-grained token also needs read access to Actions and Commit statuses. To start, repeat and cancel runs it needs Actions: read and write. A classic token with the repo scope can do all of this. In a private repository, only a classic token sees the checks of services that do not use commit statuses.",
   },
-  gitlab: { label: "GitLab", token: "A personal access token with the read_api scope." },
+  gitlab: {
+    label: "GitLab",
+    token: "A personal access token with the read_api scope.",
+    ci: "That is enough to see CI. To start, repeat and cancel pipelines it needs the api scope, which can change everything you can.",
+  },
   bitbucket: {
     label: "Bitbucket",
     token: "An API token with the scopes read:workspace:bitbucket and read:repository:bitbucket.",
+    ci: "To see the runs of a project it also needs read:pipeline:bitbucket. To start, repeat and stop them it needs write:pipeline:bitbucket as well.",
   },
 };
 
@@ -58,7 +65,7 @@ export function GitAccountsPage() {
   return (
     <div className="flex max-w-2xl flex-col gap-10">
       <Card flat>
-        <PageHeader title="Git accounts" note="Used to choose a repository and to show its latest commit. Servers still clone with their own key." />
+        <PageHeader title="Git accounts" note="Used to choose a repository, to show its latest commit, and to see and start its CI. Servers still clone with their own key." />
         {!accounts && !error && <Spinner />}
         {accounts?.length === 0 && <p className="text-sm text-muted">No accounts yet.</p>}
         {accounts?.map((account) => (
@@ -105,6 +112,7 @@ export function GitAccountsPage() {
             hint={`${PROVIDERS[provider].token} It is kept in the OS keychain.`}
             required
           />
+          <p className="text-xs text-muted">{PROVIDERS[provider].ci}</p>
           {error && <Notice kind="error">{error}</Notice>}
           <Button type="submit" loading={busy} className="self-start">
             Add

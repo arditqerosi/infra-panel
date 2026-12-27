@@ -17,6 +17,7 @@ import {
 import { api } from "@/api";
 import { FilesPanel } from "@/components/FilesPanel";
 import { LogSearchPanel } from "@/components/LogSearchPanel";
+import { RestartServerButton } from "@/components/RestartServer";
 import { SavedCommandsPanel } from "@/components/SavedCommandsPanel";
 import { SecurityPanel } from "@/components/SecurityPanel";
 import { ServerHistory } from "@/components/ServerHistory";
@@ -127,6 +128,7 @@ function ServerDetail({ id }: { id: string }) {
         >
           Watch: {server.monitored ? "on" : "off"}
         </Button>
+        <RestartServerButton serverId={id} serverName={server.name} />
         <Button variant="secondary" onClick={() => navigate(`/servers/${id}/edit`)}>
           Edit
         </Button>
@@ -221,7 +223,7 @@ function ServerDetail({ id }: { id: string }) {
 
       {securityOpened && (
         <div className="mt-6" hidden={tab !== "security"}>
-          <SecurityPanel serverId={id} username={server.username} />
+          <SecurityPanel serverId={id} serverName={server.name} username={server.username} />
         </div>
       )}
 

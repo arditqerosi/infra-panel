@@ -27,6 +27,8 @@ export interface CreateServer {
 }
 
 export type BackupSchedule = "daily" | "weekly";
+/** With `ci` this app only starts and shows the CI. */
+export type DeployedBy = "app" | "ci";
 
 export interface Project {
   id: string;
@@ -47,6 +49,8 @@ export interface Project {
   backup_hour: number;
   /** `local` or a server's id */
   backup_copy_to: string | null;
+  deployed_by: DeployedBy;
+  only_when_ci_passed: boolean;
   created_at: string;
 }
 
@@ -77,6 +81,8 @@ export interface UpdateProject {
   backup_schedule: BackupSchedule | null;
   backup_hour: number;
   backup_copy_to: string | null;
+  deployed_by: DeployedBy;
+  only_when_ci_passed: boolean;
 }
 
 export interface DiscoveredProject {
@@ -450,6 +456,92 @@ export interface ConfigMapInfo {
   created_at?: string | null;
 }
 
+export interface ConfigMapContent {
+  namespace: string;
+  name: string;
+  data: Record<string, string>;
+  /** Shown by name only, and never changed. */
+  binary: KeyInfo[];
+  immutable: boolean;
+  /** Goes back with a change: a newer one in the cluster refuses it. */
+  version: string;
+}
+
+export interface ServicePod {
+  /** The pod's name, or an address that somebody entered by hand. */
+  name: string;
+  ready: boolean;
+}
+
+export interface ServiceInfo {
+  namespace: string;
+  name: string;
+  kind: string;
+  addresses: string[];
+  ports: string[];
+  selector?: string | null;
+  /** Null = not known. */
+  pods?: ServicePod[] | null;
+  /** It has a selector, and nobody answers. */
+  problem?: string | null;
+  created_at?: string | null;
+}
+
+export interface Services {
+  /** The ones with a problem first. */
+  services: ServiceInfo[];
+  /** What could not be read. */
+  errors: string[];
+}
+
+export interface QuotaUse {
+  resource: string;
+  used?: string | null;
+  allowed: string;
+  percent?: number | null;
+  near_full: boolean;
+}
+
+export interface QuotaInfo {
+  namespace: string;
+  name: string;
+  scopes: string[];
+  uses: QuotaUse[];
+}
+
+export interface LimitInfo {
+  namespace: string;
+  name: string;
+  kind: string;
+  resource: string;
+  min?: string | null;
+  max?: string | null;
+  default_request?: string | null;
+  default_limit?: string | null;
+  max_ratio?: string | null;
+}
+
+export interface Quotas {
+  /** Null = could not be read; `errors` says why. */
+  quotas?: QuotaInfo[] | null;
+  limits?: LimitInfo[] | null;
+  errors: string[];
+}
+
+export interface HelmRelease {
+  namespace: string;
+  name: string;
+  revision: number;
+  /** `deployed`, `failed`, `pending-upgrade`, … */
+  state: string;
+  chart?: string | null;
+  chart_version?: string | null;
+  app_version?: string | null;
+  updated?: string | null;
+  /** Why the chart is not known. */
+  problem?: string | null;
+}
+
 export interface PolicyRule {
   namespace: string;
   policy: string;
@@ -767,6 +859,50 @@ export interface SecurityFinding {
   items: string[];
 }
 
+export interface DockerState {
+  /** Whether Docker starts with the server. */
+  at_boot: "yes" | "no" | "unknown";
+  running: { name: string; policy: string; comes_back: boolean }[];
+  /** Stopped now, and started by Docker the next time it starts. */
+  starts: string[];
+}
+
+export interface UpdatesPlan {
+  /** `from` null = it is new on the server. */
+  packages: { name: string; from: string | null; to: string; security: boolean }[];
+  held_back: string[];
+  /** The program that installs packages at this moment. */
+  waits_for: string | null;
+  half_installed: string[];
+  no_space: string | null;
+  warning: string | null;
+  /** Only when Docker itself is among the updates. */
+  docker: DockerState | null;
+  refused: string | null;
+}
+
+export interface UpdatesRun {
+  server_id: string;
+  status: "running" | "success" | "failed";
+  log: string;
+  /** How it ended, or what is wrong with the connection while it runs. */
+  message: string | null;
+}
+
+export interface RestartPlan {
+  docker: DockerState | null;
+  servers_behind: string[];
+  clusters_behind: string[];
+  refused: string | null;
+}
+
+export interface RestartRun {
+  server_id: string;
+  status: "running" | "success" | "failed";
+  text: string;
+  containers: { back: string[]; missing: { name: string; why: string }[] };
+}
+
 export interface SignIns {
   accepted: { user: string; address: string; method: string; count: number; last: string; new: boolean }[];
   refused: { address: string; count: number; users: string[]; last: string }[];
@@ -801,6 +937,56 @@ export interface DeployPreview {
   dropped: PreviewCommit[];
   /** Edited on the server. */
   overwritten: string[];
+}
+
+export type CiState = "passed" | "failed" | "running" | "none";
+
+export interface CiRun {
+  id: string;
+  name: string;
+  number: string;
+  /** Of the commit; not every host sends it. */
+  title: string;
+  commit: string;
+  branch: string;
+  state: CiState;
+  /** The host's own word for the state. */
+  detail: string;
+  started_at: string | null;
+  finished_at: string | null;
+  url: string;
+  /** GitHub only: the id of its workflow. */
+  workflow: string;
+  can_rerun: boolean;
+  can_cancel: boolean;
+}
+
+/** `start`: it waits for a person. */
+export type CiJobAction = "rerun" | "start";
+
+export interface CiJob {
+  id: string;
+  name: string;
+  stage: string;
+  state: CiState;
+  detail: string;
+  started_at: string | null;
+  finished_at: string | null;
+  steps: { name: string; state: CiState; detail: string }[];
+  has_log: boolean;
+  action: CiJobAction | null;
+}
+
+export interface CiLog {
+  text: string;
+  /** The beginning was left out. */
+  cut: boolean;
+}
+
+export interface CiWorkflow {
+  id: string;
+  name: string;
+  path: string;
 }
 
 export interface PlannedDeploy {

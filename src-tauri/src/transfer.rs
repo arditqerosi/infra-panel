@@ -240,8 +240,8 @@ async fn insert_server(pool: &DbPool, server: &Server) -> Result<(), String> {
 async fn insert_project(pool: &DbPool, project: &Project) -> Result<(), String> {
     sqlx::query(
         "INSERT INTO projects (id, server_id, name, repo_url, branch, deploy_path, compose_file, pre_deploy, post_deploy, auto_deploy,
-            discovered, environment, backup_before_deploy, backup_schedule, backup_hour, backup_copy_to, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            discovered, environment, backup_before_deploy, backup_schedule, backup_hour, backup_copy_to, deployed_by, only_when_ci_passed, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&project.id)
     .bind(&project.server_id)
@@ -259,6 +259,8 @@ async fn insert_project(pool: &DbPool, project: &Project) -> Result<(), String> 
     .bind(&project.backup_schedule)
     .bind(project.backup_hour)
     .bind(&project.backup_copy_to)
+    .bind(&project.deployed_by)
+    .bind(project.only_when_ci_passed)
     .bind(&project.created_at)
     .execute(pool)
     .await
@@ -423,7 +425,7 @@ mod tests {
         for statement in [
             "INSERT INTO servers (id, name, host, port, username, monitored, created_at) VALUES ('s1', 'bastion', 'b', 22, 'u', 1, 'x')",
             "INSERT INTO servers (id, name, host, port, username, monitored, jump_server_id, created_at) VALUES ('s2', 'inner', '10.0.0.2', 2222, 'u', 0, 's1', 'x')",
-            "INSERT INTO projects (id, server_id, name, deploy_path, auto_deploy, backup_schedule, backup_hour, backup_copy_to, created_at) VALUES ('p', 's2', 'shop', '/srv', 1, 'daily', 4, 's1', 'x')",
+            "INSERT INTO projects (id, server_id, name, deploy_path, auto_deploy, backup_schedule, backup_hour, backup_copy_to, deployed_by, only_when_ci_passed, created_at) VALUES ('p', 's2', 'shop', '/srv', 1, 'daily', 4, 's1', 'ci', 1, 'x')",
             "INSERT INTO clusters (id, name, access_kind, server_id, monitored, created_at) VALUES ('c', 'prod', 'ssh_tunnel', 's2', 1, 'x')",
             "INSERT INTO saved_commands (id, server_id, name, command, confirm) VALUES ('k', 's1', 'disk', 'df -h', 1)",
             "INSERT INTO git_accounts (id, provider, name, address, created_at) VALUES ('g', 'gitlab', 'ann', 'https://git.example.com', 'x')",
@@ -452,6 +454,13 @@ mod tests {
         let project = &all::<Project>(&new, "projects").await.unwrap()[0];
         assert!(!project.auto_deploy);
         assert_eq!((project.backup_schedule.as_deref(), project.backup_hour, project.backup_copy_to.as_deref()), (Some("daily"), 4, Some("s1")));
+        assert_eq!((project.deployed_by.as_str(), project.only_when_ci_passed), ("ci", true));
+        let mut old_file = serde_json::to_value(project).unwrap();
+        for field in ["deployed_by", "only_when_ci_passed"] {
+            old_file.as_object_mut().unwrap().remove(field);
+        }
+        let from_old: Project = serde_json::from_value(old_file).unwrap();
+        assert_eq!((from_old.deployed_by.as_str(), from_old.only_when_ci_passed), ("app", false));
         let servers = all::<Server>(&new, "servers").await.unwrap();
         assert!(servers.iter().any(|s| s.jump_server_id.as_deref() == Some("s1") && !s.monitored && s.port == 2222));
 

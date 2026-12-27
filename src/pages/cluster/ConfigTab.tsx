@@ -1,42 +1,28 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { api } from "@/api";
-import { Button, Card, Pagination, Spinner, Tabs } from "@/components";
-import { Modal } from "@/components/infra/Modal";
+import { Button, Card, Pagination, Tabs } from "@/components";
 import { SearchInput } from "@/components/SearchInput";
-import { Notice, td, th } from "@/components/infra/bits";
-import { formatAge, formatBytes, formatTime } from "@/lib/format";
+import { td, th } from "@/components/infra/bits";
+import { formatAge, formatTime } from "@/lib/format";
 import { usePaged } from "@/lib/usePaged";
 import { useCluster } from "@/pages/cluster/ClusterLayout";
-import type { CertificateInfo, ConfigMapInfo, IngressInfo, PolicyRule, SecretInfo } from "@/types";
+import { ConfigMaps } from "@/pages/cluster/config/ConfigMaps";
+import { HelmReleases } from "@/pages/cluster/config/HelmReleases";
+import { Quotas } from "@/pages/cluster/config/Quotas";
+import { Services } from "@/pages/cluster/config/Services";
+import { Loading, useLoad } from "@/pages/cluster/config/useLoad";
+import type { CertificateInfo, IngressInfo, PolicyRule, SecretInfo } from "@/types";
 
-type View = "secrets" | "configmaps" | "network" | "ingress";
+type View = "secrets" | "configmaps" | "network" | "ingress" | "services" | "quotas" | "helm";
 const VIEWS: [View, string][] = [
   ["network", "Network policies"],
+  ["services", "Services"],
   ["secrets", "Secrets"],
   ["configmaps", "ConfigMaps"],
   ["ingress", "Ingress & certificates"],
+  ["quotas", "Quotas"],
+  ["helm", "Helm"],
 ];
-
-function useLoad<T>(load: () => Promise<T>, deps: unknown[]) {
-  const [data, setData] = useState<T | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    let cancelled = false;
-    setData(null);
-    setError(null);
-    load()
-      .then((result) => !cancelled && setData(result))
-      .catch((e) => !cancelled && setError(String(e)));
-    return () => {
-      cancelled = true;
-    };
-  }, deps);
-  return { data, error };
-}
-
-function Loading({ error }: { error: string | null }) {
-  return error ? <Notice kind="error">{error}</Notice> : <Spinner />;
-}
 
 function Secrets({ clusterId }: { clusterId: string }) {
   const { data, error } = useLoad<SecretInfo[]>(() => api.listSecrets(clusterId), [clusterId]);
@@ -79,62 +65,6 @@ function Secrets({ clusterId }: { clusterId: string }) {
         </tbody>
       </table>
       <Pagination {...pages.pager} />
-    </>
-  );
-}
-
-function ConfigMaps({ clusterId }: { clusterId: string }) {
-  const { data, error } = useLoad<ConfigMapInfo[]>(() => api.listConfigMaps(clusterId), [clusterId]);
-  const [open, setOpen] = useState<{ title: string; value: string } | null>(null);
-  const [openError, setOpenError] = useState<string | null>(null);
-  const pages = usePaged(data ?? []);
-  if (!data) return <Loading error={error} />;
-  return (
-    <>
-      {openError && <Notice kind="error">{openError}</Notice>}
-      <SearchInput className="w-64 mb-3" placeholder="Search config maps" value={pages.search} onChange={pages.setSearch} />
-      <table className="w-full">
-        <thead>
-          <tr>
-            <th className={th}>ConfigMap</th>
-            <th className={th}>Keys (click to read)</th>
-          </tr>
-        </thead>
-        <tbody>
-          {pages.shown.map((map) => (
-            <tr key={`${map.namespace}/${map.name}`} className="border-t border-line">
-              <td className={td}>
-                <span className="font-medium">{map.name}</span>
-                <span className="block text-xs text-muted">{map.namespace}</span>
-              </td>
-              <td className={td}>
-                {map.keys.map((key) => (
-                  <Button
-                    key={key.name}
-                    size="sm"
-                    variant="secondary"
-                    className="mr-2 mb-1 font-mono"
-                    onClick={() =>
-                      api
-                        .configMapValue(clusterId, map.namespace, map.name, key.name)
-                        .then((value) => setOpen({ title: `${map.name} · ${key.name}`, value }))
-                        .catch((e) => setOpenError(String(e)))
-                    }
-                  >
-                    {key.name} ({formatBytes(key.bytes)})
-                  </Button>
-                ))}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <Pagination {...pages.pager} />
-      {open && (
-        <Modal title={open.title} onClose={() => setOpen(null)} wide>
-          <pre className="font-mono text-xs whitespace-pre-wrap break-all text-ink">{open.value}</pre>
-        </Modal>
-      )}
     </>
   );
 }
@@ -285,9 +215,12 @@ export function ConfigTab() {
       </div>
       <Card flat className="-m-1 overflow-x-auto p-1">
         {view === "secrets" && <Secrets clusterId={cluster.id} />}
-        {view === "configmaps" && <ConfigMaps clusterId={cluster.id} />}
+        {view === "configmaps" && <ConfigMaps clusterId={cluster.id} readOnly={cluster.read_only} />}
         {view === "network" && <Network clusterId={cluster.id} />}
         {view === "ingress" && <Ingress clusterId={cluster.id} />}
+        {view === "services" && <Services clusterId={cluster.id} />}
+        {view === "quotas" && <Quotas clusterId={cluster.id} />}
+        {view === "helm" && <HelmReleases clusterId={cluster.id} />}
       </Card>
     </div>
   );

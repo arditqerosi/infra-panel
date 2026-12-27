@@ -2,7 +2,9 @@ pub mod actions;
 pub mod autoscale;
 pub mod commands;
 pub mod config;
+pub mod configmap;
 pub mod exec;
+pub mod helm;
 pub mod history;
 pub mod http;
 pub mod lease;
@@ -12,11 +14,17 @@ pub mod metrics;
 pub mod nodes;
 pub mod portforward;
 pub mod quantity;
+pub mod quotas;
 pub mod revisions;
+pub mod rights;
 pub mod security;
+pub mod services;
 pub mod snapshot;
 pub mod volumes;
 pub mod watch;
 pub mod yaml;
+
+#[cfg(test)]
+mod objects_live_tests;
 
 pub use commands::*;

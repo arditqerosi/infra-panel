@@ -403,19 +403,6 @@ pub async fn list_configmaps(
 }
 
 #[tauri::command]
-pub async fn get_configmap_value(
-    pool: State<'_, DbPool>,
-    clusters: State<'_, SharedClusterManager>,
-    cluster_id: String,
-    namespace: String,
-    name: String,
-    key: String,
-) -> CmdResult<String> {
-    let conn = clusters.get(pool.inner(), &cluster_id).await?;
-    config::configmap_value(&conn.client, &namespace, &name, &key).await
-}
-
-#[tauri::command]
 pub async fn list_network_policies(
     pool: State<'_, DbPool>,
     clusters: State<'_, SharedClusterManager>,

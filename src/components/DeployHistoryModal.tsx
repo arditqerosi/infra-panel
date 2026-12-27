@@ -75,7 +75,7 @@ export function DeployHistoryModal({ project, onClose, onStarted }: Props) {
                   >
                     Log
                   </Button>{" "}
-                  {project.repo_url && deployment.status === "success" && deployment.commit_hash && (
+                  {project.repo_url && project.deployed_by === "app" && deployment.status === "success" && deployment.commit_hash && (
                     <Button size="sm" variant="danger" onClick={() => setTarget(deployment.commit_hash!)}>
                       Roll back to this
                     </Button>
