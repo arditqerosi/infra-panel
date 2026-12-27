@@ -15,7 +15,7 @@ export function pagerOf(page: number, total: number, size: number, go: (page: nu
   };
 }
 
-interface Paged<T> {
+export interface Paged<T> {
   /** The rows of the current page. */
   shown: T[];
   pager: PaginationProps;
