@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { Form } from "@/components/Form";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { Select } from "@/components/Select";
@@ -44,10 +45,9 @@ export function LogSearchPanel({ search, children }: Props) {
   return (
     <div>
       <SectionTitle>Search all logs</SectionTitle>
-      <form
+      <Form
         className="mb-4 flex flex-wrap items-end gap-3"
-        onSubmit={(event) => {
-          event.preventDefault();
+        onSubmit={() => {
           run();
         }}
       >
@@ -57,7 +57,7 @@ export function LogSearchPanel({ search, children }: Props) {
         <Button type="submit" loading={busy}>
           Search
         </Button>
-      </form>
+      </Form>
       {error && <Notice kind="error">{error}</Notice>}
       {found && (
         <>

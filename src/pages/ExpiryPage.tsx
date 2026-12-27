@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useService } from "@/di";
 import { SiteService } from "@/services/site.service";
+import { Form } from "@/components/Form";
 import { Button, Card, PageHeader, Spinner, TextField } from "@/components";
 import { Notice, SectionTitle, td, th } from "@/components/infra/bits";
 import { formatTime } from "@/lib/format";
@@ -124,10 +125,9 @@ export function ExpiryPage() {
 
       <Card flat className="max-w-2xl">
         <SectionTitle>Watch a website</SectionTitle>
-        <form
+        <Form
           className="flex flex-wrap items-end gap-3"
-          onSubmit={(event) => {
-            event.preventDefault();
+          onSubmit={() => {
             load(true, async () => {
               await siteService.addWatchedSite(address);
               setAddress("");
@@ -146,7 +146,7 @@ export function ExpiryPage() {
           <Button type="submit" loading={busy}>
             Add
           </Button>
-        </form>
+        </Form>
       </Card>
     </div>
   );

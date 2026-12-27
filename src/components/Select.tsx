@@ -1,5 +1,6 @@
 import { KeyboardEvent, ReactNode, useEffect, useRef, useState } from "react";
-import { fieldHint, fieldLabel } from "@/components/TextField";
+import { FieldLabel } from "@/components/FieldLabel";
+import { fieldHint } from "@/components/TextField";
 
 export interface SelectOption {
   value: string;
@@ -57,7 +58,7 @@ export function Select({ value, onChange, options, placeholder = "Choose…", la
 
   return (
     <div className={className}>
-      {label && <span className={fieldLabel}>{label}</span>}
+      <FieldLabel label={label} />
       <div ref={box} className="relative">
         <button
           type="button"

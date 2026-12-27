@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useService } from "@/di";
 import { GitService } from "@/services/git.service";
+import { Form } from "@/components/Form";
 import { Button, Card, ConfirmModal, PageHeader, Select, Spinner, TextField } from "@/components";
 import { Notice, SectionTitle } from "@/components/infra/bits";
 import type { GitAccount } from "@/types";
@@ -56,8 +57,7 @@ export function GitAccountsPage() {
     }
   }
 
-  function add(event: React.FormEvent) {
-    event.preventDefault();
+  function add() {
     run(async () => {
       await gitService.addGitAccount(provider, provider === "bitbucket" ? login : "", provider === "gitlab" ? address : "", token);
       setToken("");
@@ -86,7 +86,7 @@ export function GitAccountsPage() {
 
       <Card flat>
         <SectionTitle>Add an account</SectionTitle>
-        <form onSubmit={add} className="flex flex-col gap-4">
+        <Form onSubmit={add} className="flex flex-col gap-4">
           <Select
             label="Host"
             value={provider}
@@ -119,7 +119,7 @@ export function GitAccountsPage() {
           <Button type="submit" loading={busy} className="self-start">
             Add
           </Button>
-        </form>
+        </Form>
       </Card>
 
       <ConfirmModal

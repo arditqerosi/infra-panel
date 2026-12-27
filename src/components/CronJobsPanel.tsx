@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useService } from "@/di";
 import { CronService } from "@/services/cron.service";
 import type { CronJob } from "@/types";
+import { Notice } from "@/components/infra/bits";
 import { Button, Card, Spinner, TextField } from "@/components";
 
 interface Props {
@@ -125,8 +126,8 @@ export function CronJobsPanel({ serverId }: Props) {
       </div>
 
       {error && (
-        <div className="mb-4 p-3 rounded-lg bg-badbg text-badink text-sm font-mono">
-          {error}
+        <div className="mb-4">
+          <Notice kind="error">{error}</Notice>
         </div>
       )}
 

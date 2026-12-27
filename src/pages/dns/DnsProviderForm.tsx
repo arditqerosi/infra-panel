@@ -1,4 +1,4 @@
-import { Button } from "@/components/Button";
+import { Form } from "@/components/Form";
 import { Card } from "@/components/Card";
 import { Select } from "@/components/Select";
 import { TextField } from "@/components/TextField";
@@ -13,7 +13,7 @@ interface DnsProviderFormProps {
   form: CreateDnsProvider;
   saving: boolean;
   onChange: (form: CreateDnsProvider) => void;
-  onSubmit: (e: React.FormEvent) => void;
+  onSubmit: () => void;
   onCancel: () => void;
 }
 
@@ -24,55 +24,39 @@ export function DnsProviderForm({ form, saving, onChange, onSubmit, onCancel }: 
       <h3 className="text-lg font-semibold text-ink mb-4">
         Add DNS Provider
       </h3>
-      <form onSubmit={onSubmit} className="space-y-4">
-        <div>
-          <label className="block text-sm font-medium text-ink mb-1">
-            Display Name
-          </label>
-          <TextField
-            placeholder="e.g. My domains"
-            value={form.name}
-            onChange={(value) => onChange({ ...form, name: value })}
-            required
-          />
-        </div>
-        <div>
-          <label className="block text-sm font-medium text-ink mb-1">
-            Provider
-          </label>
-          <Select
-            value={form.provider}
-            onChange={(provider) => onChange({ ...form, provider, api_key: "", api_secret: "" })}
-            options={PROVIDERS}
-          />
-        </div>
+      <Form onSubmit={onSubmit} submitText="Save Provider" busyText="Saving..." busy={saving} onCancel={onCancel}>
+        <TextField
+          label="Display Name"
+          placeholder="e.g. My domains"
+          value={form.name}
+          onChange={(value) => onChange({ ...form, name: value })}
+          required
+        />
+        <Select
+          label="Provider"
+          value={form.provider}
+          onChange={(provider) => onChange({ ...form, provider, api_key: "", api_secret: "" })}
+          options={PROVIDERS}
+        />
         {form.provider === "godaddy" && (
-          <div>
-            <label className="block text-sm font-medium text-ink mb-1">
-              API Key
-            </label>
-            <TextField
-              mono
-              placeholder="GoDaddy API key"
-              value={form.api_key}
-              onChange={(value) => onChange({ ...form, api_key: value })}
-              required
-            />
-          </div>
-        )}
-        <div>
-          <label className="block text-sm font-medium text-ink mb-1">
-            {form.provider === "godaddy" ? "API Secret" : "API Token"}
-          </label>
           <TextField
+            label="API Key"
             mono
-            type="password"
-            placeholder={form.provider === "godaddy" ? "GoDaddy API secret" : "Cloudflare API token"}
-            value={form.api_secret}
-            onChange={(value) => onChange({ ...form, api_secret: value })}
+            placeholder="GoDaddy API key"
+            value={form.api_key}
+            onChange={(value) => onChange({ ...form, api_key: value })}
             required
           />
-        </div>
+        )}
+        <TextField
+          label={form.provider === "godaddy" ? "API Secret" : "API Token"}
+          mono
+          type="password"
+          placeholder={form.provider === "godaddy" ? "GoDaddy API secret" : "Cloudflare API token"}
+          value={form.api_secret}
+          onChange={(value) => onChange({ ...form, api_secret: value })}
+          required
+        />
         <p className="text-xs text-muted">
           {form.provider === "godaddy" ? (
             <>
@@ -88,20 +72,7 @@ export function DnsProviderForm({ form, saving, onChange, onSubmit, onCancel }: 
             </>
           )}
         </p>
-        <div className="flex gap-3">
-          <Button type="submit" variant="primary" size="sm" disabled={saving}>
-            {saving ? "Saving..." : "Save Provider"}
-          </Button>
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            onClick={onCancel}
-          >
-            Cancel
-          </Button>
-        </div>
-      </form>
+      </Form>
     </Card>
   );
 }

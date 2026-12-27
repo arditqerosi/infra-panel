@@ -4,8 +4,11 @@ import { useService } from "@/di";
 import { ProjectService } from "@/services/project.service";
 import { ServerService } from "@/services/server.service";
 import type { Server } from "@/types";
-import { PageHeader, Button, Card, Spinner, TextField } from "@/components";
+import { Loading } from "@/components/Loading";
+import { PageHeader, Button, Card, TextField } from "@/components";
+import { Form } from "@/components/Form";
 import { ProjectEnvPanel } from "@/components/ProjectEnvPanel";
+import { ProjectFields } from "@/components/ProjectFields";
 import { ProjectBackupFields } from "@/pages/project/ProjectBackupFields";
 import { ProjectDeployFields } from "@/pages/project/ProjectDeployFields";
 import { EMPTY_PROJECT, type ProjectForm } from "@/pages/project/projectForm";
@@ -59,8 +62,7 @@ export function EditProjectPage() {
     load();
   }, [projectId]);
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
+  async function handleSubmit() {
     setSaving(true);
     setError(null);
     try {
@@ -91,11 +93,7 @@ export function EditProjectPage() {
   }
 
   if (loading) {
-    return (
-      <Card className="p-12 text-center">
-        <Spinner size="lg" />
-      </Card>
-    );
+    return <Loading />;
   }
 
   return (
@@ -106,121 +104,25 @@ export function EditProjectPage() {
 
       <PageHeader title="Edit project" />
       <Card flat>
-
-        <form onSubmit={handleSubmit} className="space-y-5">
-          <div>
-            <label className="block text-sm font-medium text-ink mb-2">
-              Project Name
-            </label>
-            <TextField
-              value={form.name}
-              onChange={(value) => setForm({ ...form, name: value })}
-              required
-            />
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-ink mb-2">
-              Deploy Path
-            </label>
-            <TextField
-              mono
-              value={form.deploy_path}
-              onChange={(value) => setForm({ ...form, deploy_path: value })}
-              required
-            />
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-ink mb-2">
-              Repository URL <span className="text-muted">(optional)</span>
-            </label>
-            <TextField
-              mono
-              value={form.repo_url}
-              onChange={(value) => setForm({ ...form, repo_url: value })}
-              placeholder="https://github.com/user/repo.git"
-            />
-          </div>
-
-          {form.repo_url && (
-            <div>
-              <label className="block text-sm font-medium text-ink mb-2">
-                Branch
-              </label>
-              <TextField
-                mono
-                value={form.branch}
-                onChange={(value) => setForm({ ...form, branch: value })}
-              />
-            </div>
-          )}
-
-          <div>
-            <label className="block text-sm font-medium text-ink mb-2">
-              Compose File
-            </label>
-            <TextField
-              mono
-              value={form.compose_file}
-              onChange={(value) => setForm({ ...form, compose_file: value })}
-            />
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-ink mb-2">
-              Pre-deploy Command <span className="text-muted">(optional)</span>
-            </label>
-            <TextField
-              mono
-              value={form.pre_deploy}
-              onChange={(value) => setForm({ ...form, pre_deploy: value })}
-              placeholder="npm run build"
-            />
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-ink mb-2">
-              Post-deploy Command <span className="text-muted">(optional)</span>
-            </label>
-            <TextField
-              mono
-              value={form.post_deploy}
-              onChange={(value) => setForm({ ...form, post_deploy: value })}
-              placeholder="docker system prune -f"
-            />
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-ink mb-2">
-              Environment <span className="text-muted">(optional)</span>
-            </label>
-            <TextField
-              value={form.environment}
-              onChange={(value) => setForm({ ...form, environment: value })}
-              placeholder="production"
-            />
-          </div>
-
+        <Form
+          error={error}
+          busy={saving}
+          submitText="Save Changes"
+          busyText="Saving..."
+          onSubmit={handleSubmit}
+          onCancel={() => navigate(`/servers/${id}`)}
+        >
+          <ProjectFields form={form} onChange={setForm} />
+          <TextField
+            label="Environment"
+            note="optional"
+            value={form.environment}
+            onChange={(environment) => setForm({ ...form, environment })}
+            placeholder="production"
+          />
           <ProjectDeployFields form={form} byCi={byCi} onChange={setForm} />
-
           <ProjectBackupFields form={form} otherServers={servers.filter((server) => server.id !== id)} onChange={setForm} />
-
-          {error && (
-            <div className="p-4 rounded-xl status-error">
-              <span className="text-sm">{error}</span>
-            </div>
-          )}
-
-          <div className="flex gap-3 pt-4">
-            <Button type="submit" loading={saving} className="flex-1 px-6 py-3">
-              {saving ? "Saving..." : "Save Changes"}
-            </Button>
-            <Button type="button" variant="secondary" onClick={() => navigate(`/servers/${id}`)} className="px-6 py-3">
-              Cancel
-            </Button>
-          </div>
-        </form>
+        </Form>
       </Card>
 
       <Card flat className="mt-10 border-t border-line pt-8">

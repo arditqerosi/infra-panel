@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useService } from "@/di";
 import { ProjectService } from "@/services/project.service";
 import { ServerService } from "@/services/server.service";
+import { Form } from "@/components/Form";
 import { Button } from "@/components/Button";
 import { Select } from "@/components/Select";
 import { TextField } from "@/components/TextField";
@@ -35,8 +36,7 @@ export function AddEnvironmentModal({ project, onAdded, onClose }: Props) {
     serverService.listServers().then(setServers).catch((e) => setError(String(e)));
   }, []);
 
-  async function add(event: React.FormEvent) {
-    event.preventDefault();
+  async function add() {
     setBusy(true);
     setError(null);
     try {
@@ -58,7 +58,7 @@ export function AddEnvironmentModal({ project, onAdded, onClose }: Props) {
 
   return (
     <Modal title={`New environment · ${project.name}`} onClose={onClose}>
-      <form onSubmit={add} className="flex flex-col gap-4">
+      <Form onSubmit={add} className="flex flex-col gap-4">
         <TextField
           label="Environment"
           placeholder="staging"
@@ -92,7 +92,7 @@ export function AddEnvironmentModal({ project, onAdded, onClose }: Props) {
         <Button type="submit" loading={busy} disabled={samePlace}>
           Add environment
         </Button>
-      </form>
+      </Form>
     </Modal>
   );
 }

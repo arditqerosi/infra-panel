@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useService } from "@/di";
 import { MonitoringService } from "@/services/monitoring.service";
+import { Form } from "@/components/Form";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { TextField } from "@/components/TextField";
@@ -50,10 +51,9 @@ export function UsageLimits({ owner, id }: { owner: LimitsOwner; id: string }) {
         </div>
       )}
       {form && (
-        <form
+        <Form
           className="flex flex-wrap items-end gap-3"
-          onSubmit={(event) => {
-            event.preventDefault();
+          onSubmit={() => {
             save(form);
           }}
         >
@@ -74,7 +74,7 @@ export function UsageLimits({ owner, id }: { owner: LimitsOwner; id: string }) {
           <Button type="submit" variant="secondary" disabled={saved}>
             {saved ? "Saved" : "Save"}
           </Button>
-        </form>
+        </Form>
       )}
     </Card>
   );

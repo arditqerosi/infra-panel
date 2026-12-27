@@ -1,10 +1,13 @@
 import { ReactNode } from "react";
+import { FieldLabel } from "@/components/FieldLabel";
 
 interface Props {
   /** Empty when undefined. */
   value?: string | number;
   onChange: (value: string) => void;
   label?: string;
+  /** After the label in brackets, such as "optional". */
+  note?: string;
   hint?: ReactNode;
   type?: "text" | "password" | "number" | "datetime-local";
   placeholder?: string;
@@ -17,17 +20,16 @@ interface Props {
   className?: string;
 }
 
-export const fieldLabel = "block text-sm font-medium text-ink mb-1";
 export const fieldHint = "mt-1 text-xs text-muted";
 const control =
   "field w-full px-4 py-2 rounded-2xl text-sm text-ink placeholder:text-muted";
 
 /** The app's text input: one line, or a textarea when `rows` is given. */
-export function TextField({ value, onChange, label, hint, type = "text", rows, mono = false, className = "", ...rest }: Props) {
+export function TextField({ value, onChange, label, note, hint, type = "text", rows, mono = false, className = "", ...rest }: Props) {
   const classes = `${control} ${mono ? "font-mono" : ""}`;
   return (
     <label className={`block ${className}`}>
-      {label && <span className={fieldLabel}>{label}</span>}
+      <FieldLabel label={label} note={note} />
       {rows ? (
         <textarea className={`${classes} text-xs resize-none`} rows={rows} value={value ?? ""} onChange={(e) => onChange(e.target.value)} {...rest} />
       ) : (

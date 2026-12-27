@@ -3,10 +3,11 @@ import { useNavigate } from "react-router-dom";
 import { useService } from "@/di";
 import { DnsService } from "@/services/dns.service";
 import { DnsProvider, CreateDnsProvider, Domain } from "@/types";
+import { Notice } from "@/components/infra/bits";
+import { Loading } from "@/components/Loading";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { PageHeader } from "@/components/PageHeader";
-import { Spinner } from "@/components/Spinner";
 import { DnsProviderForm } from "@/pages/dns/DnsProviderForm";
 import { DomainList } from "@/pages/dns/DomainList";
 
@@ -64,8 +65,7 @@ export function DnsPage() {
     }
   }
 
-  async function handleAddProvider(e: React.FormEvent) {
-    e.preventDefault();
+  async function handleAddProvider() {
     setSaving(true);
     setError(null);
     try {
@@ -103,11 +103,7 @@ export function DnsPage() {
   }
 
   if (loadingProviders) {
-    return (
-      <div className="flex justify-center py-20">
-        <Spinner />
-      </div>
-    );
+    return <Loading />;
   }
 
   return (
@@ -116,11 +112,7 @@ export function DnsPage() {
         <Button onClick={() => setShowAddProvider(true)}>Add provider</Button>
       </PageHeader>
 
-      {error && (
-        <div className="bg-badbg text-badink px-4 py-3 rounded-xl text-sm">
-          {error}
-        </div>
-      )}
+      {error && <Notice kind="error">{error}</Notice>}
 
       {showAddProvider && (
         <DnsProviderForm
@@ -169,9 +161,7 @@ export function DnsPage() {
             Domains
           </h3>
           {loadingDomains ? (
-            <div className="flex justify-center py-10">
-              <Spinner />
-            </div>
+            <Loading />
           ) : domains.length === 0 ? (
             <Card className="p-6 text-center text-muted">
               No active domains found on this account.

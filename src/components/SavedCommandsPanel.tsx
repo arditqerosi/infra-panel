@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useService } from "@/di";
 import { CommandService } from "@/services/command.service";
+import { Form } from "@/components/Form";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { ConfirmModal } from "@/components/ConfirmModal";
@@ -55,10 +56,9 @@ export function SavedCommandsPanel({ serverId, serverName }: Props) {
 
       {form && (
         <Card className="p-4 mb-3">
-          <form
+          <Form
             className="flex flex-col gap-3"
-            onSubmit={(event) => {
-              event.preventDefault();
+            onSubmit={() => {
               run(async () => {
                 await commandService.saveCommand(form);
                 setForm(null);
@@ -95,7 +95,7 @@ export function SavedCommandsPanel({ serverId, serverName }: Props) {
                 </Button>
               </span>
             </div>
-          </form>
+          </Form>
         </Card>
       )}
 

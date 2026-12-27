@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useService } from "@/di";
 import { SiteService } from "@/services/site.service";
+import { Form } from "@/components/Form";
 import { Button, Card, ConfirmModal, PageHeader, Spinner, TextField } from "@/components";
 import { Chart } from "@/components/infra/Chart";
 import { Notice } from "@/components/infra/bits";
@@ -62,10 +63,9 @@ export function WebsitesPage() {
         </Button>
       </PageHeader>
 
-      <form
+      <Form
         className="mb-6 flex max-w-2xl flex-wrap items-end gap-3"
-        onSubmit={(event) => {
-          event.preventDefault();
+        onSubmit={() => {
           load(true, async () => {
             await siteService.addWatchedSite(address);
             setAddress("");
@@ -84,7 +84,7 @@ export function WebsitesPage() {
         <Button type="submit" loading={busy}>
           Add
         </Button>
-      </form>
+      </Form>
       {error && <Notice kind="error">{error}</Notice>}
       {!sites && !error && <Spinner />}
       {sites?.length === 0 && (

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useService } from "@/di";
 import { ServerUpkeepService } from "@/services/server-upkeep.service";
+import { Form } from "@/components/Form";
 import { Button } from "@/components/Button";
 import { Spinner } from "@/components/Spinner";
 import { StaysDown } from "@/components/StaysDown";
@@ -55,10 +56,9 @@ function Ask({ serverId, serverName, onStarted }: { serverId: string; serverName
   }
 
   return (
-    <form
+    <Form
       className="flex flex-col gap-4 text-sm text-ink"
-      onSubmit={(event) => {
-        event.preventDefault();
+      onSubmit={() => {
         restart();
       }}
     >
@@ -80,7 +80,7 @@ function Ask({ serverId, serverName, onStarted }: { serverId: string; serverName
           </Button>
         </>
       )}
-    </form>
+    </Form>
   );
 }
 

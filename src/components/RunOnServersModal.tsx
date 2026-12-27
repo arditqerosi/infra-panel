@@ -2,6 +2,7 @@ import { useCallback, useState } from "react";
 import { useService } from "@/di";
 import { CommandService } from "@/services/command.service";
 import { SessionService } from "@/services/session.service";
+import { Form } from "@/components/Form";
 import { Button } from "@/components/Button";
 import { codeColors } from "@/components/CodeArea";
 import { TextField } from "@/components/TextField";
@@ -46,10 +47,9 @@ export function RunOnServersModal({ servers, onClose }: { servers: Server[]; onC
 
   return (
     <Modal title="Run on several servers" onClose={onClose} wide>
-      <form
+      <Form
         className="flex flex-col gap-4"
-        onSubmit={(event) => {
-          event.preventDefault();
+        onSubmit={() => {
           setRuns({
             command,
             servers: servers.filter((s) => chosen.includes(s.id)).map((server) => ({ server, run: crypto.randomUUID() })),
@@ -86,7 +86,7 @@ export function RunOnServersModal({ servers, onClose }: { servers: Server[]; onC
         <Button type="submit" className="self-end" disabled={chosen.length === 0 || !command.trim()}>
           Run on {count}
         </Button>
-      </form>
+      </Form>
       {runs && (
         <div className="mt-6 flex flex-col gap-5">
           {runs.servers.map(({ server, run }) => (

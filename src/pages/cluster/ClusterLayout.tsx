@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Outlet, useLocation, useNavigate, useOutletContext, useParams } from "react-router-dom";
 import { useService } from "@/di";
 import { ClusterService } from "@/services/cluster.service";
+import { Loading } from "@/components/Loading";
 import { Button, Card, PageHeader, Spinner } from "@/components";
 import { EnvironmentTag, Notice, ReadOnlyTag } from "@/components/infra/bits";
 import { ClusterLive, useClusterLive } from "@/lib/useClusterLive";
@@ -56,11 +57,7 @@ export function ClusterLayout() {
 
   if (error) return <Notice kind="error">{error}</Notice>;
   if (!cluster) {
-    return (
-      <Card className="p-12 text-center">
-        <Spinner size="lg" />
-      </Card>
-    );
+    return <Loading />;
   }
 
   return (

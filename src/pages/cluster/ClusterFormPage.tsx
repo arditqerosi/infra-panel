@@ -1,10 +1,12 @@
-import { FormEvent, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useService } from "@/di";
 import { ClusterService } from "@/services/cluster.service";
 import { ServerService } from "@/services/server.service";
+import { Form } from "@/components/Form";
 import { Button, Card, ConfirmModal, PageHeader, Select, TextField } from "@/components";
-import { fieldHint, fieldLabel } from "@/components/TextField";
+import { FieldLabel } from "@/components/FieldLabel";
+import { fieldHint } from "@/components/TextField";
 import { Notice } from "@/components/infra/bits";
 import type { KubeContext, SaveCluster, Server } from "@/types";
 
@@ -58,8 +60,7 @@ export function ClusterFormPage() {
     setForm((old) => ({ ...old, [key]: value }));
   }
 
-  async function submit(event: FormEvent) {
-    event.preventDefault();
+  async function submit() {
     if (form.access_kind === "ssh_tunnel" && !form.server_id) {
       setError("Choose the server the cluster is reached through.");
       return;
@@ -97,11 +98,11 @@ export function ClusterFormPage() {
       </Button>
       <PageHeader title={id ? "Edit cluster" : "Add cluster"} />
       <Card flat>
-        <form onSubmit={submit} className="flex flex-col gap-4">
+        <Form onSubmit={submit} className="flex flex-col gap-4">
           <TextField label="Name" required value={form.name} onChange={(name) => set("name", name)} />
 
           <div>
-            <span className={fieldLabel}>How this machine reaches the cluster</span>
+            <FieldLabel label="How this machine reaches the cluster" />
             <div className="flex flex-wrap gap-2">
               <Button variant="secondary" active={!overSsh} onClick={() => set("access_kind", "kubeconfig")}>
                 Kubeconfig on this machine
@@ -229,7 +230,7 @@ export function ClusterFormPage() {
               </Button>
             )}
           </div>
-        </form>
+        </Form>
       </Card>
       <ConfirmModal
         open={confirmDelete}

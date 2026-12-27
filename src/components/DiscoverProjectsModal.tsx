@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useService } from "@/di";
 import { ProjectService } from "@/services/project.service";
 import type { DiscoveredProject, Project } from "@/types";
+import { Notice } from "@/components/infra/bits";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { Spinner } from "@/components/Spinner";
@@ -134,8 +135,8 @@ export function DiscoverProjectsModal({ open, serverId, onImport, onClose }: Pro
         )}
 
         {error && (
-          <div className="mt-3 p-3 rounded-xl status-error">
-            <span className="text-sm">{error}</span>
+          <div className="mt-3">
+            <Notice kind="error">{error}</Notice>
           </div>
         )}
 

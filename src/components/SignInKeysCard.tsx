@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useService } from "@/di";
 import { ServerUpkeepService } from "@/services/server-upkeep.service";
+import { Form } from "@/components/Form";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { ConfirmModal } from "@/components/ConfirmModal";
@@ -55,10 +56,9 @@ export function SignInKeysCard({ serverId, username }: { serverId: string; usern
         </div>
       )}
       {adding !== null && (
-        <form
+        <Form
           className="mb-4 flex flex-col gap-3"
-          onSubmit={(event) => {
-            event.preventDefault();
+          onSubmit={() => {
             run(async () => {
               await serverUpkeepService.addSignInKey(serverId, adding);
               setAdding(null);
@@ -78,7 +78,7 @@ export function SignInKeysCard({ serverId, username }: { serverId: string; usern
           <Button type="submit" size="sm" loading={busy} className="self-end">
             Add
           </Button>
-        </form>
+        </Form>
       )}
       {!keys && !error && <Spinner />}
       {keys?.length === 0 && <p className="text-sm text-muted">No keys: this user signs in with a password only.</p>}

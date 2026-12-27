@@ -1,11 +1,11 @@
 import tseslint from "typescript-eslint";
 
 // One rule on purpose: screens are built from the shared controls, not from raw HTML ones.
-//   Button, Select, TextField, SearchInput, CodeArea  (src/components/)
+//   Button, Select, TextField, FieldLabel, Form, SearchInput, CodeArea  (src/components/)
 // A control that does not exist yet is added there, or one of them is extended.
 const RAW_CONTROLS = {
-  selector: "JSXOpeningElement[name.name=/^(button|input|select|textarea)$/]",
-  message: "Use Button / Select / TextField / SearchInput from @/components (or extend one) instead of a raw control.",
+  selector: "JSXOpeningElement[name.name=/^(button|form|input|label|select|textarea)$/]",
+  message: "Use Button / Select / TextField (`label`) / FieldLabel / Form / SearchInput from @/components (or extend one) instead of a raw control.",
 };
 
 // Its command line is a control of its own (history keys, focus kept by a ref, no field chrome).
@@ -19,7 +19,7 @@ export default [
   },
   {
     // The shared controls themselves.
-    files: ["src/components/{Button,CodeArea,Select,TextField,SearchInput}.tsx", TERMINAL_PROMPT],
+    files: ["src/components/{Button,CodeArea,Form,Select,TextField,SearchInput}.tsx", TERMINAL_PROMPT],
     rules: { "no-restricted-syntax": "off" },
   },
 ];

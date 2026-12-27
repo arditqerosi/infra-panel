@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useService } from "@/di";
 import { AppService } from "@/services/app.service";
+import { Form } from "@/components/Form";
 import { Button, Card, PageHeader, TextField } from "@/components";
 import { Modal } from "@/components/infra/Modal";
 import { Notice } from "@/components/infra/bits";
@@ -135,10 +136,9 @@ export function SettingsPage() {
 
       {asking && (
         <Modal title={asking === "export" ? "Export" : "Import"} onClose={closeDialog}>
-          <form
+          <Form
             className="flex flex-col gap-4"
-            onSubmit={(event) => {
-              event.preventDefault();
+            onSubmit={() => {
               if (ready) transfer(asking);
             }}
           >
@@ -165,7 +165,7 @@ export function SettingsPage() {
             <Button type="submit" disabled={!ready} className="self-end">
               {asking === "export" ? "Choose where to save" : "Choose the file"}
             </Button>
-          </form>
+          </Form>
         </Modal>
       )}
     </div>

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useService } from "@/di";
 import { FileService } from "@/services/file.service";
+import { Form } from "@/components/Form";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { CodeArea } from "@/components/CodeArea";
@@ -104,10 +105,9 @@ export function FilesPanel({ serverId }: { serverId: string }) {
   return (
     <div>
       <h3 className="text-lg font-semibold text-ink mb-4">Files</h3>
-      <form
+      <Form
         className="flex flex-wrap items-center gap-2 mb-3"
-        onSubmit={(event) => {
-          event.preventDefault();
+        onSubmit={() => {
           run(() => show(path));
         }}
       >
@@ -143,7 +143,7 @@ export function FilesPanel({ serverId }: { serverId: string }) {
         >
           Upload
         </Button>
-      </form>
+      </Form>
       {error && !file && !naming && <Notice kind="error">{error}</Notice>}
       {done && <Notice>{done}</Notice>}
       <Card className="mt-3 overflow-x-auto">
@@ -231,10 +231,9 @@ export function FilesPanel({ serverId }: { serverId: string }) {
             setError(null);
           }}
         >
-          <form
+          <Form
             className="flex flex-col gap-4"
-            onSubmit={(event) => {
-              event.preventDefault();
+            onSubmit={() => {
               saveName(naming, folder.path);
             }}
           >
@@ -243,7 +242,7 @@ export function FilesPanel({ serverId }: { serverId: string }) {
             <Button type="submit" className="self-end" loading={busy} disabled={!naming.name.trim() || naming.name === naming.entry?.name}>
               {naming.entry ? "Rename" : "Create"}
             </Button>
-          </form>
+          </Form>
         </Modal>
       )}
       <ConfirmModal

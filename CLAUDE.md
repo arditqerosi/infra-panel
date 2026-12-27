@@ -45,7 +45,7 @@ Tauri v2 desktop app. Manages servers + Docker deployments via SSH.
 
 ### Data Flow
 
-Frontend calls Rust via `invoke()`. DB = SQLite in app data dir. Credentials encrypted with `age` before storage.
+Frontend calls Rust through `src/services/` (made by `src/di/`), which use `invoke()`. DB = SQLite in app data dir. Credentials encrypted with `age` before storage.
 
 ### Key Entities
 
@@ -57,6 +57,8 @@ Frontend calls Rust via `invoke()`. DB = SQLite in app data dir. Credentials enc
 
 - Frontend imports use `@/` alias, not relative paths
 - Button handles all variants (size, ghost, icon props)
+- One source for each UI piece: `Form`, `TextField`/`Select` with `label` and `note`, `FieldLabel`, `Notice`, `Loading`; `ServerFields` and `ProjectFields` serve both adding and editing. ESLint refuses raw `<form>`, `<label>`, `<button>`, `<input>`
+- Backend calls go through a service in `src/services/`, taken with `useService()`
 - Rust models use `#[derive(Serialize, Deserialize, FromRow)]`
 - Commands return `Result<T, String>` for Tauri error handling
 - Auth types: `"key"` or `"password"` (lowercase JSON, enum Rust)

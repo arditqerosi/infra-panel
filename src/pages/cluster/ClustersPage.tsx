@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useService } from "@/di";
 import { ClusterService } from "@/services/cluster.service";
+import { Loading } from "@/components/Loading";
 import { IconTile } from "@/components/Icon";
-import { Button, Card, PageHeader, Spinner } from "@/components";
+import { Button, Card, PageHeader } from "@/components";
 import { EnvironmentTag, Notice, ReadOnlyTag } from "@/components/infra/bits";
 import { ClusterHealthSummary, isDegraded } from "@/pages/cluster/ClusterHealthSummary";
 import type { Cluster, ClusterHealth, ClusterStatus } from "@/types";
@@ -78,11 +79,7 @@ export function ClustersPage() {
 
   if (error) return <Notice kind="error">{error}</Notice>;
   if (!clusters) {
-    return (
-      <Card className="p-12 text-center">
-        <Spinner size="lg" />
-      </Card>
-    );
+    return <Loading />;
   }
 
   return (

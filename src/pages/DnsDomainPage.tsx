@@ -3,10 +3,11 @@ import { useParams, useLocation, useNavigate } from "react-router-dom";
 import { useService } from "@/di";
 import { DnsService } from "@/services/dns.service";
 import { DnsRecord } from "@/types";
+import { Notice } from "@/components/infra/bits";
+import { Loading } from "@/components/Loading";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { PageHeader } from "@/components/PageHeader";
-import { Spinner } from "@/components/Spinner";
 import { SearchInput } from "@/components/SearchInput";
 import { DnsRecordForm } from "@/pages/dns/DnsRecordForm";
 import { DnsRecordsTable, recordKey } from "@/pages/dns/DnsRecordsTable";
@@ -104,8 +105,7 @@ export function DnsDomainPage() {
     setError(null);
   }
 
-  async function handleSave(e: React.FormEvent) {
-    e.preventDefault();
+  async function handleSave() {
     setSaving(true);
     setError(null);
     const record: DnsRecord = {
@@ -150,11 +150,7 @@ export function DnsDomainPage() {
         <Button onClick={openAdd}>Add record</Button>
       </PageHeader>
 
-      {error && (
-        <div className="bg-badbg text-badink px-4 py-3 rounded-xl text-sm">
-          {error}
-        </div>
-      )}
+      {error && <Notice kind="error">{error}</Notice>}
 
       {showForm && (
         <DnsRecordForm
@@ -171,9 +167,7 @@ export function DnsDomainPage() {
       )}
 
       {loading ? (
-        <div className="flex justify-center py-10">
-          <Spinner />
-        </div>
+        <Loading />
       ) : records.length === 0 ? (
         <Card className="p-8 text-center text-muted">
           No DNS records found for this domain.
