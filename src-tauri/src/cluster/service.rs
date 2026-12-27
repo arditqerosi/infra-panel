@@ -22,6 +22,9 @@ pub fn kubeconfig_account(cluster_id: &str) -> String {
 pub struct ClusterConn {
     pub cluster: Cluster,
     pub client: Client,
+    /// Does not try again by itself. A disruption budget refuses an eviction with 429, and the other
+    /// client would repeat that for minutes.
+    pub client_once: Client,
     pub api_url: String,
     /// Stops the SSH tunnel the client talks through, when there is one.
     tunnel: Option<CancellationToken>,
@@ -196,11 +199,15 @@ async fn connect(pool: &DbPool, cluster: Cluster) -> Result<ClusterConn, String>
 
     config.connect_timeout = Some(Duration::from_secs(10));
     let api_url = config.cluster_url.to_string();
-    let client = Client::try_from(config).map_err(|e| format!("Could not build the client: {e}"))?;
+    let build = |config: Config| Client::try_from(config).map_err(|e| format!("Could not build the client: {e}"));
+    let client = build(config.clone())?;
+    config.default_retry = false;
+    let client_once = build(config)?;
 
     let conn = ClusterConn {
         cluster,
         client,
+        client_once,
         api_url,
         tunnel,
     };
@@ -271,6 +278,7 @@ mod tests {
             repo_path: None,
             profile_path: "infra/panel.yaml".into(),
             namespaces: None,
+            monitored: false,
             created_at: String::new(),
         }
     }

@@ -6,6 +6,7 @@ import { InteractiveTerminal } from "@/components/InteractiveTerminal";
 import { TextField } from "@/components/TextField";
 import { LogViewer } from "@/components/infra/LogViewer";
 import { WorkloadLogs } from "@/components/infra/WorkloadLogs";
+import { WorkloadVersions } from "@/components/infra/WorkloadVersions";
 import { WorkloadYaml } from "@/components/infra/WorkloadYaml";
 import { Modal } from "@/components/infra/Modal";
 import { Notice, StatusBadge, td, th } from "@/components/infra/bits";
@@ -26,6 +27,7 @@ interface Props {
 type Pending =
   | { kind: "restart" }
   | { kind: "rerun" }
+  | { kind: "suspend" }
   | { kind: "delete-pod"; instance: Instance }
   | { kind: "resume" };
 
@@ -38,6 +40,8 @@ export function WorkloadDetail({ scope, workload, usage, events, readOnly, onClo
   const [shell, setShell] = useState<{ instance: Instance; container?: string; sessionId: string } | null>(null);
   const [allLogs, setAllLogs] = useState(false);
   const [yaml, setYaml] = useState(false);
+  const [versions, setVersions] = useState(false);
+  const suspended = workload.status === "suspended";
 
   const isCluster = scope.kind === "cluster";
   const autoscaler = workload.autoscaler;
@@ -63,6 +67,7 @@ export function WorkloadDetail({ scope, workload, usage, events, readOnly, onClo
     if (!pending) return;
     if (pending.kind === "restart") run(() => api.restart(scope, workload.id));
     if (pending.kind === "rerun") run(() => api.rerunJob(scope.id, workload.id));
+    if (pending.kind === "suspend") run(() => api.suspendCronjob(scope.id, workload.id, !suspended));
     if (pending.kind === "resume") run(() => api.resumeAutoscaler(scope.id, workload.id));
     if (pending.kind === "delete-pod") {
       run(() => api.deletePod(scope.id, pending.instance.namespace, pending.instance.name));
@@ -97,6 +102,13 @@ export function WorkloadDetail({ scope, workload, usage, events, readOnly, onClo
           : "The finished Job is deleted and created again with the same spec.",
       danger: false,
     },
+    suspend: {
+      title: suspended ? `Resume ${workload.name}?` : `Pause ${workload.name}?`,
+      message: suspended
+        ? "It runs again at the next time of its schedule."
+        : "It starts nothing until it is resumed. A Job that runs now goes on. The next deploy can resume it.",
+      danger: false,
+    },
     resume: {
       title: "Resume autoscaling?",
       message: `${autoscaler?.kind ?? "The autoscaler"} sets the number of replicas again.`,
@@ -128,8 +140,18 @@ export function WorkloadDetail({ scope, workload, usage, events, readOnly, onClo
                 YAML
               </Button>
             )}
+            {isCluster && workload.kind === "Deployment" && (
+              <Button size="sm" variant="secondary" onClick={() => setVersions(true)}>
+                Versions
+              </Button>
+            )}
             {!readOnly && (
               <>
+                {isCluster && workload.kind === "CronJob" && (
+                  <Button size="sm" variant="secondary" onClick={() => setPending({ kind: "suspend" })}>
+                    {suspended ? "Resume" : "Pause"}
+                  </Button>
+                )}
                 {workload.restartable && (
                   <Button size="sm" variant="secondary" onClick={() => setPending({ kind: "restart" })}>
                     Restart
@@ -299,6 +321,12 @@ export function WorkloadDetail({ scope, workload, usage, events, readOnly, onClo
       {allLogs && (
         <Modal title={`Logs · ${workload.name}`} onClose={() => setAllLogs(false)} wide>
           <WorkloadLogs scope={scope} name={workload.name} instances={workload.instances} />
+        </Modal>
+      )}
+
+      {versions && (
+        <Modal title={`Versions · ${workload.name}`} onClose={() => setVersions(false)} wide>
+          <WorkloadVersions clusterId={scope.id} workload={workload} readOnly={readOnly} />
         </Modal>
       )}
 

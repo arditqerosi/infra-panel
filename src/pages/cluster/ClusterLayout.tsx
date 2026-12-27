@@ -43,6 +43,15 @@ export function ClusterLayout() {
       .catch((e) => setProfileError(String(e)));
   }, [id]);
 
+  function toggleMonitored() {
+    if (!cluster) return;
+    const monitored = !cluster.monitored;
+    api
+      .setClusterMonitored(cluster.id, monitored)
+      .then(() => setClusters((all) => all.map((c) => (c.id === cluster.id ? { ...c, monitored } : c))))
+      .catch((e) => setError(String(e)));
+  }
+
   if (error) return <Notice kind="error">{error}</Notice>;
   if (!cluster) {
     return (
@@ -63,6 +72,14 @@ export function ClusterLayout() {
           </>
         }
       >
+        <Button
+          variant="secondary"
+          aria-pressed={cluster.monitored}
+          title="Checks this cluster every minute, also with the window closed, and notifies you when it does not answer, a workload or a node is in trouble, or an alert fires"
+          onClick={toggleMonitored}
+        >
+          Watch: {cluster.monitored ? "on" : "off"}
+        </Button>
         <Button variant="secondary" onClick={() => navigate(`/clusters/${cluster.id}/edit`)}>
           Settings
         </Button>

@@ -89,7 +89,7 @@ const CLEANED: f64 = 3.0;
 
 /// In how many days the disk is full when it goes on as in the last week: a straight line through
 /// the hourly averages. `None` = it does not grow, or too little is known.
-fn days_until_full(points: &[(f64, f64)]) -> Option<f64> {
+pub(crate) fn days_until_full(points: &[(f64, f64)]) -> Option<f64> {
     let start = (1..points.len()).rev().find(|&i| points[i - 1].1 - points[i].1 >= CLEANED).unwrap_or(0);
     let points = &points[start..];
     let (first, last) = (points.first()?, points.last()?);

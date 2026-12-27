@@ -3,10 +3,10 @@
 
 use crate::k8s::quantity;
 use crate::k8s::snapshot::{pod_workload_id, replicaset_owners, Inputs};
-use crate::runtime::model::{ContainerUsage, InstanceUsage, MetricsSnapshot, NodeUsage};
+use crate::runtime::model::{ContainerUsage, InstanceUsage, MetricsSnapshot, NodeUsage, VolumeUsage};
 use kube::Client;
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
 
 async fn get(client: &Client, path: &str) -> Result<Value, String> {
@@ -19,8 +19,11 @@ async fn get(client: &Client, path: &str) -> Result<Value, String> {
         .map_err(|e| e.to_string())
 }
 
-/// Disk of a node, from the kubelet's summary. Not every cluster lets the panel read it.
-async fn node_disk(client: &Client, node: &str) -> Option<(i64, i64)> {
+/// Disk of a node and of the claims that its pods mount.
+type Disks = (Option<(i64, i64)>, Vec<VolumeUsage>);
+
+/// From the kubelet's summary. Not every cluster lets the panel read it.
+async fn node_disks(client: &Client, node: &str) -> Option<Disks> {
     let summary = tokio::time::timeout(
         Duration::from_secs(4),
         get(client, &format!("/api/v1/nodes/{node}/proxy/stats/summary")),
@@ -28,8 +31,29 @@ async fn node_disk(client: &Client, node: &str) -> Option<(i64, i64)> {
     .await
     .ok()?
     .ok()?;
-    let fs = &summary["node"]["fs"];
-    Some((fs["usedBytes"].as_i64()?, fs["capacityBytes"].as_i64()?))
+    Some(read_disks(&summary))
+}
+
+fn read_disks(summary: &Value) -> Disks {
+    let figures = |fs: &Value| Some((fs["usedBytes"].as_i64()?, fs["capacityBytes"].as_i64()?));
+    let node = figures(&summary["node"]["fs"]);
+    let volumes = summary["pods"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|pod| pod["volume"].as_array().into_iter().flatten())
+        .filter_map(|volume| {
+            let (used, capacity) = figures(volume)?;
+            Some(VolumeUsage {
+                namespace: volume["pvcRef"]["namespace"].as_str()?.to_string(),
+                claim: volume["pvcRef"]["name"].as_str()?.to_string(),
+                used,
+                capacity,
+                on_node_disk: node.is_some_and(|(_, node_capacity)| node_capacity == capacity),
+            })
+        })
+        .collect();
+    (node, volumes)
 }
 
 pub async fn collect(
@@ -81,12 +105,19 @@ pub async fn collect(
         Err(e) => error = Some(format!("No metrics API on this cluster (metrics-server): {e}")),
     }
 
-    let disks = futures::future::join_all(capacity.keys().map(|node| async move {
-        (node.clone(), node_disk(client, node).await)
+    let summaries = futures::future::join_all(capacity.keys().map(|node| async move {
+        (node.clone(), node_disks(client, node).await.unwrap_or_default())
     }))
-    .await
-    .into_iter()
-    .collect::<HashMap<_, _>>();
+    .await;
+    let mut disks = HashMap::new();
+    let mut volumes: BTreeMap<(String, String), VolumeUsage> = BTreeMap::new();
+    for (node, (disk, mounted)) in summaries {
+        disks.insert(node, disk);
+        // Pods that share a claim each report it.
+        volumes.extend(
+            mounted.into_iter().filter(|v| wanted(&v.namespace)).map(|v| ((v.namespace.clone(), v.claim.clone()), v)),
+        );
+    }
 
     let mut nodes: Vec<NodeUsage> = capacity
         .iter()
@@ -172,6 +203,7 @@ pub async fn collect(
         at,
         nodes,
         instances,
+        volumes: volumes.into_values().collect(),
         error,
     }
 }
@@ -184,4 +216,27 @@ fn resource(container: &k8s_openapi::api::core::v1::Container, limit: bool, key:
         resources.requests.as_ref()?
     };
     map.get(key).map(|q| q.0.clone())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_claims_and_leaves_other_volumes_out() {
+        let summary = serde_json::json!({
+            "node": { "fs": { "usedBytes": 40, "capacityBytes": 100 } },
+            "pods": [
+                { "volume": [
+                    { "name": "data", "usedBytes": 9, "capacityBytes": 10, "pvcRef": { "namespace": "shop", "name": "data" } },
+                    { "name": "folder", "usedBytes": 40, "capacityBytes": 100, "pvcRef": { "namespace": "shop", "name": "folder" } },
+                    { "name": "tmp", "usedBytes": 1, "capacityBytes": 5 },
+                ] },
+                {},
+            ],
+        });
+        let (node, volumes) = read_disks(&summary);
+        assert_eq!(node, Some((40, 100)));
+        assert_eq!(volumes.iter().map(|v| (v.claim.as_str(), v.on_node_disk)).collect::<Vec<_>>(), vec![("data", false), ("folder", true)]);
+    }
 }

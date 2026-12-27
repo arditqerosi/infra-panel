@@ -13,6 +13,7 @@ mod files;
 mod git;
 mod health;
 mod k8s;
+mod limits;
 mod lock;
 mod monitoring;
 mod notify;
@@ -92,8 +93,8 @@ fn commands() -> Commands {
         server::history::server_history,
         server::history::disk_forecast,
         server::container_history::container_history,
-        server::limits::server_limits,
-        server::limits::set_server_limits,
+        limits::get_limits,
+        limits::set_limits,
         server::logs::search_logs,
         server::images::image_space,
         server::images::clean_images,
@@ -131,6 +132,11 @@ fn commands() -> Commands {
         backup::restore_backup,
         backup::delete_backup,
         backup::open_backup_folder,
+        backup::cluster::list_cluster_backups,
+        backup::cluster::backup_cluster_now,
+        backup::cluster::restore_cluster_backup,
+        backup::cluster::delete_cluster_backup,
+        backup::cluster::set_cluster_backup_settings,
         saved_commands::list_saved_commands,
         saved_commands::save_command,
         saved_commands::delete_saved_command,
@@ -165,6 +171,7 @@ fn commands() -> Commands {
         lock::lock_app,
         lock::set_app_lock,
         health::cluster_health,
+        health::watch::set_cluster_monitored,
         git::list_git_accounts,
         git::add_git_account,
         git::delete_git_account,
@@ -195,10 +202,22 @@ fn commands() -> Commands {
         k8s::cluster_metrics,
         k8s::delete_pod,
         k8s::rerun_job,
+        k8s::suspend_cronjob,
+        k8s::cordon_node,
+        k8s::plan_drain,
+        k8s::drain_node,
+        k8s::node_updates,
+        k8s::history::cluster_history,
+        k8s::list_revisions,
+        k8s::go_back_to_revision,
+        k8s::search_cluster_logs,
         k8s::pause_autoscaler,
         k8s::resume_autoscaler,
         k8s::get_workload_yaml,
         k8s::replace_workload_yaml,
+        k8s::list_volumes,
+        k8s::cluster_security,
+        k8s::scan_cluster_images,
         k8s::list_secrets,
         k8s::list_configmaps,
         k8s::get_configmap_value,
@@ -215,6 +234,10 @@ fn commands() -> Commands {
         pipeline::has_registry_credentials,
         pipeline::start_pipeline,
         pipeline::stop_pipeline,
+        pipeline::preview::preview_version,
+        pipeline::planned::planned_run,
+        pipeline::planned::plan_run,
+        pipeline::planned::cancel_planned_run,
         pipeline::list_pipeline_runs,
         pipeline::get_pipeline_run,
         pipeline::deploy_lock_status,
@@ -258,6 +281,7 @@ pub fn run() {
                 }
                 server::service::init(pool.clone());
                 tauri::async_runtime::spawn(backup::schedule::watch(app_handle.clone(), pool.clone()));
+                tauri::async_runtime::spawn(backup::cluster::watch(app_handle.clone(), pool.clone()));
                 tauri::async_runtime::spawn(deployment::auto::watch(app_handle.clone(), pool.clone()));
                 tauri::async_runtime::spawn(deployment::planned::watch(app_handle.clone(), pool.clone()));
                 tauri::async_runtime::spawn(sites::watch(app_handle.clone(), pool.clone()));
@@ -270,11 +294,14 @@ pub fn run() {
             app.manage(create_pty_session_manager());
             let clusters = cluster::service::SharedClusterManager::default();
             let watches = k8s::watch::SharedWatchManager::default();
-            tauri::async_runtime::spawn(health::watch(
+            let cluster_monitor = health::watch::SharedClusterMonitor::default();
+            app.manage(cluster_monitor.clone());
+            tauri::async_runtime::spawn(health::watch::watch(
                 app.handle().clone(),
                 app.state::<db::DbPool>().inner().clone(),
                 clusters.clone(),
                 watches.clone(),
+                cluster_monitor,
             ));
             let expiry = expiry::SharedExpiry::default();
             tauri::async_runtime::spawn(expiry::watch(
@@ -285,6 +312,14 @@ pub fn run() {
                 expiry.clone(),
             ));
             app.manage(expiry);
+            let runs = pipeline::SharedPipelineRegistry::default();
+            tauri::async_runtime::spawn(pipeline::planned::watch(
+                app.handle().clone(),
+                app.state::<db::DbPool>().inner().clone(),
+                clusters.clone(),
+                runs.clone(),
+            ));
+            app.manage(runs);
             app.manage(clusters);
             app.manage(watches);
             let monitor = server::monitor::SharedServerMonitor::default();
@@ -301,7 +336,6 @@ pub fn run() {
             app.manage(tunnel::SharedTunnelManager::default());
             app.manage(runtime::shell::SharedShellManager::default());
             app.manage(runtime::SharedStreamRegistry::default());
-            app.manage(pipeline::SharedPipelineRegistry::default());
             Ok(())
         })
         .on_window_event(|window, event| {

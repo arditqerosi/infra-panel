@@ -1,76 +1,20 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "@/api";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { ImageScanCard } from "@/components/ImageScanCard";
+import { SecurityCheckCard } from "@/components/SecurityCheckCard";
 import { SignInKeysCard } from "@/components/SignInKeysCard";
 import { Spinner } from "@/components/Spinner";
 import { Notice, SectionTitle, td, th } from "@/components/infra/bits";
 import { formatTime } from "@/lib/format";
-import type { SecurityFinding, SignIns } from "@/types";
-
-const LEVELS: Record<SecurityFinding["level"], { name: string; className: string }> = {
-  bad: { name: "Fix this", className: "bg-badbg text-badink" },
-  warning: { name: "Look at this", className: "bg-warnbg text-warnink" },
-  unknown: { name: "Not known", className: "bg-well text-muted" },
-  fine: { name: "Fine", className: "bg-finebg text-fineink" },
-};
+import type { SignIns } from "@/types";
 
 const SHOWN = 10;
 
 /** The log of a server has its own way to write a time. */
 function logTime(text: string): string {
   return /^\d{4}-/.test(text) ? formatTime(text.replace(/([+-]\d\d)(\d\d)$/, "$1:$2")) : text;
-}
-
-function CheckCard({ serverId }: { serverId: string }) {
-  const [findings, setFindings] = useState<SecurityFinding[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  const load = useCallback(async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      setFindings(await api.securityCheck(serverId));
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setBusy(false);
-    }
-  }, [serverId]);
-
-  useEffect(() => {
-    load();
-  }, [load]);
-
-  return (
-    <Card className="p-5">
-      <SectionTitle
-        right={
-          <Button size="sm" variant="secondary" loading={busy} onClick={load}>
-            Check again
-          </Button>
-        }
-      >
-        Security check
-      </SectionTitle>
-      {error && <Notice kind="error">{error}</Notice>}
-      {!findings && !error && <Spinner />}
-      <ul className="flex flex-col gap-3">
-        {findings?.map((finding) => (
-          <li key={finding.title} className="flex flex-wrap items-start gap-x-4 gap-y-1">
-            <span className={`w-28 shrink-0 rounded-full px-2.5 py-1 text-center text-xs font-semibold ${LEVELS[finding.level].className}`}>{LEVELS[finding.level].name}</span>
-            <div className="min-w-0 flex-[1_1_16rem]">
-              <p className="text-sm font-medium text-ink">{finding.title}</p>
-              <p className="text-sm text-muted">{finding.detail}</p>
-            </div>
-          </li>
-        ))}
-      </ul>
-      <p className="mt-4 text-xs text-muted">Only reads, and changes nothing on the server.</p>
-    </Card>
-  );
 }
 
 function SignInsCard({ serverId }: { serverId: string }) {
@@ -158,10 +102,10 @@ function SignInsCard({ serverId }: { serverId: string }) {
 export function SecurityPanel({ serverId, username }: { serverId: string; username: string }) {
   return (
     <div className="flex flex-col gap-4">
-      <CheckCard serverId={serverId} />
+      <SecurityCheckCard id={serverId} check={api.securityCheck} note="Only reads, and changes nothing on the server." />
       <SignInKeysCard serverId={serverId} username={username} />
       <SignInsCard serverId={serverId} />
-      <ImageScanCard serverId={serverId} />
+      <ImageScanCard scan={(session) => api.scanImages(serverId, session)} empty="No container runs on this server." where="on the server, for the images of running containers" />
     </div>
   );
 }

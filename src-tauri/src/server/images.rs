@@ -7,6 +7,7 @@ use crate::error::{map_err, CmdResult};
 use crate::runtime::SharedStreamRegistry;
 use crate::server::service;
 use crate::ssh::{shell_quote, SshSession};
+use base64::Engine;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
 use tokio_util::sync::CancellationToken;
@@ -162,20 +163,101 @@ pub struct ImageScan {
     pub error: Option<String>,
 }
 
+pub(crate) struct WantedImage {
+    pub pull: String,
+    pub name: String,
+    /// It is in the registry that the cluster's saved login is for.
+    pub saved_login: bool,
+}
+
+/// Which images to scan.
+pub(crate) enum Source {
+    /// Those of the server's own running containers.
+    Containers,
+    /// Those of a cluster. `folder` is a private one on the server, made by `prepare`.
+    Images { list: Vec<WantedImage>, folder: String },
+}
+
+/// An image name goes into a shell script on the server, and to `docker` as an argument.
+fn is_image_name(name: &str) -> bool {
+    name.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || "._-/:@".contains(c))
+}
+
+/// Makes the folder for a scan of a cluster's images. The login goes in through the input, never
+/// on the command line, where every user of the server could read it.
+async fn prepare(session: &SshSession, login: Option<&(String, String, String)>) -> Result<String, String> {
+    let settings = login.map_or("{}".to_string(), |(registry, user, token)| {
+        let auth = base64::engine::general_purpose::STANDARD.encode(format!("{user}:{token}"));
+        serde_json::json!({ "auths": { registry: { "auth": auth } } }).to_string()
+    });
+    let script = "command -v docker >/dev/null 2>&1 || { echo 'This server has no Docker, which the scan runs in.' >&2; exit 1; }
+umask 077; folder=$(mktemp -d /tmp/panel-scan.XXXXXXXX) || exit 1; cat > \"$folder/config.json\" && echo \"$folder\"";
+    let output = session.execute_with_input(&format!("sh -c {}", shell_quote(script)), settings.as_bytes()).await.map_err(map_err)?;
+    let folder = output.stdout.trim().to_string();
+    if output.status != 0 || !folder.starts_with("/tmp/panel-scan.") {
+        return Err(output.stderr.trim().to_string());
+    }
+    Ok(folder)
+}
+
+/// `login`: registry, user and token for the images marked `saved_login`.
+pub(crate) async fn scan_list(
+    session: &SshSession,
+    images: Vec<WantedImage>,
+    login: Option<(String, String, String)>,
+    cancel: CancellationToken,
+    say: impl FnMut(String) + Send,
+) -> Result<Vec<ImageScan>, String> {
+    let list: Vec<WantedImage> = images.into_iter().filter(|i| is_image_name(&i.pull) && is_image_name(&i.name)).collect();
+    if list.is_empty() {
+        return Ok(Vec::new());
+    }
+    let folder = prepare(session, login.as_ref()).await?;
+    let result = scan(session, &Source::Images { list, folder: folder.clone() }, cancel, say).await;
+    // The script removes it, unless it never started.
+    let _ = session.execute_full(&format!("rm -rf {}", shell_quote(&folder))).await;
+    result
+}
+
 /// The scanner gets a copy of each image and nothing else of the server. When it ends, also
 /// because the connection did, everything it brought is removed again. `--init` passes the signal
-/// of a closed connection on: the first process of a container ignores it.
-fn scan_command() -> String {
+/// of a closed connection on: the first process of a container ignores it. `kill 0` ends the loop first,
+/// or it could start the next container, and with it the volume, after they were removed.
+fn scan_command(source: &Source) -> String {
     let template = format!(
         "{{{{range .}}}}{{{{range .Vulnerabilities}}}}{FOUND}{{{{.Severity}}}}|{{{{.VulnerabilityID}}}}|{{{{.PkgName}}}}|{{{{.InstalledVersion}}}}|{{{{.FixedVersion}}}}|{{{{.Title}}}}{{{{\"\\n\"}}}}{{{{end}}}}{{{{end}}}}"
     );
+    // `fetch` gets an image that is not on the server, `drop` removes it again.
+    let (images, fetch, drop, folder) = match source {
+        Source::Containers => (
+            r#"ids=$(docker ps -q) || exit 1
+[ -n "$ids" ] || exit 0
+images=$(docker inspect --format '{{.Image}} own {{.Config.Image}}' $ids | sort -u -k 1,1)"#
+                .to_string(),
+            ":",
+            ":",
+            String::new(),
+        ),
+        Source::Images { list, folder } => {
+            let lines: Vec<String> = list
+                .iter()
+                .map(|i| format!("{} {} {}", i.pull, if i.saved_login { "saved" } else { "own" }, i.name))
+                .collect();
+            (
+                format!("images={}", shell_quote(&lines.join("\n"))),
+                r#"docker image inspect "$id" >/dev/null 2>&1 || { echo "$id" > "$folder/pulled"; if [ "$login" = saved ]; then DOCKER_CONFIG=$folder docker pull -q "$id"; else docker pull -q "$id"; fi >/dev/null; }"#,
+                r#"[ ! -s "$folder/pulled" ] || { docker rmi "$(cat "$folder/pulled")" >/dev/null 2>&1; : > "$folder/pulled"; }"#,
+                shell_quote(folder),
+            )
+        }
+    };
     let script = format!(
         r#"scan=panel-scan-$$
-ids=$(docker ps -q) || exit 1
-[ -n "$ids" ] || exit 0
-images=$(docker inspect --format '{{{{.Image}}}} {{{{.Config.Image}}}}' $ids | sort -u -k 1,1)
+folder={folder}
+{images}
 docker image inspect {SCANNER} >/dev/null 2>&1 && kept=1 || kept=
-clean() {{ trap '' HUP INT TERM; docker rm -f $scan; docker volume rm -f $scan; [ -n "$kept" ] || docker rmi {SCANNER}; }}
+clean() {{ trap '' HUP INT TERM; kill 0; for try in 1 2 3 4 5 6 7 8 9 10; do docker rm -f $scan; docker volume rm -f $scan && break; sleep 1; done; [ -n "$kept" ] || docker rmi {SCANNER}; [ -z "$folder" ] || {{ {drop}; rm -rf "$folder"; }}; }}
 trap 'clean >/dev/null 2>&1' EXIT
 trap 'exit 1' HUP INT TERM
 echo 'Downloading the scanner...'
@@ -183,12 +265,14 @@ docker pull -q {SCANNER} >/dev/null || exit 1
 docker volume create $scan >/dev/null || exit 1
 free=$(docker run --rm --name $scan -v $scan:/scan --entrypoint df {SCANNER} -Pk /scan | awk 'NR == 2 {{ print $4 }}')
 if [ "${{free:-0}}" -lt {SCAN_SPACE_KB} ]; then echo '{FAILED}The scan needs 3 GB of free disk space for a moment.'; exit 0; fi
-echo "$images" | while read -r id name; do
+echo "$images" | while read -r id login name; do
   echo "{IMAGE}$name"
+  {{ {fetch}; }} || {{ echo '{FAILED}The server could not download this image.'; {drop}; continue; }}
   docker save "$id" | docker run --rm -i --init --name $scan --network none -v $scan:/scan --entrypoint sh {SCANNER} -c 'cat > /scan/image.tar' \
     && docker run --rm --init --name $scan --cap-drop ALL --security-opt no-new-privileges -v $scan:/scan {SCANNER} image --input /scan/image.tar --cache-dir /scan/cache \
       --scanners vuln --severity HIGH,CRITICAL --timeout 10m --disable-telemetry --skip-version-check --quiet --format template --template {} </dev/null \
     || echo '{FAILED}This image could not be scanned.'
+  {drop}
 done
 exit 0"#,
         shell_quote(&template)
@@ -241,13 +325,14 @@ fn read_scan(output: &str) -> Vec<ImageScan> {
 
 pub(crate) async fn scan(
     session: &SshSession,
+    source: &Source,
     cancel: CancellationToken,
     mut say: impl FnMut(String) + Send,
 ) -> Result<Vec<ImageScan>, String> {
     let mut output = String::new();
     let status = session
         .execute_streaming_until(
-            &scan_command(),
+            &scan_command(source),
             |text| {
                 output.push_str(&text);
                 if let Some((_, name)) = text.rsplit_once(IMAGE) {
@@ -282,7 +367,7 @@ pub async fn scan_images(
     let event = format!("scan-{session_id}");
     let result = async {
         let session = service::ssh_session_long_lived(&server).await?;
-        scan(&session, cancel, |text| {
+        scan(&session, &Source::Containers, cancel, |text| {
             let _ = app.emit(&event, text);
         })
         .await
@@ -305,6 +390,14 @@ mod tests {
         ));
         assert_eq!(found.space.len(), 2);
         assert_eq!(found.unused.iter().map(|i| i.name.as_deref()).collect::<Vec<_>>(), vec![None, Some("redis:7")]);
+    }
+
+    #[test]
+    fn an_image_name_cannot_leave_the_script() {
+        assert!(is_image_name("ghcr.io:443/acme/app_1@sha256:ab"));
+        for name in ["", "-v", "a b", "a'b", "a$(id)", "a\nb"] {
+            assert!(!is_image_name(name), "{name}");
+        }
     }
 
     #[test]

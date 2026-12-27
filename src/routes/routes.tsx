@@ -20,6 +20,8 @@ import {
   AlertsTab,
   DeployTab,
   TunnelsTab,
+  VolumesTab,
+  SecurityTab,
   ConfigTab,
   DataTab,
   TerminalTab,
@@ -42,7 +44,9 @@ export function Routers() {
         <Route index element={<OverviewTab />} />
         <Route path="workloads" element={<WorkloadsTab />} />
         <Route path="metrics" element={<MetricsTab />} />
+        <Route path="volumes" element={<VolumesTab />} />
         <Route path="alerts" element={<AlertsTab />} />
+        <Route path="security" element={<SecurityTab />} />
         <Route path="deploy" element={<DeployTab />} />
         <Route path="tunnels" element={<TunnelsTab />} />
         <Route path="config" element={<ConfigTab />} />

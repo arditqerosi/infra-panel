@@ -54,7 +54,7 @@ async fn between(source: &SshSession, target: &SshSession, project_id: &str, bac
 }
 
 /// The folder and the file in it are for this user only: they hold everything in the database.
-async fn private_file(path: &Path) -> std::io::Result<tokio::fs::File> {
+pub(super) async fn private_file(path: &Path) -> std::io::Result<tokio::fs::File> {
     let mut folder = tokio::fs::DirBuilder::new();
     folder.recursive(true);
     let mut file = tokio::fs::OpenOptions::new();
@@ -70,14 +70,18 @@ async fn private_file(path: &Path) -> std::io::Result<tokio::fs::File> {
     file.open(path).await
 }
 
-fn part(path: &Path) -> PathBuf {
+pub(super) fn part(path: &Path) -> PathBuf {
     path.with_file_name(format!("{}.part", path.file_name().unwrap_or_default().to_string_lossy()))
 }
 
 impl Place {
     /// `None` = the project's backups are not copied.
     pub async fn open(pool: &DbPool, local_root: &Path, project: &Project) -> Result<Option<Self>, String> {
-        match project.backup_copy_to.as_deref() {
+        Self::of(pool, local_root, project.backup_copy_to.as_deref()).await
+    }
+
+    pub async fn of(pool: &DbPool, local_root: &Path, copy_to: Option<&str>) -> Result<Option<Self>, String> {
+        match copy_to {
             None => Ok(None),
             Some(THIS_COMPUTER) => Ok(Some(Place::Local(local_root.to_path_buf()))),
             Some(server_id) => {
@@ -156,31 +160,57 @@ impl Place {
         let missing: Vec<Backup> = service::list(source, project_id)
             .await?
             .into_iter()
-            .filter(|b| matches!(b.reason.as_str(), "manual" | "schedule") && !copies.iter().any(|c| c.same_as(b)))
+            .filter(|b| to_copy(b, &copies))
             .collect();
         for backup in &missing {
             self.put(source, project_id, backup)
                 .await
                 .map_err(|e| format!("{} ({}): {e}", backup.database, backup.service))?;
         }
-        for old in too_many(&self.list(project_id).await?) {
-            // Too many old copies are no reason to fail.
-            let _ = self.delete(project_id, &old.service, &old.database, &old.file).await;
-        }
+        self.thin_out(project_id).await;
         Ok(missing.len())
+    }
+
+    /// The same for backups that are made on this computer, as those of a cluster are.
+    pub(super) async fn sync_from_here(&self, root: &Path, id: &str) -> Result<(), String> {
+        let Place::Remote(target) = self else { return Ok(()) };
+        let (here, copies) = (Place::Local(root.to_path_buf()), self.list(id).await?);
+        for backup in here.list(id).await?.iter().filter(|b| to_copy(b, &copies)) {
+            here.bring_back(target, id, backup).await.map_err(|e| format!("{} ({}): {e}", backup.database, backup.service))?;
+        }
+        self.thin_out(id).await;
+        Ok(())
+    }
+
+    pub(super) async fn bring_here(&self, root: &Path, id: &str, backup: &Backup) -> Result<(), String> {
+        match self {
+            Place::Remote(source) => Place::Local(root.to_path_buf()).put(source, id, backup).await,
+            Place::Local(_) => Ok(()),
+        }
+    }
+
+    pub(super) async fn thin_out(&self, id: &str) {
+        for old in too_many(&self.list(id).await.unwrap_or_default(), "schedule", KEEP_COPIES) {
+            // Too many old copies are no reason to fail.
+            let _ = self.delete(id, &old.service, &old.database, &old.file).await;
+        }
     }
 }
 
-/// Scheduled copies beyond the newest of each database. `copies` is newest first.
-fn too_many(copies: &[Backup]) -> Vec<&Backup> {
+fn to_copy(backup: &Backup, copies: &[Backup]) -> bool {
+    matches!(backup.reason.as_str(), "manual" | "schedule") && !copies.iter().any(|copy| copy.same_as(backup))
+}
+
+/// Those of one reason beyond the newest of each database. `copies` is newest first.
+pub(super) fn too_many<'a>(copies: &'a [Backup], reason: &str, keep: usize) -> Vec<&'a Backup> {
     let mut seen: std::collections::HashMap<(&str, &str), usize> = Default::default();
     copies
         .iter()
-        .filter(|b| b.reason == "schedule")
+        .filter(|b| b.reason == reason)
         .filter(|b| {
             let count = seen.entry((&b.service, &b.database)).or_default();
             *count += 1;
-            *count > KEEP_COPIES
+            *count > keep
         })
         .collect()
 }
@@ -245,7 +275,7 @@ mod tests {
         let mut files: Vec<String> = (1..=31).map(|day| format!("202612{day:02}T030000000Z-schedule.dump")).collect();
         files.extend((1..=31).map(|day| format!("202611{:02}T030000000Z-manual.dump", day.min(30))));
         let copies = listed(&files.iter().map(String::as_str).collect::<Vec<_>>());
-        let old: Vec<_> = too_many(&copies).iter().map(|b| b.file.clone()).collect();
+        let old: Vec<_> = too_many(&copies, "schedule", KEEP_COPIES).iter().map(|b| b.file.clone()).collect();
         assert_eq!(old, vec!["20261201T030000000Z-schedule.dump"]);
     }
 

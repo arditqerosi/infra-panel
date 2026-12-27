@@ -4,7 +4,7 @@ import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { TextField } from "@/components/TextField";
 import { Notice } from "@/components/infra/bits";
-import type { Limits } from "@/types";
+import type { Limits, LimitsOwner } from "@/types";
 
 const FIELDS = [
   ["disk", "Disk %"],
@@ -14,24 +14,24 @@ const FIELDS = [
 
 type Form = Record<keyof Limits, string>;
 
-/** From how much use on a server is worth a notification. */
-export function ServerLimits({ serverId }: { serverId: string }) {
+/** From how much use on a server, or on a node of a cluster, is worth a notification. */
+export function UsageLimits({ owner, id }: { owner: LimitsOwner; id: string }) {
   const [form, setForm] = useState<Form | null>(null);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     api
-      .serverLimits(serverId)
+      .limits(owner, id)
       .then((limits) => setForm({ cpu: `${limits.cpu ?? ""}`, memory: `${limits.memory ?? ""}`, disk: `${limits.disk ?? ""}` }))
       .catch((e) => setError(String(e)));
-  }, [serverId]);
+  }, [owner, id]);
 
   async function save(values: Form) {
     const limit = (text: string) => (text.trim() ? Number(text) : null);
     setError(null);
     try {
-      await api.setServerLimits(serverId, { cpu: limit(values.cpu), memory: limit(values.memory), disk: limit(values.disk) });
+      await api.setLimits(owner, id, { cpu: limit(values.cpu), memory: limit(values.memory), disk: limit(values.disk) });
       setSaved(true);
     } catch (e) {
       setError(String(e));
@@ -41,7 +41,7 @@ export function ServerLimits({ serverId }: { serverId: string }) {
   return (
     <Card className="p-5">
       <h3 className="mb-1 text-lg font-semibold text-ink">Notify me from</h3>
-      <p className="mb-4 text-sm text-muted">Empty = never. CPU and memory must stay over the limit for 5 minutes. Only while Watch is on.</p>
+      <p className="mb-4 text-sm text-muted">{owner === "cluster" && "Counts for each node; the disk limit also for each volume. "}Empty = never. CPU and memory must stay over the limit for 5 minutes. Only while Watch is on.</p>
       {error && (
         <div className="mb-3">
           <Notice kind="error">{error}</Notice>

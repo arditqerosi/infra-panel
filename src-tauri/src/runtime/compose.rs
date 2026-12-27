@@ -384,6 +384,7 @@ impl Runtime for ComposeRuntime {
             at: chrono::Utc::now().to_rfc3339(),
             nodes: vec![parse_host(&self.server.name, &host)],
             instances: parse_stats(&stats, &containers),
+            volumes: Vec::new(),
             error: None,
         })
     }

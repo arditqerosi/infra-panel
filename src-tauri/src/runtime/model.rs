@@ -85,11 +85,19 @@ pub struct EventInfo {
 pub struct NodeInfo {
     pub name: String,
     pub ready: bool,
+    /// What it is short of: `memory`, `disk`, `processes`.
+    pub pressure: Vec<String>,
     pub schedulable: bool,
     pub roles: Vec<String>,
     pub version: String,
     pub cpu_capacity_m: Option<i64>,
     pub mem_capacity: Option<i64>,
+    /// What its pods asked for. Kubernetes places pods by this, not by what they use.
+    pub cpu_requested_m: i64,
+    pub mem_requested: i64,
+    /// `key=value: effect`; a pod must tolerate it to run there.
+    pub taints: Vec<String>,
+    pub system: String,
     pub pods: i32,
     pub created_at: Option<String>,
 }
@@ -110,7 +118,19 @@ pub struct MetricsSnapshot {
     pub at: String,
     pub nodes: Vec<NodeUsage>,
     pub instances: Vec<InstanceUsage>,
+    pub volumes: Vec<VolumeUsage>,
     pub error: Option<String>,
+}
+
+/// A claim that a running pod mounts.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct VolumeUsage {
+    pub namespace: String,
+    pub claim: String,
+    pub used: i64,
+    pub capacity: i64,
+    /// It lies on the node's own disk, so these are the node's figures.
+    pub on_node_disk: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]

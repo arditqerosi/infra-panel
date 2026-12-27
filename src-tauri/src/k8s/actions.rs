@@ -137,6 +137,15 @@ pub async fn rerun_job(client: &Client, namespace: &str, name: &str) -> Result<(
         .map_err(|e| err("Create job", name, e))
 }
 
+/// A paused CronJob starts nothing. What runs already goes on.
+pub async fn suspend_cronjob(client: &Client, namespace: &str, name: &str, suspend: bool) -> Result<(), String> {
+    Api::<CronJob>::namespaced(client.clone(), namespace)
+        .patch(name, &PatchParams::default(), &Patch::Merge(json!({ "spec": { "suspend": suspend } })))
+        .await
+        .map(|_| ())
+        .map_err(|e| err(if suspend { "Pause" } else { "Resume" }, name, e))
+}
+
 /// Runs a CronJob once, now: the same as `kubectl create job --from=cronjob/<name>`.
 pub async fn trigger_cronjob(client: &Client, namespace: &str, name: &str) -> Result<String, String> {
     let cronjob = Api::<CronJob>::namespaced(client.clone(), namespace)

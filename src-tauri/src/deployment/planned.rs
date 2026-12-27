@@ -10,7 +10,7 @@ use sqlx::FromRow;
 use std::collections::HashMap;
 use tauri::{AppHandle, State};
 
-const EVERY: std::time::Duration = std::time::Duration::from_secs(20);
+pub(crate) const EVERY: std::time::Duration = std::time::Duration::from_secs(20);
 /// A night deploy must not run at ten in the morning because the computer slept.
 const LATE_MINUTES: i64 = 15;
 
@@ -33,13 +33,13 @@ pub async fn migrate(pool: &DbPool) -> anyhow::Result<()> {
 }
 
 #[derive(Debug, PartialEq)]
-enum Due {
+pub(crate) enum Due {
     Later,
     Now,
     Missed,
 }
 
-fn due(at: DateTime<Utc>, now: DateTime<Utc>) -> Due {
+pub(crate) fn due(at: DateTime<Utc>, now: DateTime<Utc>) -> Due {
     if now < at {
         Due::Later
     } else if now - at <= Duration::minutes(LATE_MINUTES) {
@@ -95,6 +95,14 @@ pub async fn list_planned_deploys(pool: State<'_, DbPool>) -> CmdResult<Vec<Plan
     sqlx::query_as("SELECT * FROM planned_deploys").fetch_all(pool.inner()).await.map_err(map_err)
 }
 
+pub(crate) fn future(at: &str) -> Result<String, String> {
+    let time = DateTime::parse_from_rfc3339(at).map_err(|_| "Not a time")?.with_timezone(&Utc);
+    if time <= Utc::now() {
+        return Err("Choose a time in the future".to_string());
+    }
+    Ok(time.to_rfc3339())
+}
+
 /// Without a time the plan is dropped.
 #[tauri::command]
 pub async fn plan_deploy(pool: State<'_, DbPool>, project_id: String, at: Option<String>) -> CmdResult<()> {
@@ -106,13 +114,9 @@ pub async fn plan_deploy(pool: State<'_, DbPool>, project_id: String, at: Option
             .map_err(map_err)?;
         return Ok(());
     };
-    let time = DateTime::parse_from_rfc3339(&at).map_err(|_| "Not a time")?.with_timezone(&Utc);
-    if time <= Utc::now() {
-        return Err("Choose a time in the future".to_string());
-    }
     sqlx::query("INSERT INTO planned_deploys (project_id, at) VALUES (?, ?) ON CONFLICT(project_id) DO UPDATE SET at = excluded.at")
         .bind(&project_id)
-        .bind(time.to_rfc3339())
+        .bind(future(&at)?)
         .execute(pool.inner())
         .await
         .map_err(map_err)?;

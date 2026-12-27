@@ -17,7 +17,7 @@ const ANSWER_WITHIN: Duration = Duration::from_secs(90);
 const OLD_LISTS_DAYS: i64 = 7;
 
 /// Services that must not be open to everybody.
-const PRIVATE_PORTS: &[(u16, &str)] = &[
+pub(crate) const PRIVATE_PORTS: &[(u16, &str)] = &[
     (1433, "SQL Server"),
     (2375, "Docker without a password"),
     (2379, "etcd"),
@@ -49,10 +49,12 @@ pub struct Finding {
     pub level: Level,
     pub title: String,
     pub detail: String,
+    /// What it is about, one by one.
+    pub items: Vec<String>,
 }
 
 fn finding(level: Level, title: &str, detail: impl Into<String>) -> Finding {
-    Finding { level, title: title.to_string(), detail: detail.into() }
+    Finding { level, title: title.to_string(), detail: detail.into(), items: Vec::new() }
 }
 
 /// Runs what follows as root when the user may do that without a password.
@@ -86,8 +88,11 @@ exit 0"#
     format!("sh -c {}", shell_quote(&script))
 }
 
+/// The title of the finding about them.
+pub(crate) const UPDATES: &str = "System updates";
+
 fn updates(text: &str) -> Finding {
-    const TITLE: &str = "System updates";
+    const TITLE: &str = UPDATES;
     let mut lines = text.lines().map(str::trim).filter(|l| !l.is_empty());
     let Some(manager) = lines.next() else {
         return finding(Level::Unknown, TITLE, "The package manager of this system is not known to the app.");

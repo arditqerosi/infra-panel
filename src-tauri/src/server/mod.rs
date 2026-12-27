@@ -4,7 +4,6 @@ pub use files::*;
 pub mod commands;
 pub mod container_history;
 pub mod images;
-pub mod limits;
 pub mod logs;
 pub mod model;
 pub mod monitor;

@@ -2,7 +2,7 @@
 //! computer slept is made up for as soon as it is awake.
 
 use super::commands::{copies_folder, copy, deploying, open, NO_DATABASE};
-use super::service::{self, Busy, Reason};
+use super::service::{self, Backup, Busy, Database, Reason};
 use crate::audit;
 use crate::db::DbPool;
 use crate::error::map_err;
@@ -13,7 +13,7 @@ use serde::Serialize;
 use sqlx::FromRow;
 use tauri::AppHandle;
 
-const EVERY: std::time::Duration = std::time::Duration::from_secs(60);
+pub(super) const EVERY: std::time::Duration = std::time::Duration::from_secs(60);
 
 fn retry_after() -> Duration {
     Duration::minutes(30)
@@ -95,6 +95,28 @@ fn is_due(state: &ScheduleState, slot: DateTime<Utc>, now: DateTime<Utc>) -> boo
         && time(&state.tried_at).is_none_or(|at| at < slot || now - at >= retry_after())
 }
 
+/// The time that a backup is due for now.
+pub(super) fn due(state: &ScheduleState, schedule: &str, hour: i64) -> Option<DateTime<Utc>> {
+    let slot = last_slot(Local::now().naive_local(), schedule, hour);
+    // `None` is the hour that is skipped when summer time starts.
+    let slot = Local.from_local_datetime(&slot).earliest()?.with_timezone(&Utc);
+    is_due(state, slot, Utc::now()).then_some(slot)
+}
+
+/// A failure is told once per time, not at every new try.
+pub(super) fn is_first_try(state: &ScheduleState, slot: DateTime<Utc>) -> bool {
+    time(&state.tried_at).is_none_or(|at| at < slot)
+}
+
+pub(super) fn is_made(backups: &[Backup], database: &Database, slot: DateTime<Utc>) -> bool {
+    backups.iter().any(|b| {
+        b.reason == "schedule"
+            && b.service == database.service
+            && b.database == database.name
+            && time(&Some(b.at.clone())).is_some_and(|at| at >= slot)
+    })
+}
+
 /// Backs up each database that has no backup of this slot yet, so that a second try does not push
 /// out older backups, and then copies.
 async fn make(app: &AppHandle, pool: &DbPool, project_id: &str, slot: DateTime<Utc>) -> Result<(), String> {
@@ -105,13 +127,7 @@ async fn make(app: &AppHandle, pool: &DbPool, project_id: &str, slot: DateTime<U
     }
     let made = service::list(&session, project_id).await?;
     for database in &databases {
-        let fresh = made.iter().any(|b| {
-            b.reason == "schedule"
-                && b.service == database.service
-                && b.database == database.name
-                && time(&Some(b.at.clone())).is_some_and(|at| at >= slot)
-        });
-        if !fresh {
+        if !is_made(&made, database, slot) {
             service::dump(&session, project_id, database, Reason::Schedule).await?;
             service::thin_out(&session, project_id, database, Reason::Schedule).await;
         }
@@ -125,12 +141,7 @@ async fn run_if_due(app: &AppHandle, pool: &DbPool, project: &Project) -> Result
         // An imported project: its schedule starts here.
         return start_from_now(pool, &project.id).await;
     };
-    let slot = last_slot(Local::now().naive_local(), schedule, project.backup_hour);
-    // `None` is the hour that is skipped when summer time starts.
-    let Some(slot) = Local.from_local_datetime(&slot).earliest().map(|at| at.with_timezone(&Utc)) else { return Ok(()) };
-    if !is_due(&state, slot, Utc::now()) {
-        return Ok(());
-    }
+    let Some(slot) = due(&state, schedule, project.backup_hour) else { return Ok(()) };
     // Something else works on the databases: the next look tries again.
     let Ok(_busy) = Busy::start(&project.id) else { return Ok(()) };
     if deploying(pool, &project.id).await? {
@@ -147,9 +158,7 @@ async fn run_if_due(app: &AppHandle, pool: &DbPool, project: &Project) -> Result
         .execute(pool)
         .await
         .map_err(map_err)?;
-    // Told once per time, not at every new try.
-    let first_try = time(&state.tried_at).is_none_or(|at| at < slot);
-    if let (Err(e), true) = (&result, first_try) {
+    if let (Err(e), true) = (&result, is_first_try(&state, slot)) {
         notify::send(app, &format!("{}: scheduled backup failed", project.name), e);
     }
     Ok(())

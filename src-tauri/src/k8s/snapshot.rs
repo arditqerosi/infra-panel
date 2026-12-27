@@ -209,6 +209,21 @@ fn instance(pod: &Pod) -> Instance {
     }
 }
 
+/// The sum of the requests of the pods on a node that have not ended.
+fn requested(pods: &[Arc<Pod>], node: &str, key: &str, read: fn(&str) -> Option<i64>) -> i64 {
+    let of = |c: &k8s_openapi::api::core::v1::Container| c.resources.as_ref()?.requests.as_ref()?.get(key).and_then(|q| read(&q.0));
+    pods.iter()
+        .filter(|p| !matches!(p.status.as_ref().and_then(|s| s.phase.as_deref()), Some("Succeeded" | "Failed")))
+        .filter_map(|p| p.spec.as_ref().filter(|s| s.node_name.as_deref() == Some(node)))
+        .map(|spec| {
+            let run: i64 = spec.containers.iter().filter_map(of).sum();
+            // They run before the others, so only a bigger one counts.
+            let start = spec.init_containers.iter().flatten().filter_map(of).max().unwrap_or(0);
+            run.max(start)
+        })
+        .sum()
+}
+
 /// The id of the workload a pod belongs to.
 pub fn pod_workload_id(pod: &Pod, replicasets: &HashMap<(String, String), String>) -> String {
     let namespace = ns(&pod.metadata);
@@ -227,6 +242,10 @@ pub fn pod_workload_id(pod: &Pod, replicasets: &HashMap<(String, String), String
         }
     }
     workload_id("Pod", &namespace, &name(&pod.metadata))
+}
+
+pub fn replicaset_revision(set: &ReplicaSet) -> Option<i64> {
+    set.metadata.annotations.as_ref()?.get("deployment.kubernetes.io/revision")?.parse().ok()
 }
 
 /// `(namespace, replica set)` → the Deployment that owns it.
@@ -600,6 +619,19 @@ pub fn build(inputs: &Inputs, namespaces: Option<&[String]>, errors: Vec<String>
                 ready: status
                     .and_then(|s| s.conditions.as_ref())
                     .is_some_and(|c| c.iter().any(|c| c.type_ == "Ready" && c.status == "True")),
+                pressure: status
+                    .and_then(|s| s.conditions.as_ref())
+                    .into_iter()
+                    .flatten()
+                    .filter(|c| c.status == "True")
+                    .filter_map(|c| match c.type_.as_str() {
+                        "MemoryPressure" => Some("memory"),
+                        "DiskPressure" => Some("disk"),
+                        "PIDPressure" => Some("processes"),
+                        _ => None,
+                    })
+                    .map(str::to_string)
+                    .collect(),
                 schedulable: !n.spec.as_ref().and_then(|s| s.unschedulable).unwrap_or(false),
                 roles,
                 version: status
@@ -612,6 +644,18 @@ pub fn build(inputs: &Inputs, namespaces: Option<&[String]>, errors: Vec<String>
                 mem_capacity: capacity
                     .and_then(|c| c.get("memory"))
                     .and_then(|q| quantity::bytes(&q.0)),
+                cpu_requested_m: requested(&inputs.pods, &node_name, "cpu", quantity::cpu_millis),
+                mem_requested: requested(&inputs.pods, &node_name, "memory", quantity::bytes),
+                taints: n
+                    .spec
+                    .iter()
+                    .flat_map(|s| s.taints.iter().flatten())
+                    .map(|t| match &t.value {
+                        Some(value) => format!("{}={value}: {}", t.key, t.effect),
+                        None => format!("{}: {}", t.key, t.effect),
+                    })
+                    .collect(),
+                system: status.and_then(|s| s.node_info.as_ref()).map(|i| format!("{}, kernel {}", i.os_image, i.kernel_version)).unwrap_or_default(),
                 pods: pods_per_node.get(&node_name).copied().unwrap_or(0),
                 created_at: time(&n.metadata.creation_timestamp),
                 name: node_name,

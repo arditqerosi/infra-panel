@@ -6,7 +6,8 @@ import { Spinner } from "@/components/Spinner";
 import { Chart } from "@/components/infra/Chart";
 import { Notice } from "@/components/infra/bits";
 import { ContainerHistory } from "@/components/ContainerHistory";
-import { ServerLimits } from "@/components/ServerLimits";
+import { UsageLimits } from "@/components/UsageLimits";
+import { fullIn } from "@/lib/format";
 import type { Series } from "@/types";
 
 const RANGES = [
@@ -67,7 +68,7 @@ export function ServerHistory({ serverId, monitored }: { serverId: string; monit
       {daysLeft != null && (
         <div className="mt-3">
           <Notice kind={daysLeft < 14 ? "warning" : "info"}>
-            {daysLeft < 1 ? "The disk is full in less than a day" : `The disk is full in about ${Math.floor(daysLeft)} ${daysLeft < 2 ? "day" : "days"}`}
+            The disk is {fullIn(daysLeft)}
             {" if it goes on growing as in the last week."}
           </Notice>
         </div>
@@ -75,7 +76,7 @@ export function ServerHistory({ serverId, monitored }: { serverId: string; monit
       <p className="mt-3 text-xs text-muted">Measured every minute while the app runs, kept for 30 days. A gap means that it was not measured.</p>
       <div className="mt-8 flex flex-col gap-8">
         <ContainerHistory serverId={serverId} />
-        <ServerLimits serverId={serverId} />
+        <UsageLimits owner="server" id={serverId} />
       </div>
     </div>
   );

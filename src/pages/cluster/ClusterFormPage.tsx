@@ -84,6 +84,7 @@ export function ClusterFormPage() {
     }
   }
 
+  const monitored = form.monitored ?? form.environment === "production";
   const overSsh = form.access_kind === "ssh_tunnel";
 
   return (
@@ -202,6 +203,15 @@ export function ClusterFormPage() {
               {form.read_only ? "Read-only: on" : "Read-only: off"}
             </Button>
             <p className={fieldHint}>A read-only cluster can be looked at; nothing can be changed from here.</p>
+          </div>
+
+          <div>
+            <Button variant="secondary" active={monitored} onClick={() => set("monitored", !monitored)}>
+              {monitored ? "Watch: on" : "Watch: off"}
+            </Button>
+            <p className={fieldHint}>
+              Checks the cluster every minute from the start of the app, and notifies you when something breaks. On for production unless you choose otherwise.
+            </p>
           </div>
 
           {error && <Notice kind="error">{error}</Notice>}

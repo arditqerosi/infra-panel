@@ -15,6 +15,7 @@ use tauri_plugin_opener::OpenerExt;
 #[derive(Debug, Serialize)]
 pub struct BackupList {
     pub databases: Vec<Database>,
+    pub not_covered: Vec<String>,
     /// The backups can be listed even when the containers cannot.
     pub databases_error: Option<String>,
     pub backups: Vec<Backup>,
@@ -39,9 +40,9 @@ pub(super) async fn open(pool: &DbPool, project_id: &str) -> Result<(Project, Ss
 pub async fn list_backups(app: AppHandle, pool: State<'_, DbPool>, project_id: String) -> CmdResult<BackupList> {
     let (project, session) = open(pool.inner(), &project_id).await?;
     let backups = service::list(&session, &project.id).await?;
-    let (databases, databases_error) = match service::databases(&session, &project).await {
-        Ok(databases) => (databases, None),
-        Err(e) => (Vec::new(), Some(e)),
+    let (found, databases_error) = match service::find(&session, &project).await {
+        Ok(found) => (found, None),
+        Err(e) => (Default::default(), Some(e)),
     };
     let copies = match Place::open(pool.inner(), &copies_folder(&app), &project).await {
         Ok(Some(place)) => place.list(&project.id).await,
@@ -53,7 +54,8 @@ pub async fn list_backups(app: AppHandle, pool: State<'_, DbPool>, project_id: S
         Err(e) => (Vec::new(), Some(e)),
     };
     Ok(BackupList {
-        databases,
+        databases: found.databases,
+        not_covered: found.not_covered,
         databases_error,
         backups: merge(backups, copies),
         copies_error,
@@ -61,7 +63,7 @@ pub async fn list_backups(app: AppHandle, pool: State<'_, DbPool>, project_id: S
     })
 }
 
-pub(super) const NO_DATABASE: &str = "No running PostgreSQL, MySQL or MariaDB container was found in this project";
+pub(super) const NO_DATABASE: &str = "No database that can be backed up is running in this project";
 
 pub(super) fn copies_folder(app: &AppHandle) -> PathBuf {
     crate::data_dir(app).join("backups")
@@ -92,7 +94,7 @@ pub async fn backup_now(app: AppHandle, pool: State<'_, DbPool>, project_id: Str
     let _busy = Busy::start(&project_id)?;
     let (project, session) = open(pool.inner(), &project_id).await?;
     let result = async {
-        let databases = service::dump_all(&session, &project, Reason::Manual).await?;
+        let databases = service::dump_all(&session, &project, Reason::Manual).await?.databases;
         if databases.is_empty() {
             return Err(NO_DATABASE.to_string());
         }

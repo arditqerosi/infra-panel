@@ -24,6 +24,9 @@ pub struct Cluster {
     pub profile_path: String,
     /// Comma-separated; empty = every namespace
     pub namespaces: Option<String>,
+    /// Checked in the background from the start of the app.
+    #[serde(default)]
+    pub monitored: bool,
     pub created_at: String,
 }
 
@@ -59,6 +62,8 @@ pub struct SaveCluster {
     pub repo_path: Option<String>,
     pub profile_path: Option<String>,
     pub namespaces: Option<String>,
+    /// Not given = as it was; for a new cluster: only production.
+    pub monitored: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize)]

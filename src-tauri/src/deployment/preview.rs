@@ -38,15 +38,14 @@ pub struct Preview {
 }
 
 /// Only fetches: neither the files nor the containers change.
-fn command(project: &Project) -> String {
-    let branch = shell_quote(&format!("origin/{}", project.branch));
+/// `folder` and `to` as the shell must see them.
+pub(crate) fn command(folder: &str, fetch: &str, to: &str) -> String {
     let log = "git log -n 100 --format='%H%x09%an%x09%aI%x09%s'";
     format!(
-        "cd {} && GIT_TERMINAL_PROMPT=0 git fetch -q origin && {log} HEAD..{branch} -- && echo {SEPARATOR} \
-         && git -c core.quotePath=false diff --name-status HEAD {branch} -- && echo {SEPARATOR} \
-         && {log} {branch}..HEAD -- && echo {SEPARATOR} \
-         && git -c core.quotePath=false status --porcelain --untracked-files=no",
-        project.deploy_path
+        "cd {folder} && GIT_TERMINAL_PROMPT=0 git fetch -q {fetch} && {log} HEAD..{to} -- && echo {SEPARATOR} \
+         && git -c core.quotePath=false diff --name-status HEAD {to} -- && echo {SEPARATOR} \
+         && {log} {to}..HEAD -- && echo {SEPARATOR} \
+         && git -c core.quotePath=false status --porcelain --untracked-files=no"
     )
 }
 
@@ -59,7 +58,7 @@ fn commits(text: &str) -> Vec<Commit> {
         .collect()
 }
 
-fn read(output: &str) -> Preview {
+pub(crate) fn read(output: &str) -> Preview {
     let mut parts = output.split(SEPARATOR);
     let mut next = || parts.next().unwrap_or_default();
     let new = commits(next());
@@ -97,7 +96,8 @@ pub async fn preview_deploy(pool: State<'_, DbPool>, project_id: String) -> CmdR
 }
 
 pub(crate) async fn preview(conn: &crate::ssh::SshConnection, project: &Project) -> Result<Preview, String> {
-    let output = conn.execute_full(&command(project)).await.map_err(map_err)?;
+    let branch = shell_quote(&format!("origin/{}", project.branch));
+    let output = conn.execute_full(&command(&project.deploy_path, "origin", &branch)).await.map_err(map_err)?;
     if output.status != 0 {
         return Err(output.stderr.trim().to_string());
     }

@@ -4,16 +4,10 @@ import { Button } from "@/components/Button";
 import { Spinner } from "@/components/Spinner";
 import { TextField } from "@/components/TextField";
 import { Modal } from "@/components/infra/Modal";
+import { ChangedFiles, Commits, LostCommits, tonight } from "@/components/infra/VersionChanges";
 import { Notice } from "@/components/infra/bits";
 import { formatTime } from "@/lib/format";
-import type { DeployPreview, PreviewCommit, Project } from "@/types";
-
-const CHANGES: Record<string, { name: string; className: string }> = {
-  A: { name: "added", className: "text-fineink" },
-  D: { name: "deleted", className: "text-badink" },
-  M: { name: "changed", className: "text-busyink" },
-  R: { name: "renamed", className: "text-muted" },
-};
+import type { DeployPreview, Project } from "@/types";
 
 interface Props {
   project: Project;
@@ -22,30 +16,6 @@ interface Props {
   onClose: () => void;
   onDeploy: () => void;
   onPlanned: () => void;
-}
-
-function Commits({ commits }: { commits: PreviewCommit[] }) {
-  return (
-    <ul className="flex flex-col gap-1.5 text-sm">
-      {commits.map((commit) => (
-        <li key={commit.hash} className="flex gap-3">
-          <code className="font-mono text-xs leading-5 text-muted">{commit.hash.slice(0, 7)}</code>
-          <span className="min-w-0 flex-1 text-ink">{commit.subject}</span>
-          <span className="text-xs leading-5 text-muted" title={formatTime(commit.at)}>
-            {commit.author}
-          </span>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-/** Tomorrow at three, as the field for a time wants it. */
-function tonight(): string {
-  const at = new Date();
-  at.setDate(at.getDate() + 1);
-  const two = (value: number) => String(value).padStart(2, "0");
-  return `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}T03:00`;
 }
 
 export function DeployPreviewModal({ project, plannedAt, onClose, onDeploy, onPlanned }: Props) {
@@ -78,14 +48,10 @@ export function DeployPreviewModal({ project, plannedAt, onClose, onDeploy, onPl
                 {`These files were edited on the server. The deploy overwrites them:\n${preview.overwritten.join("\n")}`}
               </Notice>
             )}
-            {preview.dropped.length > 0 && (
-              <div>
-                <Notice kind="warning">These commits are on the server but not on {project.branch}. The deploy removes them from the server.</Notice>
-                <div className="mt-3 px-4">
-                  <Commits commits={preview.dropped} />
-                </div>
-              </div>
-            )}
+            <LostCommits
+              text={`These commits are on the server but not on ${project.branch}. The deploy removes them from the server.`}
+              commits={preview.dropped}
+            />
             <section>
               <h4 className="mb-2 font-semibold text-ink">
                 {preview.commits.length === 0 ? "No new commits" : `New commits (${preview.commits.length >= 100 ? "100 newest" : preview.commits.length})`}
@@ -96,20 +62,7 @@ export function DeployPreviewModal({ project, plannedAt, onClose, onDeploy, onPl
                 <Commits commits={preview.commits} />
               )}
             </section>
-            {preview.files.length > 0 && (
-              <section>
-                <h4 className="mb-2 font-semibold text-ink">Files ({preview.files.length + preview.more_files})</h4>
-                <ul className="max-h-60 overflow-auto rounded-2xl bg-well px-4 py-3 font-mono text-xs leading-5 text-ink">
-                  {preview.files.map((file) => (
-                    <li key={file.path} className="flex gap-3">
-                      <span className={`w-16 shrink-0 ${CHANGES[file.change]?.className ?? "text-muted"}`}>{CHANGES[file.change]?.name ?? file.change}</span>
-                      <span className="break-all">{file.path}</span>
-                    </li>
-                  ))}
-                  {preview.more_files > 0 && <li className="text-muted">and {preview.more_files} more</li>}
-                </ul>
-              </section>
-            )}
+            <ChangedFiles files={preview.files} more={preview.more_files} />
           </>
         )}
 

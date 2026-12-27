@@ -46,7 +46,7 @@ Also: terminals, a file browser, cron jobs, jump servers, DNS records at GoDaddy
 - Search the logs of all containers of a server at once
 - See what Docker images and the build cache take, and clean them up
 - Run one command on several servers
-- Database backups for Compose projects (PostgreSQL, MySQL, MariaDB): by hand, before each deploy, or every day or week while the app runs, with download and restore. They are kept on the server in `~/.deployment-backups`, and can be copied to this computer or to another server
+- Database backups for Compose projects (PostgreSQL, MySQL, MariaDB, MongoDB, Redis, SQLite): by hand, before each deploy, or every day or week while the app runs, with download and restore. They are kept on the server in `~/.deployment-backups`, and can be copied to this computer or to another server
 - Saved commands per server, run with one click or from the search
 - Several environments of one project (staging, production), and variables per project kept in the OS keychain
 - Browse, edit, upload, download, rename and delete the server's files over SFTP
@@ -60,7 +60,14 @@ Also: terminals, a file browser, cron jobs, jump servers, DNS records at GoDaddy
 - View a workload as YAML and edit it: the change is checked by the cluster and shown as a diff before it is applied
 - Terminal in the stack's repository, with `kubectl` set to the cluster's context
 - Health of every cluster on one page: problems, firing alerts, last deploy
-- Metrics, plus history from the cluster's own Prometheus
+- Background watch of the clusters you choose (production ones by default): a notification when a cluster does not answer, a workload fails, a node is not ready, a disk or volume is almost full, or an alert fires, with limits of your own
+- Metrics, plus history from the cluster's own Prometheus, and a history of 7 days that the app measures itself, with a forecast for a full disk
+- Nodes: used and reserved CPU and memory, waiting system updates, close a node for new pods, and empty it for maintenance with a preview of what moves; disruption budgets are respected
+- See the commits and files a version changes before it is deployed, or plan the deploy for later
+- Security view: containers with too much power, missing limits and network policies, open services, who has which rights, the Kubernetes version, and known vulnerabilities in the running images (scanned with Trivy on a server of yours, not in the cluster)
+- Backups of the databases in the cluster (the same kinds): by hand, before each deploy, or on a schedule, with restore. They are kept on this computer, not in the cluster, and can be copied to a server
+- Search the logs of all pods at once, take one Deployment back to an earlier version, pause and resume a CronJob
+- Volumes: how full each one is and when it will be full, who uses it, why a claim is stuck, and volumes that nothing uses
 - Alerts from Alertmanager (with silencing) and application errors from a Sentry-compatible tracker
 - Deploy pipeline: pick a version (commit or tag), check its images exist in the registry, run the steps, with a deploy lock so two people cannot deploy at once
 - Tunnels to in-cluster services over Kubernetes port-forward or SSH
@@ -82,7 +89,7 @@ Also: terminals, a file browser, cron jobs, jump servers, DNS records at GoDaddy
 - `Cmd+K` clears the terminal on macOS
 - Export everything you set up, with its keys and passwords, to one encrypted file, and import it on another computer
 - Updates from the app's GitHub releases, installed from the Settings page
-- Desktop notifications when a deploy ends, an alert starts firing or a workload stays unhealthy
+- Desktop notifications when a deploy ends, or something you watch breaks
 
 **DNS**
 
@@ -198,7 +205,7 @@ kubectl apply -f deploy/panel-rbac.yaml
 kubectl -n infra-panel create token infra-panel --duration=720h
 ```
 
-Put the token in a kubeconfig and select that kubeconfig in the app. For a read-only setup, remove the `infra-panel-operate` ClusterRole and its binding from the file before applying it. Two optional roles, `infra-panel-secrets-reader` and `infra-panel-yaml-editor`, are created but not granted: read their comments before binding them.
+Put the token in a kubeconfig and select that kubeconfig in the app. For a read-only setup, remove the `infra-panel-operate` ClusterRole and its binding from the file before applying it. Four optional roles, `infra-panel-secrets-reader`, `infra-panel-roles-reader`, `infra-panel-nodes` and `infra-panel-yaml-editor`, are created but not granted: read their comments before binding them.
 
 ## Stack profile
 

@@ -55,6 +55,7 @@ pub fn cluster() -> Cluster {
         repo_path: None,
         profile_path: "infra/panel.yaml".into(),
         namespaces: None,
+        monitored: false,
         created_at: String::new(),
     }
 }
@@ -654,7 +655,10 @@ async fn live_13_runs_a_pipeline_with_the_lock_and_records_every_step() {
     let start = |version: String, kind: &str, only: Option<&'static str>| {
         let (pool, clusters, kind) = (pool.clone(), clusters.clone(), kind.to_string());
         async move {
-            let prepared = commands::prepare(&pool, "live", &version, only).await.unwrap();
+            let mut prepared = commands::prepare(&pool, "live", &version, only).await.unwrap();
+            if kind == "with-backup" {
+                prepared.backup_to = Some(std::env::temp_dir().join(format!("live-13-{}", uuid::Uuid::new_v4())));
+            }
             let run = PipelineRun {
                 id: uuid::Uuid::new_v4().to_string(),
                 cluster_id: "live".into(),
@@ -670,6 +674,10 @@ async fn live_13_runs_a_pipeline_with_the_lock_and_records_every_step() {
             for (position, step) in prepared.steps.iter().enumerate() {
                 sqlx::query("INSERT INTO pipeline_steps (run_id, step_id, position, name, status) VALUES (?, ?, ?, ?, 'pending')")
                     .bind(&run.id).bind(&step.id).bind(position as i64).bind(&step.name).execute(&pool).await.unwrap();
+            }
+            if prepared.backup_to.is_some() {
+                sqlx::query("INSERT INTO pipeline_steps (run_id, step_id, position, name, status) VALUES (?, 'panel-backup', -1, 'b', 'pending')")
+                    .bind(&run.id).execute(&pool).await.unwrap();
             }
             let collector = Arc::new(Collector::default());
             let emitter: Emitter = collector.clone();
@@ -699,6 +707,24 @@ async fn live_13_runs_a_pipeline_with_the_lock_and_records_every_step() {
     assert!(detail.steps[2].log.as_deref().unwrap().starts_with("before\n"));
     let client = clusters.get(&pool, "live").await.unwrap().client.clone();
     assert_eq!(lease::status(&client, TEST_NAMESPACE, "scratch-deploy").await.unwrap(), None);
+
+    // Databases are backed up first. One that cannot be read stops the deploy before it starts.
+    let (outcome, detail, _) = start(good.clone(), "with-backup", None).await;
+    assert_eq!(outcome.error, None);
+    assert_eq!(statuses(&detail), "panel-backup=success checkout=success one=success two=success three=success");
+    let pods = kube::Api::<k8s_openapi::api::core::v1::Pod>::namespaced(client.clone(), TEST_NAMESPACE);
+    let closed = serde_json::json!({ "metadata": { "name": "closed-cache" }, "spec": { "terminationGracePeriodSeconds": 1, "containers": [{ "name": "main", "image": "redis:8",
+        "command": ["sh", "-c", "P=x; exec redis-server --requirepass \"$P$P\""] }] } });
+    pods.create(&Default::default(), &serde_json::from_value(closed).unwrap()).await.unwrap();
+    until("the closed Redis runs", || async { pods.get("closed-cache").await.is_ok_and(|p| crate::k8s::snapshot::pod_status(&p).1) }).await;
+    let (outcome, detail, _) = start(bad.clone(), "with-backup", None).await;
+    pods.delete("closed-cache", &Default::default()).await.unwrap();
+    assert!(outcome.error.unwrap().contains("nothing was deployed"));
+    assert_eq!(statuses(&detail), "panel-backup=failed checkout=skipped one=skipped two=skipped three=skipped");
+    assert!(detail.steps[0].log.as_deref().unwrap().contains("REDIS_PASSWORD"), "{:?}", detail.steps[0].log);
+    assert_eq!(lease::status(&client, TEST_NAMESPACE, "scratch-deploy").await.unwrap(), None);
+    // The rest of the test goes on from the newer commit.
+    start(bad.clone(), "deploy", None).await;
 
     // One step again, on what is checked out.
     let (outcome, detail, _) = start(bad.clone(), "step", Some("one")).await;
@@ -1222,9 +1248,11 @@ services:
     volumes: ["./secrets/pw:/run/pw:ro"]
   maria: { image: "mariadb:11", environment: { MARIADB_ROOT_PASSWORD: "a'b $$x", MARIADB_DATABASE: app } }
   my: { image: "mysql:8.4", environment: { MYSQL_RANDOM_ROOT_PASSWORD: "1", MYSQL_USER: u, MYSQL_PASSWORD: pw, MYSQL_DATABASE: app } }
+  cache: { image: "redis:8", command: "redis-server --requirepass 's3c$PW'" }
+  notes: { image: "python:3.13-alpine", init: true, command: ["sleep", "3600"], volumes: ["./notes:/data"] }
   web: { image: "busybox:1.37", init: true, command: ["sleep", "3600"] }
 YAML
-echo "PW=x" > .env.panel; docker compose --env-file .env.panel up -d --quiet-pull 2>&1"#.into()).await;
+mkdir notes; echo "PW=x" > .env.panel; docker compose --env-file .env.panel up -d --quiet-pull 2>&1"#.into()).await;
     let project = Project {
         id: "live-p".into(),
         server_id: server.id.clone(),
@@ -1262,13 +1290,17 @@ echo "PW=x" > .env.panel; docker compose --env-file .env.panel up -d --quiet-pul
     sh(maria("CREATE TABLE t (n int, s varchar(20) CHARACTER SET utf8mb4); INSERT INTO t VALUES (1, 'ü😀'); CREATE VIEW v AS SELECT n FROM t; CREATE TRIGGER g BEFORE INSERT ON t FOR EACH ROW SET NEW.n = NEW.n + 1; ALTER DATABASE app COLLATE utf8mb4_bin")).await;
     sh(my("CREATE TABLE t (n int); INSERT INTO t VALUES (1)")).await;
 
+    let cache = |command: &str| format!("docker exec -e REDISCLI_AUTH=s3cx dbs-cache-1 redis-cli {command}");
+    let notes = |sql: &str| format!("docker exec dbs-notes-1 python3 -c {}", crate::ssh::shell_quote(&format!("import sqlite3; c = sqlite3.connect('/data/n.db'); print(c.execute('{sql}').fetchall()); c.commit()")));
+    sh(cache("set k one")).await;
+    sh(notes("CREATE TABLE t AS SELECT 1 AS n")).await;
     let databases = backup::databases(&session, &project).await.unwrap();
     let mut found: Vec<_> = databases.iter().map(|d| (d.service.as_str(), d.name.as_str(), d.kind)).collect();
     found.sort_by_key(|d| d.0);
-    assert_eq!(found, vec![("maria", "app", Kind::Mysql), ("my", "app", Kind::Mysql), ("old", "legacy", Kind::Postgres), ("pg", "shop", Kind::Postgres)]);
-    assert_eq!(backup::dump_all(&session, &project, Reason::Manual).await.unwrap().len(), 4);
+    assert_eq!(found, vec![("cache", "redis", Kind::Redis), ("maria", "app", Kind::Mysql), ("my", "app", Kind::Mysql), ("notes", "data.n.db", Kind::Sqlite), ("old", "legacy", Kind::Postgres), ("pg", "shop", Kind::Postgres)]);
+    assert_eq!(backup::dump_all(&session, &project, Reason::Manual).await.unwrap().databases.len(), 6);
     let backups = backup::list(&session, &project.id).await.unwrap();
-    assert_eq!(backups.len(), 4, "{backups:?}");
+    assert_eq!(backups.len(), 6, "{backups:?}");
     assert!(backups.iter().all(|b| b.bytes > 100 && b.path.starts_with("/root/.deployment-backups/live-p/")));
     assert_eq!(sh(format!("stat -c %a {}", backups[0].path)).await, "600");
     let file = |service: &str| backups.iter().find(|b| b.service == service).unwrap().file.clone();
@@ -1291,7 +1323,7 @@ echo "PW=x" > .env.panel; docker compose --env-file .env.panel up -d --quiet-pul
     assert_eq!(sh(pg("SELECT count(*) FROM users")).await, "1");
     sh(maria("INSERT INTO t VALUES (5, 'later')")).await;
     let refused = backup::restore(&session, &project, "maria", "app", &file("maria")).await.unwrap_err();
-    assert!(refused.contains("not complete") && refused.contains("put back"), "{refused}");
+    assert!(refused.starts_with("Nothing was changed.") && refused.contains("not complete"), "{refused}");
     assert_eq!(sh(maria("SELECT GROUP_CONCAT(n ORDER BY n) FROM t")).await, "1,6");
     // One that is whole but fails half way: the database goes back to what it was.
     sh("cd ~/.deployment-backups/live-p/maria/app; f=$(ls *-manual.sql.gz); { gunzip -c ../../keep | grep -v 'Dump completed'; echo 'NOT SQL;'; echo '-- Dump completed'; } | gzip > $f".into()).await;
@@ -1302,11 +1334,14 @@ echo "PW=x" > .env.panel; docker compose --env-file .env.panel up -d --quiet-pul
 
     sh(my("INSERT INTO t VALUES (2); CREATE TABLE added (n int)")).await;
     sh(old("INSERT INTO t VALUES (2); CREATE TABLE added (n int)")).await;
-    for service in ["maria", "my", "old"] {
-        let name = if service == "old" { "legacy" } else { "app" };
+    sh(cache("set k two")).await;
+    sh(notes("DROP TABLE t")).await;
+    for (service, name) in [("maria", "app"), ("my", "app"), ("old", "legacy"), ("cache", "redis"), ("notes", "data.n.db")] {
         backup::restore(&session, &project, service, name, &file(service)).await.unwrap();
     }
     assert_eq!(sh(maria("SELECT CONCAT(n, s, @@collation_database) FROM t; SELECT * FROM v; INSERT INTO t VALUES (7, ''); SELECT max(n) FROM t")).await, "1ü😀utf8mb4_bin\n1\n8");
+    assert_eq!(sh(cache("get k")).await, "one");
+    assert_eq!(sh(notes("SELECT * FROM t")).await, "[(1,)]");
     assert_eq!(sh(my("SHOW TABLES; SELECT n FROM t")).await, "t\n1");
     assert_eq!(sh(old("SELECT n, to_regclass('added') IS NULL FROM t")).await, "1|t");
 
@@ -1326,7 +1361,7 @@ echo "PW=x" > .env.panel; docker compose --env-file .env.panel up -d --quiet-pul
     // The background look at the same server.
     let look = || async { read_problems(&session.execute_full(&look_command()).await.unwrap().stdout) };
     let (health, problems) = look().await;
-    assert_eq!(health.containers, Some(5));
+    assert_eq!(health.containers, Some(7));
     assert!(health.host.unwrap().disk_capacity.unwrap() > 0 && !problems.contains_key("container:dbs-web-1"));
     sh("docker run -d --name crasher busybox:1.37 sh -c 'exit 3'; docker wait crasher".into()).await;
     assert_eq!(look().await.1.get("container:crasher").unwrap(), "crasher stopped (exit code 3)");
@@ -1456,7 +1491,7 @@ async fn live_32_reads_certificates_even_expired_ones() {
 }
 
 /// The key server of `live_30`, as a row of a fresh database.
-async fn docker_server(pool: &crate::db::DbPool) -> Option<crate::server::Server> {
+pub async fn docker_server(pool: &crate::db::DbPool) -> Option<crate::server::Server> {
     let var = |name: &str| std::env::var(format!("PANEL_TEST_DOCKER_SSH_{name}"));
     let (Ok(port), Ok(key), Ok(user)) = (var("PORT"), var("KEY"), var("USER")) else {
         println!("PANEL_TEST_DOCKER_SSH_* not set: skipped");
@@ -1644,7 +1679,7 @@ async fn live_36_scans_images_and_leaves_nothing() {
     let left = "docker volume ls -q | grep panel-scan; docker ps -a --format '{{.Names}}' | grep panel-scan; docker image ls | grep trivy; true";
 
     let mut said = Vec::new();
-    let scans = images::scan(&session, CancellationToken::new(), |text| said.push(text)).await.unwrap();
+    let scans = images::scan(&session, &images::Source::Containers, CancellationToken::new(), |text| said.push(text)).await.unwrap();
     println!("{said:?}");
     let nginx = scans.iter().find(|s| s.image == "nginx:1.21-alpine").expect("the image");
     assert_eq!(nginx.error, None);
@@ -1654,7 +1689,7 @@ async fn live_36_scans_images_and_leaves_nothing() {
     // Stopped halfway, it cleans up as well.
     let cancel = CancellationToken::new();
     let stop = cancel.clone();
-    let stopped = images::scan(&session, cancel, move |_| stop.cancel()).await;
+    let stopped = images::scan(&session, &images::Source::Containers, cancel, move |_| stop.cancel()).await;
     assert_eq!(stopped.unwrap_err(), "Stopped");
     for _ in 0..30 {
         if conn.execute(left).await.unwrap().is_empty() {

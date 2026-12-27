@@ -1,5 +1,4 @@
-import { useState } from "react";
-import { api } from "@/api";
+import { useState, type ReactNode } from "react";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { Select } from "@/components/Select";
@@ -15,20 +14,26 @@ const TIMES = [
   { value: "43200", label: "Last 30 days" },
 ];
 
-/** One search through the logs of every container of a server. */
-export function LogSearchPanel({ serverId }: { serverId: string }) {
+interface Props {
+  search: (text: string, minutes: number) => Promise<LogHits>;
+  /** More choices, next to the time. */
+  children?: ReactNode;
+}
+
+/** One search through the logs of every container of a server or a cluster. */
+export function LogSearchPanel({ search, children }: Props) {
   const [text, setText] = useState("");
   const [minutes, setMinutes] = useState("1440");
   const [found, setFound] = useState<LogHits | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  async function search() {
+  async function run() {
     setBusy(true);
     setError(null);
     setFound(null);
     try {
-      setFound(await api.searchLogs(serverId, text, Number(minutes)));
+      setFound(await search(text, Number(minutes)));
     } catch (e) {
       setError(String(e));
     } finally {
@@ -43,11 +48,12 @@ export function LogSearchPanel({ serverId }: { serverId: string }) {
         className="mb-4 flex flex-wrap items-end gap-3"
         onSubmit={(event) => {
           event.preventDefault();
-          search();
+          run();
         }}
       >
         <TextField className="min-w-56 flex-1" label="Text" mono value={text} onChange={setText} placeholder="timeout" required />
         <Select className="w-44" label="Time" value={minutes} onChange={setMinutes} options={TIMES} />
+        {children}
         <Button type="submit" loading={busy}>
           Search
         </Button>
@@ -59,6 +65,11 @@ export function LogSearchPanel({ serverId }: { serverId: string }) {
             {found.hits.length === 0 ? "Nothing found" : found.hits.length === 1 ? "1 line" : `${found.hits.length} lines`} in {found.containers} containers, newest first.
             {found.cut.length > 0 && ` Only the newest 200 of: ${found.cut.join(", ")}.`}
           </p>
+          {found.unread.length > 0 && (
+            <div className="mb-3">
+              <Notice kind="warning">Not read:{"\n"}{found.unread.join("\n")}</Notice>
+            </div>
+          )}
           {found.hits.length > 0 && (
             <Card className="max-h-[36rem] overflow-auto p-0">
               <table className="w-full font-mono text-xs leading-5">

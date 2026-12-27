@@ -1,3 +1,4 @@
+use super::engines::{self, NO_TOOL, REPLICA};
 use crate::project::env::ENV_FILE;
 use crate::project::model::Project;
 use crate::ssh::{shell_quote, SshSession};
@@ -8,23 +9,9 @@ use std::sync::{Mutex, OnceLock};
 const ROOT: &str = ".deployment-backups";
 /// Backups the app makes by itself are thinned out to this many per database and reason. Those
 /// a person asked for are only removed by a person.
-const KEEP: usize = 10;
+pub(super) const KEEP: usize = 10;
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Kind {
-    Postgres,
-    Mysql,
-}
-
-impl Kind {
-    fn extension(self) -> &'static str {
-        match self {
-            Kind::Postgres => "dump",
-            Kind::Mysql => "sql.gz",
-        }
-    }
-}
+pub use super::engines::Kind;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Database {
@@ -33,6 +20,46 @@ pub struct Database {
     pub kind: Kind,
     #[serde(skip)]
     pub container: String,
+}
+
+#[derive(Debug, Default)]
+pub struct Found {
+    pub databases: Vec<Database>,
+    /// Data that is there and cannot be backed up, with the reason.
+    pub not_covered: Vec<String>,
+}
+
+impl Found {
+    /// Takes in what an engine's `list` printed. Returns whether it can be written to.
+    pub(super) fn add(&mut self, server: &Database, names: &str) -> Result<bool, String> {
+        let mut primary = true;
+        for line in names.lines().map(str::trim).filter(|l| !l.is_empty()) {
+            if line == REPLICA {
+                primary = false;
+            } else if let Some(file) = line.strip_prefix(NO_TOOL) {
+                self.not_covered.push(format!("{}: SQLite file {file}. The image has none of sqlite3, python3, php to read it with.", server.service));
+            } else {
+                self.databases.push(Database { name: checked("database", line)?.to_string(), ..server.clone() });
+            }
+        }
+        Ok(primary)
+    }
+}
+
+/// Databases that are known, and that this app cannot back up.
+pub(super) fn not_supported(image: &str) -> Option<&'static str> {
+    const NAMES: [(&str, &str); 9] = [
+        ("mssql", "SQL Server"),
+        ("azure-sql", "SQL Server"),
+        ("oracle", "Oracle"),
+        ("elasticsearch", "Elasticsearch"),
+        ("opensearch", "OpenSearch"),
+        ("clickhouse", "ClickHouse"),
+        ("influxdb", "InfluxDB"),
+        ("cassandra", "Cassandra"),
+        ("neo4j", "Neo4j"),
+    ];
+    NAMES.iter().find(|(part, _)| image.contains(part)).map(|(_, name)| *name)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -44,7 +71,7 @@ pub enum Reason {
 }
 
 impl Reason {
-    fn as_str(self) -> &'static str {
+    pub(super) fn as_str(self) -> &'static str {
         match self {
             Reason::Manual => "manual",
             Reason::BeforeDeploy => "deploy",
@@ -91,15 +118,20 @@ pub(super) fn checked<'a>(what: &str, name: &'a str) -> Result<&'a str, String> 
     }
 }
 
+/// Milliseconds: the backup made before a restore must never replace the one being restored.
+pub(super) fn file_name(kind: Kind, reason: Reason) -> String {
+    format!("{}-{}.{}", chrono::Utc::now().format("%Y%m%dT%H%M%S%3fZ"), reason.as_str(), kind.engine().extension)
+}
+
 /// `20261226T101530123Z-manual.dump` → time and reason.
 fn parse_file(file: &str) -> Option<(String, String)> {
-    let stem = file.strip_suffix(".dump").or_else(|| file.strip_suffix(".sql.gz"))?;
+    let stem = engines::ALL.iter().find_map(|kind| file.strip_suffix(kind.engine().extension)?.strip_suffix('.'))?;
     let (at, reason) = stem.split_once('-')?;
     let at = chrono::NaiveDateTime::parse_from_str(at, "%Y%m%dT%H%M%S%3fZ").ok()?.and_utc();
     matches!(reason, "manual" | "schedule" | "deploy" | "restore").then(|| (at.to_rfc3339(), reason.to_string()))
 }
 
-/// Projects with a backup or a restore going on, in this app.
+/// Projects and clusters with a backup or a restore going on, in this app.
 fn busy_projects() -> &'static Mutex<HashSet<String>> {
     static BUSY: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
     BUSY.get_or_init(Default::default)
@@ -111,7 +143,7 @@ impl Busy {
     pub fn start(project_id: &str) -> Result<Self, String> {
         let mut busy = busy_projects().lock().map_err(|e| e.to_string())?;
         if !busy.insert(project_id.to_string()) {
-            return Err("A backup or a restore of this project is already running".to_string());
+            return Err("A backup or a restore is already running here".to_string());
         }
         Ok(Self(project_id.to_string()))
     }
@@ -148,31 +180,24 @@ pub(super) async fn run(session: &SshSession, script: &str) -> Result<String, St
     Err(if error.is_empty() { format!("Exit code {}", output.status) } else { error[start..].to_string() })
 }
 
-/// Sets the user and password the image was started with, for its own client programs.
-const POSTGRES_LOGIN: &str = r#"PGUSER="${POSTGRES_USER:-$(cat "${POSTGRES_USER_FILE:-/dev/null}")}"; export PGUSER="${PGUSER:-postgres}"
-export PGPASSWORD="${POSTGRES_PASSWORD:-$(cat "${POSTGRES_PASSWORD_FILE:-/dev/null}")}"
-"#;
-
-const MYSQL_LOGIN: &str = r#"file() { cat "${1:-/dev/null}"; }
-p="${MARIADB_ROOT_PASSWORD:-${MYSQL_ROOT_PASSWORD:-$(file "${MARIADB_ROOT_PASSWORD_FILE:-$MYSQL_ROOT_PASSWORD_FILE}")}}"; u=root
-if [ -z "$p$MYSQL_ALLOW_EMPTY_PASSWORD$MARIADB_ALLOW_EMPTY_ROOT_PASSWORD" ]; then
-  u="${MARIADB_USER:-$MYSQL_USER}"; p="${MARIADB_PASSWORD:-${MYSQL_PASSWORD:-$(file "${MARIADB_PASSWORD_FILE:-$MYSQL_PASSWORD_FILE}")}}"
-fi
-export MYSQL_PWD="$p"
-client=$(command -v mariadb || command -v mysql); dump=$(command -v mariadb-dump || command -v mysqldump)
-"#;
-
-/// `docker exec` of a script in a database's container. `$1` in it is the database.
+/// `docker exec` of an engine's script in a database's container.
 fn inside(database: &Database, stdin: bool, script: &str) -> String {
-    let login = match database.kind {
-        Kind::Postgres => POSTGRES_LOGIN,
-        Kind::Mysql => MYSQL_LOGIN,
+    let container = shell_quote(&database.container);
+    // Redis gets its password mostly on its command line, which the container itself cannot read.
+    // It goes from one variable to the other, so that no other user of the server sees it.
+    let (find_password, pass) = match database.kind {
+        Kind::Redis => (
+            format!(
+                "PANEL_PASSWORD=$(docker inspect --format '{{{{range .Config.Entrypoint}}}}{{{{println .}}}}{{{{end}}}}{{{{range .Config.Cmd}}}}{{{{println .}}}}{{{{end}}}}' {container} | tr ' ' '\\n' | tr -d \"\\\"'\" | grep -x -A1 -e --requirepass | tail -n 1) "
+            ),
+            "-e PANEL_PASSWORD ",
+        ),
+        _ => (String::new(), ""),
     };
     format!(
-        "docker exec {}{} sh -c {} sh {}",
+        "{find_password}docker exec {}{pass}{container} sh -c {} sh {}",
         if stdin { "-i " } else { "" },
-        shell_quote(&database.container),
-        shell_quote(&format!("{login}{script}")),
+        shell_quote(script),
         shell_quote(&database.name),
     )
 }
@@ -189,11 +214,8 @@ fn list_containers_script(project: &Project) -> String {
 ids=$(docker compose $([ -f {default_env} ] && echo "--env-file {default_env}") $([ -f {ENV_FILE} ] && echo "--env-file {ENV_FILE}") -f {file} ps -q) || exit 1
 for id in $ids; do
   service=$(docker inspect --format '{{{{index .Config.Labels "com.docker.compose.service"}}}}' "$id") || exit 1
-  names=$(docker inspect --format '{{{{range .Config.Env}}}}{{{{println .}}}}{{{{end}}}}' "$id" | cut -d= -f1)
-  case " $(echo $names) " in
-    *" PGDATA "*) echo "$id postgres $service";;
-    *" MYSQL_MAJOR "*|*" MARIADB_VERSION "*|*" MARIADB_MAJOR "*) echo "$id mysql $service";;
-  esac
+  names=$(docker inspect --format '{{{{range .Config.Env}}}}{{{{println .}}}}{{{{end}}}}' "$id" | cut -d= -f1 | grep -x '[A-Z][A-Z0-9_]*')
+  echo "$id $service $(docker inspect --format '{{{{.Config.Image}}}}' "$id") "$names
 done"#,
         path = project.deploy_path,
         file = project.compose_file,
@@ -201,40 +223,42 @@ done"#,
 }
 
 /// The databases in the running containers of a project, found by what the official images (and
-/// those built on them) set.
-pub async fn databases(session: &SshSession, project: &Project) -> Result<Vec<Database>, String> {
+/// those built on them) set. In all other containers it looks for SQLite files.
+pub async fn find(session: &SshSession, project: &Project) -> Result<Found, String> {
     let containers = run(session, &list_containers_script(project)).await?;
-    let mut found: Vec<Database> = Vec::new();
+    let mut found = Found::default();
+    let mut seen = HashSet::new();
     for line in containers.lines() {
-        let fields: Vec<&str> = line.split_whitespace().collect();
-        let [container, kind, service] = fields[..] else { continue };
-        let kind = if kind == "postgres" { Kind::Postgres } else { Kind::Mysql };
+        let mut fields = line.split_whitespace();
+        let (Some(container), Some(service), Some(image)) = (fields.next(), fields.next(), fields.next()) else { continue };
         // More containers of one service are copies, not more data.
-        if found.iter().any(|d| d.service == service) {
+        if !seen.insert(service) {
             continue;
         }
-        let server = Database {
-            service: checked("service", service)?.to_string(),
-            name: String::new(),
-            kind,
-            container: container.to_string(),
-        };
-        let query = match kind {
-            Kind::Postgres => {
-                r#"exec psql -X -At -d "${POSTGRES_DB:-$PGUSER}" -c "SELECT datname FROM pg_database WHERE datallowconn AND NOT datistemplate AND (datname <> 'postgres' OR datname = current_database()) ORDER BY 1""#
+        let known = engines::of_variables(fields);
+        if let (None, Some(name)) = (known, not_supported(image)) {
+            found.not_covered.push(format!("{service}: {name} is not supported"));
+            continue;
+        }
+        let kind = known.unwrap_or(Kind::Sqlite);
+        let server = Database { service: service.to_string(), name: String::new(), kind, container: container.to_string() };
+        match (run(session, &inside(&server, false, &kind.engine().list())).await, kind) {
+            (Ok(names), _) => {
+                checked("service", service)?;
+                found.add(&server, &names)?;
             }
-            Kind::Mysql => {
-                r#"exec "$client" -u "$u" -N -B -e "SELECT schema_name FROM information_schema.schemata WHERE schema_name NOT IN ('information_schema','performance_schema','mysql','sys') ORDER BY 1""#
-            }
-        };
-        let names = run(session, &inside(&server, false, query))
-            .await
-            .map_err(|e| format!("Cannot list the databases of {service}: {e}"))?;
-        for name in names.lines().filter(|l| !l.is_empty()) {
-            found.push(Database { name: checked("database", name)?.to_string(), ..server.clone() });
+            (Err(e), Kind::Postgres | Kind::Mysql) => return Err(format!("Cannot list the databases of {service}: {e}")),
+            // Not every container has a shell.
+            (Err(_), Kind::Sqlite) => {}
+            // Often only a cache: no reason to stop a deploy, but said.
+            (Err(e), _) => found.not_covered.push(format!("{service}: {e}")),
         }
     }
     Ok(found)
+}
+
+pub async fn databases(session: &SshSession, project: &Project) -> Result<Vec<Database>, String> {
+    find(session, project).await.map(|found| found.databases)
 }
 
 pub(super) fn folder(project_id: &str, service: &str, database: &str) -> String {
@@ -244,28 +268,15 @@ pub(super) fn folder(project_id: &str, service: &str, database: &str) -> String 
 /// Writes one backup and returns its file name. It only gets its name once it is complete.
 pub async fn dump(session: &SshSession, project_id: &str, database: &Database, reason: Reason) -> Result<String, String> {
     let project_id = checked("project", project_id)?;
-    // Milliseconds: the backup made before a restore must never replace the one being restored.
-    let at = chrono::Utc::now().format("%Y%m%dT%H%M%S%3fZ");
-    let file = format!("{at}-{}.{}", reason.as_str(), database.kind.extension());
-    let make = match database.kind {
-        // Reading the list back proves that the file is a whole archive.
-        Kind::Postgres => format!(
-            "{} > {file}.part && {} < {file}.part > /dev/null",
-            inside(database, false, r#"exec pg_dump -Fc -d "$1""#),
-            inside(database, true, "exec pg_restore -l"),
-        ),
-        Kind::Mysql => format!(
-            "{} > {file}.sql.part && tail -c 300 {file}.sql.part | grep -q 'Dump completed' && gzip -c {file}.sql.part > {file}.part && rm -f {file}.sql.part",
-            inside(
-                database,
-                false,
-                r#"gtid=; "$dump" --help 2>/dev/null | grep -q set-gtid-purged && gtid=--set-gtid-purged=OFF
-exec "$dump" -u "$u" $gtid --single-transaction --no-tablespaces --routines --events --hex-blob --default-character-set=utf8mb4 "$1""#,
-            ),
-        ),
-    };
+    let file = file_name(database.kind, reason);
+    let engine = database.kind.engine();
+    let make = format!(
+        "{} > {file}.part && {} < {file}.part > /dev/null",
+        inside(database, false, &engine.dump()),
+        inside(database, true, &engine.check()),
+    );
     let script = format!(
-        "umask 077; mkdir -p {folder} && cd {folder} && [ ! -e {file} ] || exit 1\nif {make}; then mv {file}.part {file} || exit 1; else rm -f {file}.part {file}.sql.part; exit 1; fi",
+        "umask 077; mkdir -p {folder} && cd {folder} && [ ! -e {file} ] || exit 1\nif {make}; then mv {file}.part {file} || exit 1; else rm -f {file}.part; exit 1; fi",
         folder = folder(project_id, &database.service, &database.name),
     );
     run(session, &script)
@@ -286,16 +297,16 @@ pub(super) async fn thin_out(session: &SshSession, project_id: &str, database: &
     let _ = run(session, &script).await;
 }
 
-/// Backs up every database of the project. Returns what was backed up.
-pub async fn dump_all(session: &SshSession, project: &Project, reason: Reason) -> Result<Vec<Database>, String> {
-    let databases = databases(session, project).await?;
-    for database in &databases {
+/// Backs up every database of the project.
+pub async fn dump_all(session: &SshSession, project: &Project, reason: Reason) -> Result<Found, String> {
+    let found = find(session, project).await?;
+    for database in &found.databases {
         dump(session, &project.id, database, reason).await?;
         if reason != Reason::Manual {
             thin_out(session, &project.id, database, reason).await;
         }
     }
-    Ok(databases)
+    Ok(found)
 }
 
 pub(super) fn parse_list(output: &str) -> Vec<Backup> {
@@ -363,86 +374,34 @@ pub async fn delete(session: &SshSession, project_id: &str, service: &str, datab
     run(session, &format!("rm -- {path}")).await.map(|_| ())
 }
 
-/// Empties the database inside the transaction that fills it again. The database itself stays,
-/// with its owner, settings and grants.
-const POSTGRES_EMPTY: &str = r#"BEGIN;
-SET LOCAL lock_timeout = '30s';
-DO $panel$
-DECLARE item record;
-BEGIN
-  FOR item IN SELECT pubname AS name FROM pg_catalog.pg_publication LOOP
-    EXECUTE pg_catalog.format('DROP PUBLICATION %I', item.name);
-  END LOOP;
-  FOR item IN SELECT extname AS name FROM pg_catalog.pg_extension WHERE extname <> 'plpgsql' LOOP
-    EXECUTE pg_catalog.format('DROP EXTENSION IF EXISTS %I CASCADE', item.name);
-  END LOOP;
-  FOR item IN SELECT evtname AS name FROM pg_catalog.pg_event_trigger LOOP
-    EXECUTE pg_catalog.format('DROP EVENT TRIGGER %I', item.name);
-  END LOOP;
-  FOR item IN SELECT nspname AS name FROM pg_catalog.pg_namespace WHERE nspname !~ '^pg_' AND nspname <> 'information_schema' LOOP
-    EXECUTE pg_catalog.format('DROP SCHEMA IF EXISTS %I CASCADE', item.name);
-  END LOOP;
-  PERFORM pg_catalog.lo_unlink(oid) FROM pg_catalog.pg_largeobject_metadata;
-  CREATE SCHEMA public;
-  COMMENT ON SCHEMA public IS 'standard public schema';
-  IF pg_catalog.current_setting('server_version_num')::int >= 150000 THEN
-    ALTER SCHEMA public OWNER TO pg_database_owner;
-    GRANT USAGE ON SCHEMA public TO PUBLIC;
-  ELSE
-    GRANT ALL ON SCHEMA public TO PUBLIC;
-  END IF;
-END $panel$;
-"#;
-
-/// One transaction with its COMMIT as the last line of the file: a wrong statement, a full disk
-/// or a lost connection all leave the database as it was.
-fn postgres_restore_script(database: &Database, path: &str, work: &str) -> String {
-    format!(
-        r#"umask 077; work=$(mktemp -d {work}/.restore.XXXXXX) || exit 1
-trap 'rm -rf "$work"' EXIT
-{to_sql} < {path} > "$work/data.sql" || exit 1
-{{ printf '%s' {empty}; cat "$work/data.sql" && printf '\nCOMMIT;\n'; }} > "$work/all.sql" || exit 1
-{apply} < "$work/all.sql" > /dev/null"#,
-        to_sql = inside(database, true, "exec pg_restore -f /dev/stdout"),
-        empty = shell_quote(POSTGRES_EMPTY),
-        apply = inside(database, true, r#"exec psql -X -q -v ON_ERROR_STOP=1 -d "$1""#),
-    )
-}
-
-/// MySQL cannot undo a DROP, so the file is checked to be whole before anything is dropped.
-fn mysql_restore_script(database: &Database, path: &str, work: &str) -> String {
-    format!(
-        r#"umask 077; work=$(mktemp -d {work}/.restore.XXXXXX) || exit 1
-trap 'rm -rf "$work"' EXIT
-gzip -dc {path} > "$work/all.sql" || exit 1
-tail -c 300 "$work/all.sql" | grep -q 'Dump completed' || {{ echo 'The backup is not complete' >&2; exit 1; }}
-{recreate} || exit 1
-{apply} < "$work/all.sql" > /dev/null"#,
-        recreate = inside(
-            database,
-            false,
-            r#"like=$("$client" -u "$u" -N -B -e "SELECT CONCAT('CHARACTER SET ', default_character_set_name, ' COLLATE ', default_collation_name) FROM information_schema.schemata WHERE schema_name = '$1'") && [ -n "$like" ] || exit 1
-exec "$client" -u "$u" -e "SET SESSION lock_wait_timeout = 30; DROP DATABASE \`$1\`; CREATE DATABASE \`$1\` $like""#,
-        ),
-        apply = inside(
-            database,
-            true,
-            r#"exec "$client" -u "$u" --default-character-set=utf8mb4 "$1""#,
-        ),
-    )
+/// Whether the backup is whole, and can go into this database.
+async fn check(session: &SshSession, project_id: &str, database: &Database, file: &str) -> Result<(), String> {
+    let path = backup_path(project_id, &database.service, &database.name, file)?;
+    let engine = database.kind.engine();
+    if !file.ends_with(&format!(".{}", engine.extension)) {
+        return Err("The backup is of another kind of database".to_string());
+    }
+    run(session, &format!("{} < {path} > /dev/null", inside(database, true, &engine.check()))).await.map(|_| ())
 }
 
 async fn load(session: &SshSession, project_id: &str, database: &Database, file: &str) -> Result<(), String> {
     let path = backup_path(project_id, &database.service, &database.name, file)?;
-    if !file.ends_with(database.kind.extension()) {
-        return Err("The backup is of another kind of database".to_string());
+    run(session, &format!("{} < {path} > /dev/null", inside(database, true, &database.kind.engine().restore()))).await.map(|_| ())
+}
+
+pub(super) fn nothing_changed(error: String) -> String {
+    format!("Nothing was changed. {error}")
+}
+
+/// What to say after a failed restore, once the state from before it was loaded again, or not.
+pub(super) fn put_back(name: &str, before: &str, error: String, again: Result<(), String>) -> String {
+    match again {
+        Ok(()) => format!("The restore failed and {name} was put back as it was. {error}"),
+        Err(second) => format!(
+            "The restore failed, and putting {name} back failed too. The database may be incomplete. \
+             Its last good state is the backup {before}.\n{error}\n{second}"
+        ),
     }
-    let work = folder(project_id, &database.service, &database.name);
-    let script = match database.kind {
-        Kind::Postgres => postgres_restore_script(database, &path, &work),
-        Kind::Mysql => mysql_restore_script(database, &path, &work),
-    };
-    run(session, &script).await.map(|_| ())
 }
 
 /// Puts a database back to a backup. What it holds now is backed up first; returns that file.
@@ -460,23 +419,18 @@ pub async fn restore(
         .into_iter()
         .find(|d| d.service == service && d.name == name)
         .ok_or_else(|| format!("No running container of {service} has a database {name}"))?;
+    check(session, &project.id, &database, file).await.map_err(nothing_changed)?;
     let before = dump(session, &project.id, &database, Reason::BeforeRestore).await?;
     let Err(error) = load(session, &project.id, &database, file).await else {
         // Not earlier: the backup being restored may be one of the oldest.
         thin_out(session, &project.id, &database, Reason::BeforeRestore).await;
         return Ok(before);
     };
-    match database.kind {
-        Kind::Postgres => Err(format!("Nothing was changed. {error}")),
-        // It may be half filled now, so it goes back to what it was a moment ago.
-        Kind::Mysql => match load(session, &project.id, &database, &before).await {
-            Ok(()) => Err(format!("The restore failed and {name} was put back as it was. {error}")),
-            Err(second) => Err(format!(
-                "The restore failed, and putting {name} back failed too. The database may be incomplete. \
-                 Its last good state is the backup {before}.\n{error}\n{second}"
-            )),
-        },
+    if database.kind.engine().all_or_nothing {
+        return Err(nothing_changed(error));
     }
+    // It may be half filled now, so it goes back to what it was a moment ago.
+    Err(put_back(name, &before, error, load(session, &project.id, &database, &before).await))
 }
 
 #[cfg(test)]

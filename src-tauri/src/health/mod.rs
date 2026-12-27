@@ -1,22 +1,20 @@
-//! How every cluster is doing, for the list of clusters, and a notification when an open one
-//! gets worse.
+//! How every cluster is doing, for the list of clusters; `watch` tells when one gets worse.
+
+pub mod watch;
 
 use crate::cluster::service::SharedClusterManager;
 use crate::db::DbPool;
 use crate::error::CmdResult;
 use crate::k8s::watch::SharedWatchManager;
 use crate::monitoring;
-use crate::notify;
 use crate::pipeline::{model::PipelineRun, repository as runs};
 use crate::runtime::kube::KubeRuntime;
 use crate::runtime::model::Snapshot;
 use crate::runtime::Runtime;
 use serde::Serialize;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 use std::time::Duration;
-use tauri::{AppHandle, State};
-
-const EVERY: Duration = Duration::from_secs(60);
+use tauri::State;
 
 const ANSWER_WITHIN: Duration = Duration::from_secs(10);
 
@@ -44,8 +42,18 @@ pub struct ClusterHealth {
     pub last_run: Option<PipelineRun>,
 }
 
-/// What is broken, by workload id. A rollout in progress is not a problem.
+/// What is broken, by workload id or node. A rollout in progress is not a problem.
 fn problems(snapshot: &Snapshot) -> BTreeMap<String, String> {
+    let nodes = snapshot.nodes.iter().filter_map(|node| {
+        let why = if !node.ready {
+            "is not ready".to_string()
+        } else if !node.pressure.is_empty() {
+            format!("is short of {}", node.pressure.join(" and "))
+        } else {
+            return None;
+        };
+        Some((format!("node:{}", node.name), format!("Node {} {why}", node.name)))
+    });
     snapshot
         .workloads
         .iter()
@@ -57,6 +65,7 @@ fn problems(snapshot: &Snapshot) -> BTreeMap<String, String> {
                 .unwrap_or_else(|| format!("{} of {} ready", w.ready, w.desired));
             (w.id.clone(), format!("{}/{}: {why}", w.namespace, w.name))
         })
+        .chain(nodes)
         .collect()
 }
 
@@ -138,38 +147,6 @@ impl Tracker {
         self.waiting = waiting.into_iter().map(|(id, _)| id.clone()).collect();
         self.known.extend(told.iter().map(|(id, _)| (*id).clone()));
         told.into_iter().map(|(_, text)| text.clone()).collect()
-    }
-}
-
-/// Looks at the clusters that were opened in this run of the app. The others are left alone: a
-/// check must not connect to a cluster by itself.
-pub async fn watch(app: AppHandle, pool: DbPool, clusters: SharedClusterManager, watches: SharedWatchManager) {
-    let mut workloads: HashMap<String, Tracker> = HashMap::new();
-    let mut alerts: HashMap<String, Tracker> = HashMap::new();
-    loop {
-        tokio::time::sleep(EVERY).await;
-        for (id, handle) in watches.running().await {
-            let Some(conn) = clusters.connected(&id).await else { continue };
-            let name = conn.cluster.name.clone();
-            for text in workloads.entry(id.clone()).or_default().news(&problems(&handle.snapshot())) {
-                notify::send(&app, &format!("{name}: workload in trouble"), &text);
-            }
-            let Ok(Ok(Some(firing))) =
-                tokio::time::timeout(Duration::from_secs(30), monitoring::firing(&pool, &conn)).await
-            else {
-                continue;
-            };
-            let firing = firing
-                .into_iter()
-                .map(|a| {
-                    let text = if a.summary.is_empty() { a.name.clone() } else { format!("{}: {}", a.name, a.summary) };
-                    (a.fingerprint, text)
-                })
-                .collect();
-            for text in alerts.entry(id).or_default().news(&firing) {
-                notify::send(&app, &format!("{name}: alert"), &text);
-            }
-        }
     }
 }
 

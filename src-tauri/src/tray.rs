@@ -2,6 +2,7 @@
 //! auto-deploy go on; quitting is a choice of its own.
 
 use crate::db::DbPool;
+use crate::health::watch::SharedClusterMonitor;
 use crate::notify;
 use crate::server::monitor::SharedServerMonitor;
 use std::sync::Mutex;
@@ -100,7 +101,19 @@ pub(crate) async fn recent_deploys(pool: &DbPool) -> Result<Vec<(String, String)
         .collect())
 }
 
-/// Brings the menu up to date with the servers and the deploys.
+fn all_fine(servers: usize, clusters: usize) -> String {
+    let watched: Vec<String> = [(servers, "server"), (clusters, "cluster")]
+        .into_iter()
+        .filter(|(count, _)| *count > 0)
+        .map(|(count, what)| format!("{count} {what}{}", if count == 1 { "" } else { "s" }))
+        .collect();
+    if watched.is_empty() {
+        return "Nothing is watched".to_string();
+    }
+    format!("{}, no problems", watched.join(", "))
+}
+
+/// Brings the menu up to date with the servers, the clusters and the deploys.
 pub async fn refresh(app: &AppHandle) {
     let (Some(shown), Some(tray)) = (app.try_state::<Shown>(), app.tray_by_id(TRAY)) else { return };
     let (Some(pool), Some(monitor)) = (app.try_state::<DbPool>(), app.try_state::<SharedServerMonitor>()) else {
@@ -110,23 +123,32 @@ pub async fn refresh(app: &AppHandle) {
         .fetch_all(pool.inner())
         .await
         .unwrap_or_default();
+    let cluster_names: Vec<(String, String)> = sqlx::query_as("SELECT id, name FROM clusters ORDER BY name")
+        .fetch_all(pool.inner())
+        .await
+        .unwrap_or_default();
     let health = monitor.health().await;
+    let clusters = match app.try_state::<SharedClusterMonitor>() {
+        Some(monitor) => monitor.problems().await,
+        None => Default::default(),
+    };
+    let in_clusters = cluster_names.iter().flat_map(|(id, name)| {
+        let texts = clusters.get(id).into_iter().flatten();
+        texts.map(move |text| (format!("{GO}/clusters/{id}"), format!("{name}: {text}")))
+    });
     let problems: Vec<(String, String)> = names
         .iter()
         .filter_map(|(id, name)| Some((id, name, health.get(id)?)))
         .flat_map(|(id, name, health)| {
             health.problems.iter().map(move |text| (format!("{GO}/servers/{id}"), format!("{name}: {text}")))
         })
+        .chain(in_clusters)
         .collect();
 
     let mut rows = Vec::new();
     let heading = |text: String| (String::new(), text);
     if problems.is_empty() {
-        rows.push(heading(match health.len() {
-            0 => "No servers watched".to_string(),
-            1 => "1 server, no problems".to_string(),
-            count => format!("{count} servers, no problems"),
-        }));
+        rows.push(heading(all_fine(health.len(), clusters.len())));
     } else {
         rows.push(heading(format!("Problems ({})", problems.len())));
         rows.extend(problems.iter().take(MAX_PROBLEMS).cloned());
@@ -190,7 +212,7 @@ fn tell_once(app: &AppHandle) {
         notify::send(
             app,
             "Deployment is still running",
-            "It keeps watching your servers. Open or quit it from its icon in the menu bar.",
+            "It keeps watching your servers and clusters. Open or quit it from its icon in the menu bar.",
         );
     }
 }
@@ -198,6 +220,13 @@ fn tell_once(app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_heading_counts_what_is_watched() {
+        assert_eq!(all_fine(0, 0), "Nothing is watched");
+        assert_eq!(all_fine(1, 0), "1 server, no problems");
+        assert_eq!(all_fine(2, 1), "2 servers, 1 cluster, no problems");
+    }
 
     #[tokio::test]
     async fn recent_deploys_of_projects_and_clusters_are_mixed_by_time() {

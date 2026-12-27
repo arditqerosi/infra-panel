@@ -5,10 +5,10 @@
 use crate::db::DbPool;
 use crate::error::{map_err, CmdResult};
 use crate::health::Tracker;
+use crate::limits::{self, Limits, Owner};
 use crate::notify;
 use crate::runtime::compose::{parse_host, parse_stats, stats_command, HOST_COMMAND};
 use crate::runtime::model::{InstanceUsage, NodeUsage};
-use crate::server::limits::{self, Limits};
 use crate::server::{container_history, history};
 use crate::server::model::Server;
 use crate::server::service;
@@ -32,7 +32,7 @@ const CLEAN_EVERY: Duration = Duration::from_secs(60 * 60);
 
 /// What was told as too much counts as that until it is this far below the limit, so a value that
 /// moves around the limit is told once.
-const FINE_AGAIN: f64 = 3.0;
+pub(crate) const FINE_AGAIN: f64 = 3.0;
 /// CPU and memory jump, so they must be over the limit for this many looks (minutes) in a row.
 const BUSY_LOOKS: u32 = 5;
 
@@ -132,7 +132,7 @@ fn percent(used: Option<i64>, capacity: Option<i64>) -> Option<f64> {
 }
 
 /// What is over its limit. `busy` counts the looks in a row.
-fn usage_problems(
+pub(crate) fn usage_problems(
     host: &NodeUsage,
     limits: &Limits,
     before: &BTreeMap<String, String>,
@@ -340,7 +340,7 @@ pub async fn watch(app: AppHandle, pool: DbPool, monitor: SharedServerMonitor) {
                     ..Default::default()
                 }
             } else {
-                let limits = limits::of(&pool, &server.id).await;
+                let limits = limits::of(&pool, Owner::Server, &server.id).await;
                 let (health, news) = after_look(memories.entry(server.id.clone()).or_default(), server, &limits, seen);
                 for text in news {
                     notify::send(&app, &format!("{}: server in trouble", server.name), &text);

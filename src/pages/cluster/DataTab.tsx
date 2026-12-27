@@ -1,12 +1,24 @@
 import { useState } from "react";
 import { api } from "@/api";
 import { Button, Card, ConfirmModal, Spinner } from "@/components";
+import { ClusterBackupsCard } from "@/components/ClusterBackupsCard";
 import { codeColors } from "@/components/CodeArea";
 import { Notice } from "@/components/infra/bits";
 import { useCluster } from "@/pages/cluster/ClusterLayout";
 import type { ActionOutput, DataAction } from "@/types";
 
 export function DataTab() {
+  const { cluster } = useCluster();
+  return (
+    <div className="flex flex-col gap-10">
+      <ClusterBackupsCard cluster={cluster} />
+      <DataActions />
+    </div>
+  );
+}
+
+/** Commands that the stack's profile offers. */
+function DataActions() {
   const { cluster, profile, profileError } = useCluster();
   const [busy, setBusy] = useState<string | null>(null);
   const [results, setResults] = useState<Record<string, ActionOutput | { error: string }>>({});

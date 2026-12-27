@@ -5,10 +5,11 @@ import { Button, Card, ConfirmModal, Pagination, Spinner, TextField } from "@/co
 import { codeColors } from "@/components/CodeArea";
 import { SearchInput } from "@/components/SearchInput";
 import { Notice, SectionTitle, StatusBadge, td, th } from "@/components/infra/bits";
+import { VersionPreviewModal } from "@/components/infra/VersionPreviewModal";
 import { formatAge, formatTime } from "@/lib/format";
 import { PAGE_SIZE, pagerOf, usePaged } from "@/lib/usePaged";
 import { useCluster } from "@/pages/cluster/ClusterLayout";
-import type { ImageCheck, LockInfo, PipelineEvent, PipelineRun, RunDetail, RunKind, Version } from "@/types";
+import type { ImageCheck, LockInfo, PipelineEvent, PipelineRun, PlannedRun, RunDetail, RunKind, Version } from "@/types";
 
 const STEP_BAR: Record<string, string> = {
   success: "bg-fine",
@@ -42,6 +43,8 @@ export function DeployTab() {
   const [liveLines, setLiveLines] = useState<Record<string, string[]>>({});
   const [openStep, setOpenStep] = useState<string | null>(null);
   const [ask, setAsk] = useState<Ask | null>(null);
+  const [preview, setPreview] = useState(false);
+  const [planned, setPlanned] = useState<PlannedRun | null>(null);
   const [confirmUnlock, setConfirmUnlock] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [registry, setRegistry] = useState<{ user: string; token: string } | null>(null);
@@ -69,8 +72,28 @@ export function DeployTab() {
     api.deployLockStatus(cluster.id).then(setLock).catch(() => setLock(null));
   }
 
+  function loadPlanned() {
+    api.plannedRun(cluster.id).then(setPlanned).catch(() => setPlanned(null));
+  }
+
+  // A plan starts without this window: look for it while the tab is open.
+  const now = useRef(() => {});
+  now.current = () => {
+    loadPlanned();
+    if (!detail) loadRuns().then((list) => {
+      const active = list.find((run) => run.status === "running");
+      if (active) follow(active.id);
+    });
+  };
+  useEffect(() => {
+    if (!planned) return;
+    const timer = setInterval(() => now.current(), 20_000);
+    return () => clearInterval(timer);
+  }, [planned]);
+
   useEffect(() => {
     if (!profile) return;
+    loadPlanned();
     setDetail(null);
     setSelected(null);
     loadLock();
@@ -207,6 +230,19 @@ export function DeployTab() {
         </Notice>
       )}
       {error && <Notice kind="error">{error}</Notice>}
+      {planned && (
+        <Notice>
+          <div className="flex items-center gap-3">
+            <span>
+              {planned.kind === "rollback" ? "Rollback to" : "Deploy of"}{" "}
+              <b>{versions?.find((v) => v.id === planned.version)?.label ?? planned.version.slice(0, 12)}</b> planned for {formatTime(planned.at)}.
+            </span>
+            <Button size="sm" variant="danger" className="ml-auto" onClick={() => api.cancelPlannedRun(cluster.id).then(loadPlanned).catch((e) => setError(String(e)))}>
+              Cancel the plan
+            </Button>
+          </div>
+        </Notice>
+      )}
 
       {detail && (
         <Card flat>
@@ -256,7 +292,7 @@ export function DeployTab() {
                 {shownLog(shownStep.step_id) ||
                   (shownStep.status === "pending" ? "Not started." : shownStep.status === "skipped" ? "Skipped." : "No output.")}
               </pre>
-              {shownStep.status === "failed" && !running && canWrite && shownStep.step_id !== "checkout" && (
+              {shownStep.status === "failed" && !running && canWrite && !["checkout", "panel-backup"].includes(shownStep.step_id) && (
                 <Button size="sm" variant="secondary" className="mt-3" onClick={() => start(detail.run.version, "step", shownStep.step_id)}>
                   Run this step again
                 </Button>
@@ -356,6 +392,11 @@ export function DeployTab() {
                 )}
               </div>
             )}
+            <div>
+              <Button size="sm" variant="secondary" onClick={() => setPreview(true)}>
+                {canWrite ? "What changes, or deploy later" : "What changes"}
+              </Button>
+            </div>
             {canWrite ? (
               <div className="flex gap-2">
                 <Button
@@ -429,6 +470,19 @@ export function DeployTab() {
         <Pagination {...pagerOf(runPage, runTotal, PAGE_SIZE, loadRuns)} />
       </Card>
 
+      {preview && selected && (
+        <VersionPreviewModal
+          clusterId={cluster.id}
+          version={selected}
+          kind={isRollback ? "rollback" : "deploy"}
+          canPlan={canWrite}
+          onClose={() => setPreview(false)}
+          onPlanned={() => {
+            setPreview(false);
+            loadPlanned();
+          }}
+        />
+      )}
       {ask && (
         <ConfirmModal
           open

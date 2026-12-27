@@ -8,7 +8,13 @@
 #
 # What it can never do, because no rule here grants it: delete a namespace, a volume or a
 # claim; create workloads from manifests; change RBAC, network policies, secrets or config maps.
-# Two optional roles below are created but not granted: reading secrets and editing workload YAML.
+# Four optional roles below are created but not granted: reading secrets, reading who has which
+# rights, emptying nodes, and editing workload YAML.
+#
+# One thing to know about `infra-panel-operate`: Kubernetes cannot allow "restart" alone. The
+# `patch` it needs also lets the holder of this token change the image of a workload, or mount a
+# secret into it. The app does not do that with it, but a stolen token could. A panel that must
+# not be able to has to be read-only.
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -28,6 +34,13 @@ rules:
   - apiGroups: [""]
     resources: [pods, pods/log, services, events, nodes, namespaces, configmaps]
     verbs: [get, list, watch]
+  # The Volumes tab. Nothing here may change or delete a claim or a volume.
+  - apiGroups: [""]
+    resources: [persistentvolumeclaims, persistentvolumes]
+    verbs: [get, list]
+  - apiGroups: [storage.k8s.io]
+    resources: [storageclasses]
+    verbs: [get, list]
   # The node's disk figures come from the kubelet's summary (`nodes/proxy`). This also lets the
   # holder read other kubelet endpoints: drop it if that is too much, and disk shows as unknown.
   - apiGroups: [""]
@@ -67,7 +80,7 @@ rules:
   - apiGroups: [""]
     resources: [pods]
     verbs: [delete]
-  # Restart (an annotation on the pod template) and scale.
+  # Restart (an annotation on the pod template) and scale. Read the note at the top on `patch`.
   - apiGroups: [apps]
     resources: [deployments, statefulsets, daemonsets]
     verbs: [patch]
@@ -78,6 +91,10 @@ rules:
   - apiGroups: [batch]
     resources: [jobs]
     verbs: [create, delete]
+  # Pause and resume a schedule. As with restart, this `patch` cannot be limited to that.
+  - apiGroups: [batch]
+    resources: [cronjobs]
+    verbs: [patch]
   # Pause and resume autoscaling.
   - apiGroups: [autoscaling]
     resources: [horizontalpodautoscalers]
@@ -103,8 +120,34 @@ rules:
     resources: [secrets]
     verbs: [get, list]
 ---
+# OPTIONAL: the Security tab then also shows who is cluster admin and who may read secrets.
+# It reads names and rules, no secret. Without this role the tab says that it does not know.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: infra-panel-roles-reader
+rules:
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [roles, rolebindings, clusterroles, clusterrolebindings]
+    verbs: [get, list]
+---
+# OPTIONAL: close a node for new pods and empty it for maintenance (Overview tab). `patch` on
+# nodes also allows changing labels and taints, and evicting pods can stop a service that has
+# only one. Without this role those buttons say so.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: infra-panel-nodes
+rules:
+  - apiGroups: [""]
+    resources: [nodes]
+    verbs: [patch]
+  - apiGroups: [""]
+    resources: [pods/eviction]
+    verbs: [create]
+---
 # OPTIONAL: editing a workload as YAML. Whoever may replace a workload can run any image and
-# mount any secret of its namespace, which is far more than the rest of this file grants. Without
+# mount any secret of its namespace, for jobs too. Without
 # this role the YAML can still be read, and applying an edit says "forbidden".
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
@@ -133,5 +176,5 @@ metadata:
 roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: infra-panel-operate }
 subjects:
   - { kind: ServiceAccount, name: infra-panel, namespace: infra-panel }
-# To grant the secret view or YAML editing, add a ClusterRoleBinding like the two above for
-# `infra-panel-secrets-reader` or `infra-panel-yaml-editor`.
+# To grant an optional role, add a ClusterRoleBinding like the two above for
+# `infra-panel-secrets-reader`, `infra-panel-roles-reader`, `infra-panel-nodes` or `infra-panel-yaml-editor`.

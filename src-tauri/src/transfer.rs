@@ -10,10 +10,10 @@ use crate::dns::repository as dns;
 use crate::error::{map_err, CmdResult};
 use crate::files::{ask_open_path, ask_save_path};
 use crate::git::GitAccount;
+use crate::limits::{self, Limits, Owner};
 use crate::project::model::Project;
 use crate::saved_commands::{self, SavedCommand};
 use crate::secrets;
-use crate::server::limits::{self, Limits};
 use crate::server::model::Server;
 use crate::server::service::{key_account, password_account, stash};
 use crate::ssh::known_hosts;
@@ -58,6 +58,10 @@ struct Contents {
     pages: Vec<(String, i64, String)>,
     /// By server.
     limits: BTreeMap<String, Limits>,
+    /// By cluster.
+    cluster_limits: BTreeMap<String, Limits>,
+    /// By cluster.
+    cluster_backups: BTreeMap<String, crate::backup::cluster::Settings>,
     known_hosts: Vec<String>,
 }
 
@@ -147,9 +151,19 @@ async fn collect(pool: &DbPool, keychain: bool) -> Result<Contents, String> {
     contents.sites = sqlx::query_as("SELECT host, port FROM watched_sites").fetch_all(pool).await.map_err(map_err)?;
     contents.pages = sqlx::query_as("SELECT host, port, path FROM watched_sites WHERE path <> '/'").fetch_all(pool).await.map_err(map_err)?;
     for Item { row, .. } in &contents.servers {
-        let limits = limits::of(pool, &row.id).await;
+        let limits = limits::of(pool, Owner::Server, &row.id).await;
         if limits != Limits::default() {
             contents.limits.insert(row.id.clone(), limits);
+        }
+    }
+    for Item { row, .. } in &contents.clusters {
+        let limits = limits::of(pool, Owner::Cluster, &row.id).await;
+        if limits != Limits::default() {
+            contents.cluster_limits.insert(row.id.clone(), limits);
+        }
+        let backups = crate::backup::cluster::settings(pool, &row.id).await?;
+        if backups != Default::default() {
+            contents.cluster_backups.insert(row.id.clone(), backups);
         }
     }
     Ok(contents)
@@ -269,7 +283,7 @@ async fn add(pool: &DbPool, contents: Contents) -> Result<Imported, String> {
         let written = insert_server(pool, &row).await;
         import.finish("servers", &row.id, &row.name, written, &[], &secrets).await;
         if let Some(own) = contents.limits.get(&row.id) {
-            if let Err(e) = limits::save(pool, &row.id, own).await {
+            if let Err(e) = limits::save(pool, Owner::Server, &row.id, own).await {
                 import.result.errors.push(format!("{}: {e}", row.name));
             }
         }
@@ -287,12 +301,27 @@ async fn add(pool: &DbPool, contents: Contents) -> Result<Imported, String> {
             import.result.auto_deploy_off.push(row.name);
         }
     }
+    let mut new_clusters = Vec::new();
     for Item { row, secrets } in contents.clusters {
         if import.is_here("clusters", &row.id).await {
             continue;
         }
         let written = clusters::save(pool, &row).await;
         import.finish("clusters", &row.id, &row.name, written, &cluster_accounts(&row.id), &secrets).await;
+        new_clusters.push(row.id.clone());
+        if let Some(own) = contents.cluster_limits.get(&row.id) {
+            if let Err(e) = limits::save(pool, Owner::Cluster, &row.id, own).await {
+                import.result.errors.push(format!("{}: {e}", row.name));
+            }
+        }
+    }
+    for (id, backups) in &contents.cluster_backups {
+        // Only for a cluster that came with this file: another one keeps its own settings.
+        if new_clusters.contains(id) {
+            if let Err(e) = crate::backup::cluster::save(pool, id, backups).await {
+                import.result.errors.push(format!("Backups of a cluster: {e}"));
+            }
+        }
     }
     for Item { row, secrets } in contents.git_accounts {
         if import.is_here("git_accounts", &row.id).await {
@@ -395,11 +424,13 @@ mod tests {
             "INSERT INTO servers (id, name, host, port, username, monitored, created_at) VALUES ('s1', 'bastion', 'b', 22, 'u', 1, 'x')",
             "INSERT INTO servers (id, name, host, port, username, monitored, jump_server_id, created_at) VALUES ('s2', 'inner', '10.0.0.2', 2222, 'u', 0, 's1', 'x')",
             "INSERT INTO projects (id, server_id, name, deploy_path, auto_deploy, backup_schedule, backup_hour, backup_copy_to, created_at) VALUES ('p', 's2', 'shop', '/srv', 1, 'daily', 4, 's1', 'x')",
-            "INSERT INTO clusters (id, name, access_kind, server_id, created_at) VALUES ('c', 'prod', 'ssh_tunnel', 's2', 'x')",
+            "INSERT INTO clusters (id, name, access_kind, server_id, monitored, created_at) VALUES ('c', 'prod', 'ssh_tunnel', 's2', 1, 'x')",
             "INSERT INTO saved_commands (id, server_id, name, command, confirm) VALUES ('k', 's1', 'disk', 'df -h', 1)",
             "INSERT INTO git_accounts (id, provider, name, address, created_at) VALUES ('g', 'gitlab', 'ann', 'https://git.example.com', 'x')",
             "INSERT INTO watched_sites (id, host, port, path) VALUES ('w', 'example.com', 443, '/health')",
             "INSERT INTO server_limits (server_id, cpu, disk) VALUES ('s1', 70, 80)",
+            "INSERT INTO cluster_limits (cluster_id, memory) VALUES ('c', 60)",
+            "INSERT INTO cluster_backups (cluster_id, schedule, hour, copy_to, before_deploy, since) VALUES ('c', 'weekly', 4, 's1', 1, 'x')",
         ] {
             sqlx::query(statement).execute(&old).await.unwrap();
         }
@@ -411,7 +442,11 @@ mod tests {
         let new = crate::live_tests::pool().await;
         let result = add(&new, unlock(&file, "a long passphrase".into()).unwrap()).await.unwrap();
         assert_eq!(result, Imported { added: 7, skipped: 0, auto_deploy_off: vec!["shop".into()], errors: vec![] });
-        assert_eq!(limits::of(&new, "s1").await, Limits { cpu: Some(70.0), memory: None, disk: Some(80.0) });
+        assert_eq!(limits::of(&new, Owner::Cluster, "c").await, Limits { cpu: None, memory: Some(60.0), disk: None });
+        let backups = crate::backup::cluster::settings(&new, "c").await.unwrap();
+        assert_eq!((backups.schedule.as_deref(), backups.hour, backups.copy_to.as_deref(), backups.before_deploy), (Some("weekly"), 4, Some("s1"), true));
+        assert!(all::<Cluster>(&new, "clusters").await.unwrap()[0].monitored);
+        assert_eq!(limits::of(&new, Owner::Server, "s1").await, Limits { cpu: Some(70.0), memory: None, disk: Some(80.0) });
         assert_eq!(sqlx::query_scalar::<_, String>("SELECT path FROM watched_sites").fetch_one(&new).await.unwrap(), "/health");
         assert_eq!(all::<GitAccount>(&new, "git_accounts").await.unwrap()[0].address, "https://git.example.com");
         let project = &all::<Project>(&new, "projects").await.unwrap()[0];

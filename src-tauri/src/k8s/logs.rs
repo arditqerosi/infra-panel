@@ -14,6 +14,11 @@ pub struct LogBatch {
     pub error: Option<String>,
 }
 
+pub async fn last_lines(client: &Client, namespace: &str, pod: &str, container: Option<String>, count: i64) -> kube::Result<String> {
+    let params = LogParams { tail_lines: Some(count), container, ..Default::default() };
+    Api::<Pod>::namespaced(client.clone(), namespace).logs(pod, &params).await
+}
+
 /// Follows a container's log and sends the lines in small batches, so a chatty pod does not
 /// flood the window with one event per line.
 pub async fn follow(

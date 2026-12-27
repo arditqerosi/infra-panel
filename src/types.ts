@@ -162,6 +162,8 @@ export interface Cluster {
   repo_path?: string | null;
   profile_path: string;
   namespaces?: string | null;
+  /** Checked in the background from the start of the app. */
+  monitored: boolean;
   created_at: string;
 }
 
@@ -180,6 +182,8 @@ export interface SaveCluster {
   repo_path?: string | null;
   profile_path?: string | null;
   namespaces?: string | null;
+  /** Not given: only a production cluster is watched. */
+  monitored?: boolean;
 }
 
 export interface ClusterStatus {
@@ -271,13 +275,51 @@ export interface EventInfo {
 export interface NodeInfo {
   name: string;
   ready: boolean;
+  /** What it is short of: memory, disk, processes. */
+  pressure: string[];
   schedulable: boolean;
   roles: string[];
   version: string;
   cpu_capacity_m?: number | null;
   mem_capacity?: number | null;
+  /** What its pods asked for. Kubernetes places pods by this, not by what they use. */
+  cpu_requested_m: number;
+  mem_requested: number;
+  taints: string[];
+  system: string;
   pods: number;
   created_at?: string | null;
+}
+
+export interface DrainPlan {
+  moves: string[];
+  /** Of those: what they keep in a temporary folder is gone. */
+  loses_data: string[];
+  blocked: string[];
+  stays: string[];
+  other_nodes: number;
+}
+
+export interface NodeUpdates {
+  server: string;
+  detail: string;
+}
+
+export interface ClusterHistory {
+  workload_cpu: Series[];
+  workload_memory: Series[];
+  node_cpu: Series[];
+  node_memory: Series[];
+  node_disk: Series[];
+  /** In how many days a node's disk is full, for those that fill up. */
+  disk_full: Record<string, number>;
+}
+
+export interface PlannedRun {
+  cluster_id: string;
+  version: string;
+  kind: "deploy" | "rollback";
+  at: string;
 }
 
 export interface Snapshot {
@@ -311,6 +353,44 @@ export interface InstanceUsage {
   mem_request?: number | null;
   mem_limit?: number | null;
   containers: { name: string; cpu_m: number; mem_bytes: number }[];
+}
+
+export interface ClaimInfo {
+  namespace: string;
+  name: string;
+  /** `Bound`, `Pending`, `Lost` or `Terminating` */
+  status: string;
+  /** Why it is not in use yet, or not gone yet. */
+  reason?: string | null;
+  size?: number | null;
+  class?: string | null;
+  access: string[];
+  /** Workload ids. */
+  used_by: string[];
+  used?: number | null;
+  capacity?: number | null;
+  /** A folder on the node: it is full when the node's disk is. */
+  on_node_disk: boolean;
+  days_until_full?: number | null;
+  created_at?: string | null;
+}
+
+/** A volume that no claim holds. */
+export interface FreeVolume {
+  name: string;
+  status: string;
+  reason?: string | null;
+  size?: number | null;
+  class?: string | null;
+  last_claim?: string | null;
+  created_at?: string | null;
+}
+
+export interface Volumes {
+  claims: ClaimInfo[];
+  free: FreeVolume[];
+  /** What could not be read. */
+  errors: string[];
 }
 
 export interface MetricsSnapshot {
@@ -626,6 +706,8 @@ export interface ServerHealth {
 }
 
 /** Percent; null = no message. */
+export type LimitsOwner = "server" | "cluster";
+
 export interface Limits {
   cpu: number | null;
   memory: number | null;
@@ -643,6 +725,16 @@ export interface LogHits {
   containers: number;
   /** Containers with more matches than are shown. */
   cut: string[];
+  /** Logs that could not be read, with the reason. */
+  unread: string[];
+}
+
+/** An earlier version of a Deployment. */
+export interface Revision {
+  number: number;
+  current: boolean;
+  images: string[];
+  created_at: string | null;
 }
 
 export interface ImageSpace {
@@ -671,6 +763,8 @@ export interface SecurityFinding {
   level: "bad" | "warning" | "unknown" | "fine";
   title: string;
   detail: string;
+  /** What it is about, one by one. */
+  items: string[];
 }
 
 export interface SignIns {
@@ -693,9 +787,15 @@ export interface PreviewCommit {
   subject: string;
 }
 
+export interface ChangedFile {
+  /** Git's letter: `A`, `M`, `D`, `R` … */
+  change: string;
+  path: string;
+}
+
 export interface DeployPreview {
   commits: PreviewCommit[];
-  files: { change: string; path: string }[];
+  files: ChangedFile[];
   more_files: number;
   /** On the server, but not on the branch. */
   dropped: PreviewCommit[];
@@ -729,7 +829,7 @@ export interface LockState {
 export interface ProjectDatabase {
   service: string;
   name: string;
-  kind: "postgres" | "mysql";
+  kind: "postgres" | "mysql" | "mongo" | "redis" | "sqlite";
 }
 
 export interface Backup {
@@ -748,14 +848,38 @@ export interface Backup {
 export interface BackupList {
   databases: ProjectDatabase[];
   databases_error: string | null;
+  /** Data that is there and cannot be backed up, with the reason. */
+  not_covered: string[];
   backups: Backup[];
   copies_error: string | null;
-  schedule: {
-    since: string;
-    tried_at: string | null;
-    done_at: string | null;
-    error: string | null;
-  } | null;
+  schedule: ScheduleState | null;
+}
+
+export interface ScheduleState {
+  since: string;
+  tried_at: string | null;
+  done_at: string | null;
+  error: string | null;
+}
+
+export interface ClusterBackupSettings {
+  schedule: BackupSchedule | null;
+  hour: number;
+  /** A server's id */
+  copy_to: string | null;
+  before_deploy: boolean;
+}
+
+export interface ClusterBackups {
+  /** `service` is `namespace.workload` */
+  databases: ProjectDatabase[];
+  databases_error: string | null;
+  not_covered: string[];
+  /** `on_server` = on this computer */
+  backups: Backup[];
+  copies_error: string | null;
+  settings: ClusterBackupSettings;
+  state: ScheduleState | null;
 }
 
 export interface AppUpdate {

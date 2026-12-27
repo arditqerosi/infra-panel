@@ -32,6 +32,8 @@ pub async fn get_cluster(pool: State<'_, DbPool>, id: String) -> CmdResult<Clust
 pub async fn save_cluster(
     pool: State<'_, DbPool>,
     clusters: State<'_, SharedClusterManager>,
+    watches: State<'_, crate::k8s::watch::SharedWatchManager>,
+    monitor: State<'_, crate::health::watch::SharedClusterMonitor>,
     data: SaveCluster,
 ) -> CmdResult<Cluster> {
     if data.name.trim().is_empty() {
@@ -71,6 +73,10 @@ pub async fn save_cluster(
         secrets::set(&kubeconfig_account(&id), text.as_bytes())?;
     }
 
+    let monitored = data
+        .monitored
+        .or(existing.as_ref().map(|c| c.monitored))
+        .unwrap_or(data.environment == "production");
     let cluster = Cluster {
         id: id.clone(),
         name: data.name.trim().to_string(),
@@ -84,6 +90,7 @@ pub async fn save_cluster(
         repo_path: clean(data.repo_path),
         profile_path: clean(data.profile_path).unwrap_or_else(|| "infra/panel.yaml".to_string()),
         namespaces: clean(data.namespaces),
+        monitored,
         created_at: existing
             .map(|c| c.created_at)
             .unwrap_or_else(|| Utc::now().to_rfc3339()),
@@ -92,7 +99,9 @@ pub async fn save_cluster(
     repository::save(pool.inner(), &cluster).await?;
 
     // Settings changed: the next call connects again with the new ones.
+    watches.stop(&id).await;
     clusters.disconnect(&id).await;
+    monitor.look_again(&id).await;
     Ok(cluster)
 }
 

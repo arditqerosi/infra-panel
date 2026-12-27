@@ -144,11 +144,12 @@ async fn back_up(project: &Project, server: &Server) -> Result<Vec<String>, Stri
     let _busy = Busy::start(&project.id)?;
     // A connection of its own: a big database can be silent for longer than the deploy's allows.
     let session = ssh_session_long_lived(server).await?;
-    let databases = backup::dump_all(&session, project, Reason::BeforeDeploy).await?;
-    if databases.is_empty() {
+    let found = backup::dump_all(&session, project, Reason::BeforeDeploy).await?;
+    if found.databases.is_empty() && found.not_covered.is_empty() {
         return Ok(vec!["No running database found: nothing was backed up.".to_string()]);
     }
-    Ok(databases.iter().map(|d| format!("Backed up {} ({}).", d.name, d.service)).collect())
+    let done = found.databases.iter().map(|d| format!("Backed up {} ({}).", d.name, d.service));
+    Ok(done.chain(found.not_covered.iter().map(|what| format!("Not backed up. {what}"))).collect())
 }
 
 async fn run_deploy_task(

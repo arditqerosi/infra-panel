@@ -1,10 +1,16 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
+  ClusterHistory,
+  DrainPlan,
+  NodeUpdates,
+  PlannedRun,
   ActionOutput,
   Alert,
   AppUpdate,
   AuditPage,
   BackupList,
+  ClusterBackups,
+  ClusterBackupSettings,
   CertificateInfo,
   Cluster,
   ClusterHealth,
@@ -27,6 +33,7 @@ import type {
   IngressInfo,
   KubeContext,
   Limits,
+  LimitsOwner,
   LoadedProfile,
   LockInfo,
   LockState,
@@ -37,6 +44,7 @@ import type {
   PolicyRule,
   Project,
   RemoteFolder,
+  Revision,
   RunDetail,
   RunKind,
   RunPage,
@@ -56,6 +64,7 @@ import type {
   Snapshot,
   TunnelInfo,
   Version,
+  Volumes,
 } from "@/types";
 
 /** One place for the infrastructure panel's backend calls, so a renamed argument breaks here. */
@@ -83,6 +92,28 @@ export const api = {
     invoke<void>("delete_pod", { clusterId, namespace, name }),
   rerunJob: (clusterId: string, workloadId: string) =>
     invoke<void>("rerun_job", { clusterId, workloadId }),
+  cordonNode: (clusterId: string, node: string, closed: boolean) => invoke<void>("cordon_node", { clusterId, node, closed }),
+  planDrain: (clusterId: string, node: string) => invoke<DrainPlan>("plan_drain", { clusterId, node }),
+  /** The pod it is at arrives as `drain-<sessionId>`; `logsStop` stops it. */
+  drainNode: (clusterId: string, node: string, sessionId: string) => invoke<void>("drain_node", { clusterId, node, sessionId }),
+  /** `null`: the node is not one of the saved servers. */
+  nodeUpdates: (clusterId: string, node: string) => invoke<NodeUpdates | null>("node_updates", { clusterId, node }),
+  clusterHistory: (clusterId: string, minutes: number) => invoke<ClusterHistory>("cluster_history", { clusterId, minutes }),
+  previewVersion: (clusterId: string, version: string) => invoke<DeployPreview>("preview_version", { clusterId, version }),
+  plannedRun: (clusterId: string) => invoke<PlannedRun | null>("planned_run", { clusterId }),
+  planRun: (clusterId: string, version: string, kind: PlannedRun["kind"], at: string) =>
+    invoke<void>("plan_run", { clusterId, version, kind, at }),
+  cancelPlannedRun: (clusterId: string) => invoke<void>("cancel_planned_run", { clusterId }),
+  suspendCronjob: (clusterId: string, workloadId: string, suspend: boolean) =>
+    invoke<void>("suspend_cronjob", { clusterId, workloadId, suspend }),
+  /** Newest first. */
+  listRevisions: (clusterId: string, workloadId: string) =>
+    invoke<Revision[]>("list_revisions", { clusterId, workloadId }),
+  goBackToRevision: (clusterId: string, workloadId: string, number: number) =>
+    invoke<void>("go_back_to_revision", { clusterId, workloadId, number }),
+  /** Without a namespace: in all of them. */
+  searchClusterLogs: (clusterId: string, text: string, minutes: number, namespace?: string) =>
+    invoke<LogHits>("search_cluster_logs", { clusterId, text, minutes, namespace }),
   pauseAutoscaler: (clusterId: string, workloadId: string, replicas: number) =>
     invoke<void>("pause_autoscaler", { clusterId, workloadId, replicas }),
   resumeAutoscaler: (clusterId: string, workloadId: string) =>
@@ -130,8 +161,8 @@ export const api = {
   diskForecast: (serverId: string) => invoke<number | null>("disk_forecast", { serverId }),
   containerHistory: (serverId: string, minutes: number) =>
     invoke<ContainerHistory>("container_history", { serverId, minutes }),
-  serverLimits: (serverId: string) => invoke<Limits>("server_limits", { serverId }),
-  setServerLimits: (serverId: string, limits: Limits) => invoke<void>("set_server_limits", { serverId, limits }),
+  limits: (owner: LimitsOwner, id: string) => invoke<Limits>("get_limits", { owner, id }),
+  setLimits: (owner: LimitsOwner, id: string, limits: Limits) => invoke<void>("set_limits", { owner, id, limits }),
   searchLogs: (serverId: string, text: string, minutes: number) =>
     invoke<LogHits>("search_logs", { serverId, text, minutes }),
   imageSpace: (serverId: string) => invoke<ImageSpace>("image_space", { serverId }),
@@ -171,6 +202,17 @@ export const api = {
     invoke<string>("restore_backup", { projectId, service, database, file }),
   deleteBackup: (projectId: string, service: string, database: string, file: string) =>
     invoke<void>("delete_backup", { projectId, service, database, file }),
+
+  listClusterBackups: (clusterId: string) => invoke<ClusterBackups>("list_cluster_backups", { clusterId }),
+  /** Returns how many databases were backed up. */
+  backupClusterNow: (clusterId: string) => invoke<number>("backup_cluster_now", { clusterId }),
+  /** Returns the backup that was made of the database just before. */
+  restoreClusterBackup: (clusterId: string, service: string, database: string, file: string) =>
+    invoke<string>("restore_cluster_backup", { clusterId, service, database, file }),
+  deleteClusterBackup: (clusterId: string, service: string, database: string, file: string) =>
+    invoke<void>("delete_cluster_backup", { clusterId, service, database, file }),
+  setClusterBackupSettings: (clusterId: string, settings: ClusterBackupSettings) =>
+    invoke<void>("set_cluster_backup_settings", { clusterId, settings }),
 
   openBackupFolder: () => invoke<void>("open_backup_folder"),
 
@@ -216,8 +258,15 @@ export const api = {
   deleteGitAccount: (id: string) => invoke<void>("delete_git_account", { id }),
   listGitRepos: (accountId: string) => invoke<GitRepo[]>("list_git_repos", { accountId }),
   latestCommit: (projectId: string) => invoke<GitCommit | null>("latest_commit", { projectId }),
+  setClusterMonitored: (clusterId: string, monitored: boolean) =>
+    invoke<void>("set_cluster_monitored", { clusterId, monitored }),
   clusterHealth: (clusterId: string) => invoke<ClusterHealth>("cluster_health", { clusterId }),
 
+  clusterSecurity: (clusterId: string) => invoke<SecurityFinding[]>("cluster_security", { clusterId }),
+  /** With Docker on a server. Progress and stop as for `scanImages`. */
+  scanClusterImages: (clusterId: string, serverId: string, sessionId: string) =>
+    invoke<ImageScan[]>("scan_cluster_images", { clusterId, serverId, sessionId }),
+  listVolumes: (clusterId: string) => invoke<Volumes>("list_volumes", { clusterId }),
   listSecrets: (clusterId: string) => invoke<SecretInfo[]>("list_secrets", { clusterId }),
   listConfigMaps: (clusterId: string) => invoke<ConfigMapInfo[]>("list_configmaps", { clusterId }),
   configMapValue: (clusterId: string, namespace: string, name: string, key: string) =>

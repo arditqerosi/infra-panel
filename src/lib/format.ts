@@ -42,3 +42,7 @@ export function formatValue(value: number, unit?: string | null): string {
   if (Math.abs(value) >= 1000) return value.toFixed(0);
   return Number(value.toPrecision(3)).toString();
 }
+
+export function fullIn(days: number): string {
+  return days < 1 ? "full in less than a day" : `full in about ${Math.floor(days)} ${days < 2 ? "day" : "days"}`;
+}

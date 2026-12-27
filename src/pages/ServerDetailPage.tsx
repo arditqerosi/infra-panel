@@ -216,7 +216,7 @@ function ServerDetail({ id }: { id: string }) {
       </div>
 
       <div className="mt-6" hidden={tab !== "logs"}>
-        <LogSearchPanel serverId={id} />
+        <LogSearchPanel search={(text, minutes) => api.searchLogs(id, text, minutes)} />
       </div>
 
       {securityOpened && (

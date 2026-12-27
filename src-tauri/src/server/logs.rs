@@ -8,10 +8,11 @@ use serde::Serialize;
 use std::time::Duration;
 use tauri::State;
 
-const ANSWER_WITHIN: Duration = Duration::from_secs(90);
+pub(crate) const ANSWER_WITHIN: Duration = Duration::from_secs(90);
 /// The newest matches of each container.
-const PER_CONTAINER: usize = 200;
-const MAX_LINE: usize = 2000;
+pub(crate) const PER_CONTAINER: usize = 200;
+pub(crate) const MAX_LINE: usize = 2000;
+pub(crate) const LONGEST_MINUTES: i64 = 60 * 24 * 30;
 const CONTAINER: &str = "@@container ";
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -28,6 +29,16 @@ pub struct LogHits {
     pub containers: usize,
     /// Containers with more matches than are shown.
     pub cut: Vec<String>,
+    /// Logs that could not be read, with the reason.
+    pub unread: Vec<String>,
+}
+
+pub(crate) fn checked_text(text: &str) -> Result<&str, String> {
+    let text = text.trim();
+    if text.is_empty() || text.contains('\n') {
+        return Err("Type what to look for, on one line".to_string());
+    }
+    Ok(text)
 }
 
 fn command(text: &str, minutes: i64) -> String {
@@ -67,11 +78,8 @@ fn read(output: &str) -> LogHits {
 }
 
 pub(crate) async fn search(session: &SshSession, text: &str, minutes: i64) -> Result<LogHits, String> {
-    let text = text.trim();
-    if text.is_empty() || text.contains('\n') {
-        return Err("Type what to look for, on one line".to_string());
-    }
-    let output = tokio::time::timeout(ANSWER_WITHIN, session.execute_full(&command(text, minutes.clamp(1, 60 * 24 * 30))))
+    let text = checked_text(text)?;
+    let output = tokio::time::timeout(ANSWER_WITHIN, session.execute_full(&command(text, minutes.clamp(1, LONGEST_MINUTES))))
         .await
         .map_err(|_| "The search took too long. Choose a shorter time.".to_string())?
         .map_err(map_err)?;

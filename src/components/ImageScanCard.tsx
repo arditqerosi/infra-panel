@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { ReactNode, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { api } from "@/api";
 import { Button } from "@/components/Button";
@@ -66,7 +66,19 @@ function ScanResult({ scan }: { scan: ImageScan }) {
 }
 
 /** Known vulnerabilities in the images of the running containers. */
-export function ImageScanCard({ serverId }: { serverId: string }) {
+export function ImageScanCard({
+  scan: run,
+  where,
+  empty,
+  children,
+}: {
+  scan: (session: string) => Promise<ImageScan[]>;
+  /** Where the scanner runs, and for which images. */
+  where: string;
+  /** Said when there is no image. */
+  empty: string;
+  children?: ReactNode;
+}) {
   const [scans, setScans] = useState<ImageScan[] | null>(null);
   const [step, setStep] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -87,7 +99,7 @@ export function ImageScanCard({ serverId }: { serverId: string }) {
     setStep("Downloading the scanner");
     const stop = await listen<string>(`scan-${id}`, (event) => setStep(event.payload));
     try {
-      setScans(await api.scanImages(serverId, id));
+      setScans(await run(id));
     } catch (e) {
       setError(String(e));
     } finally {
@@ -115,13 +127,14 @@ export function ImageScanCard({ serverId }: { serverId: string }) {
         Known vulnerabilities in images
       </SectionTitle>
       <p className="mb-3 text-sm text-muted">
-        Runs the free scanner Trivy in a container on the server, for the images of running containers. It takes some
+        Runs the free scanner Trivy in a container {where}. It takes some
         minutes, processor time and about 3 GB of disk, and removes the scanner and its data again at the end.
       </p>
+      {children}
       <div className="flex flex-col gap-3">
         {step && <Notice>{step}…</Notice>}
         {error && <Notice kind="error">{error}</Notice>}
-        {scans?.length === 0 && <p className="text-sm text-muted">No container runs on this server.</p>}
+        {scans?.length === 0 && <p className="text-sm text-muted">{empty}</p>}
         {scans?.map((result, index) => <ScanResult key={index} scan={result} />)}
       </div>
     </Card>

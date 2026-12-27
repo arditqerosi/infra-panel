@@ -1,6 +1,8 @@
 pub mod commands;
 pub mod executor;
 pub mod model;
+pub mod planned;
+pub mod preview;
 pub mod registry;
 pub mod repository;
 pub mod runner;

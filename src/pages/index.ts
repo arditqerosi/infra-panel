@@ -18,6 +18,8 @@ export { MetricsTab } from "@/pages/cluster/MetricsTab";
 export { AlertsTab } from "@/pages/cluster/AlertsTab";
 export { DeployTab } from "@/pages/cluster/DeployTab";
 export { TunnelsTab } from "@/pages/cluster/TunnelsTab";
+export { VolumesTab } from "@/pages/cluster/VolumesTab";
+export { SecurityTab } from "@/pages/cluster/SecurityTab";
 export { ConfigTab } from "@/pages/cluster/ConfigTab";
 export { DataTab } from "@/pages/cluster/DataTab";
 export { TerminalTab } from "@/pages/cluster/TerminalTab";

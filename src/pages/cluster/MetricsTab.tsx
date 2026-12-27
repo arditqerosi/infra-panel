@@ -3,6 +3,8 @@ import { api } from "@/api";
 import { Button, Card, Pagination, Spinner } from "@/components";
 import { Chart } from "@/components/infra/Chart";
 import { SearchInput } from "@/components/SearchInput";
+import { ClusterHistory } from "@/components/ClusterHistory";
+import { UsageLimits } from "@/components/UsageLimits";
 import { Notice, SectionTitle, UsageBar, td, th } from "@/components/infra/bits";
 import { formatBytes, formatCpu, percent } from "@/lib/format";
 import { usePaged } from "@/lib/usePaged";
@@ -15,6 +17,15 @@ const RANGES = [
   [1440, "24 h"],
   [10080, "7 d"],
 ] as const;
+
+interface Reserved {
+  id: string;
+  name: string;
+  cpu: number;
+  memory: number;
+  cpuAsked: number;
+  memoryAsked: number;
+}
 
 function PanelChart({ clusterId, panel, minutes, reload }: { clusterId: string; panel: ProfilePanel; minutes: number; reload: number }) {
   const [series, setSeries] = useState<Series[] | null>(null);
@@ -59,6 +70,20 @@ export function MetricsTab() {
     [metrics, sort],
   );
   const pages = usePaged(top, 15);
+  const reserved = useMemo(() => {
+    const all = new Map<string, Reserved>();
+    for (const pod of metrics?.instances ?? []) {
+      const id = pod.workload_id ?? `Pod/${pod.namespace}/${pod.name}`;
+      const sum = all.get(id) ?? { id, name: id.split("/").slice(1).join("/"), cpu: 0, memory: 0, cpuAsked: 0, memoryAsked: 0 };
+      sum.cpu += pod.cpu_m;
+      sum.memory += pod.mem_bytes;
+      sum.cpuAsked += pod.cpu_request_m ?? 0;
+      sum.memoryAsked += pod.mem_request ?? 0;
+      all.set(id, sum);
+    }
+    return [...all.values()].sort((a, b) => b.memoryAsked - a.memoryAsked || b.memory - a.memory);
+  }, [metrics]);
+  const reservedPages = usePaged(reserved, 10);
 
   return (
     <div className="flex flex-col gap-10">
@@ -120,6 +145,45 @@ export function MetricsTab() {
         </p>
       </Card>
 
+      {reserved.length > 0 && (
+        <Card flat className="-m-1 overflow-x-auto p-1">
+          <SectionTitle
+            right={<SearchInput className="w-56" placeholder="Search workloads" value={reservedPages.search} onChange={reservedPages.setSearch} />}
+          >
+            Reserved and used
+          </SectionTitle>
+          <table className="w-full">
+            <thead>
+              <tr>
+                <th className={th}>Workload</th>
+                <th className={`${th} w-1/4`}>CPU (of reserved)</th>
+                <th className={`${th} w-1/4`}>Memory (of reserved)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {reservedPages.shown.map((row) => (
+                <tr key={row.id} className="border-t border-line">
+                  <td className={td}>{row.name}</td>
+                  <td className={td}>
+                    <UsageBar value={percent(row.cpu, row.cpuAsked)} label={`${formatCpu(row.cpu)}${row.cpuAsked ? ` of ${formatCpu(row.cpuAsked)}` : " (none reserved)"}`} />
+                  </td>
+                  <td className={td}>
+                    <UsageBar
+                      value={percent(row.memory, row.memoryAsked)}
+                      label={`${formatBytes(row.memory)}${row.memoryAsked ? ` of ${formatBytes(row.memoryAsked)}` : " (none reserved)"}`}
+                    />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <Pagination {...reservedPages.pager} />
+          <p className="mt-3 text-xs text-muted">
+            A node is full when everything on it is reserved, even if little is used. Far below what is reserved: lower the request. Without one, the pod is among the first to go when memory is short.
+          </p>
+        </Card>
+      )}
+
       <div>
         <SectionTitle
           right={
@@ -142,7 +206,7 @@ export function MetricsTab() {
         {profileError ? (
           <Notice kind="warning">History needs the stack's profile: {profileError}</Notice>
         ) : !hasPrometheus ? (
-          <Notice>The profile names no Prometheus (monitoring.prometheus), so there is no history to show.</Notice>
+          <Notice>The profile names no Prometheus (monitoring.prometheus), so only what this app measured itself is shown, below.</Notice>
         ) : (
           <div className="grid gap-4 lg:grid-cols-2">
             {panels.map((panel) => (
@@ -151,6 +215,8 @@ export function MetricsTab() {
           </div>
         )}
       </div>
+      <ClusterHistory clusterId={cluster.id} watched={cluster.monitored} />
+      <UsageLimits owner="cluster" id={cluster.id} />
     </div>
   );
 }
