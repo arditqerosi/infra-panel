@@ -1,7 +1,7 @@
 //! A cluster deploy at a chosen time, once, while the app runs. It starts as one by hand does, so
 //! the lock, the image check and the backup before it still apply.
 
-use super::commands::{begin, SharedPipelineRegistry, Start};
+use super::run::{begin, SharedPipelineRegistry, Start};
 use super::versions::valid_version;
 use crate::cluster::repository;
 use crate::cluster::service::{ensure_writable, SharedClusterManager};

@@ -10,7 +10,7 @@ use crate::k8s::config::{CertificateInfo, ConfigMapInfo, IngressInfo, PolicyRule
 use crate::k8s::revisions::{self, Revision};
 use crate::k8s::watch::SharedWatchManager;
 use crate::k8s::volumes::{self, Volumes};
-use crate::pipeline::commands::{ensure_no_deploy, registry_credentials, SharedPipelineRegistry};
+use crate::pipeline::run::{ensure_no_deploy, registry_credentials, SharedPipelineRegistry};
 use crate::pipeline::registry::parse_image;
 use crate::runtime::SharedStreamRegistry;
 use crate::server::images::{self, ImageScan, WantedImage};

@@ -30,7 +30,7 @@ spec:
       terminationGracePeriodSeconds: 1
       containers:
         - name: main
-          image: postgres:18-alpine
+          image: busybox:1.37
           imagePullPolicy: IfNotPresent
           command: ["sh", "-c", "while true; do echo tick; sleep 1; done"]
           resources:
@@ -398,7 +398,7 @@ data:
 async fn live_13_runs_a_pipeline_with_the_lock_and_records_every_step() {
     use crate::cluster::service::ClusterManager;
     use crate::pipeline::model::PipelineRun;
-    use crate::pipeline::{commands, executor::Executor, repository, versions};
+    use crate::pipeline::{executor::Executor, repository, run, versions};
     use std::sync::atomic::AtomicBool;
 
     let repo = scratch_repo();
@@ -420,7 +420,7 @@ async fn live_13_runs_a_pipeline_with_the_lock_and_records_every_step() {
     let start = |version: String, kind: &str, only: Option<&'static str>| {
         let (pool, clusters, kind) = (pool.clone(), clusters.clone(), kind.to_string());
         async move {
-            let mut prepared = commands::prepare(&pool, "live", &version, only).await.unwrap();
+            let mut prepared = run::prepare(&pool, "live", &version, only).await.unwrap();
             if kind == "with-backup" {
                 prepared.backup_to = Some(std::env::temp_dir().join(format!("live-13-{}", uuid::Uuid::new_v4())));
             }
@@ -446,7 +446,7 @@ async fn live_13_runs_a_pipeline_with_the_lock_and_records_every_step() {
             }
             let collector = Arc::new(Collector::default());
             let emitter: Emitter = collector.clone();
-            let outcome = commands::run(pool.clone(), clusters, emitter, prepared, run.clone(), Arc::new(AtomicBool::new(false))).await;
+            let outcome = run::run(pool.clone(), clusters, emitter, prepared, run.clone(), Arc::new(AtomicBool::new(false))).await;
             (outcome, repository::detail(&pool, &run.id).await.unwrap(), collector)
         }
     };

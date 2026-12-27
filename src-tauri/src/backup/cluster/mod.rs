@@ -1,0 +1,18 @@
+//! Backups of the databases that run in a cluster. They are kept on this computer, in the same
+//! folders as the copies of a project's backups, and not in the cluster: they would be lost with
+//! it. A second place can be one of the servers.
+
+mod automatic;
+mod commands;
+mod exec;
+mod find;
+mod settings;
+mod transfer;
+
+pub use automatic::{before_deploy, watch};
+pub use commands::*;
+pub use settings::{migrate, save, settings, Settings};
+
+#[cfg(test)]
+#[path = "../../../tests/feature/backup/cluster.rs"]
+mod feature_tests;

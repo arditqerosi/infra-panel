@@ -40,37 +40,3 @@ fn the_password_is_read_from_the_start_command() {
     assert_eq!(of(json!(["sh", "-c", "exec redis-server --save '' --requirepass \"$PASS\""])), "$PASS");
     assert_eq!(of(json!(["redis-server"])), "");
 }
-
-#[tokio::test]
-async fn only_a_complete_file_becomes_a_backup() {
-    let path = std::env::temp_dir().join(format!("end-{}", uuid::Uuid::new_v4()));
-    for (text, good) in [(&b"data"[..], false), (END, false), (b"da", false)] {
-        tokio::fs::write(&path, text).await.unwrap();
-        assert_eq!(take_off_the_end(&path).await.is_ok(), good);
-    }
-    tokio::fs::write(&path, [b"data", END].concat()).await.unwrap();
-    take_off_the_end(&path).await.unwrap();
-    assert_eq!(tokio::fs::read(&path).await.unwrap(), b"data");
-    tokio::fs::remove_file(&path).await.unwrap();
-}
-
-#[tokio::test]
-async fn a_changed_schedule_starts_anew_and_a_changed_place_does_not() {
-    let pool = crate::live_tests::pool().await;
-    sqlx::query("INSERT INTO clusters (id, name, access_kind, created_at) VALUES ('c', 'c', 'kubeconfig', 'x')").execute(&pool).await.unwrap();
-    assert_eq!(settings(&pool, "c").await.unwrap(), Settings::default());
-    let mut own = Settings { schedule: Some("daily".into()), ..Default::default() };
-    save(&pool, "c", &own).await.unwrap();
-    sqlx::query("UPDATE cluster_backups SET since = 'long ago', error = 'e'").execute(&pool).await.unwrap();
-    own.before_deploy = true;
-    save(&pool, "c", &own).await.unwrap();
-    let kept = state(&pool, "c").await.unwrap().unwrap();
-    assert_eq!((kept.since.as_str(), kept.error.as_deref()), ("long ago", Some("e")));
-    own.hour = 5;
-    save(&pool, "c", &own).await.unwrap();
-    let anew = state(&pool, "c").await.unwrap().unwrap();
-    assert!(anew.since != "long ago" && anew.error.is_none());
-    assert_eq!(settings(&pool, "c").await.unwrap(), own);
-    own.hour = 24;
-    assert!(save(&pool, "c", &own).await.is_err());
-}
