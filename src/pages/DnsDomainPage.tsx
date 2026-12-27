@@ -6,14 +6,12 @@ import { DnsRecord } from "@/types";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { PageHeader } from "@/components/PageHeader";
-import { Select } from "@/components/Select";
 import { Spinner } from "@/components/Spinner";
 import { SearchInput } from "@/components/SearchInput";
-import { TextField } from "@/components/TextField";
+import { DnsRecordForm } from "@/pages/dns/DnsRecordForm";
+import { DnsRecordsTable, recordKey } from "@/pages/dns/DnsRecordsTable";
 
 const PAGE_SIZE = 25;
-
-const RECORD_TYPES = ["A", "AAAA", "CNAME", "MX", "TXT", "NS", "SRV", "CAA", "HTTPS"];
 
 const emptyRecord = (): DnsRecord => ({
   record_type: "A",
@@ -22,8 +20,6 @@ const emptyRecord = (): DnsRecord => ({
   ttl: 3600,
   priority: undefined,
 });
-
-const recordKey = (record: DnsRecord) => record.id ?? `${record.record_type}:${record.name}`;
 
 interface EditState {
   record: DnsRecord;
@@ -161,100 +157,17 @@ export function DnsDomainPage() {
       )}
 
       {showForm && (
-        <Card className="p-6">
-          <h3 className="text-lg font-semibold text-ink mb-4">
-            {editState ? "Edit Record" : "Add Record"}
-          </h3>
-          <form onSubmit={handleSave} className="space-y-4">
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div>
-                <label className="block text-sm font-medium text-ink mb-1">
-                  Type
-                </label>
-                <Select
-                  value={form.record_type}
-                  onChange={(record_type) => setForm({ ...form, record_type })}
-                  options={RECORD_TYPES.map((t) => ({ value: t, label: t }))}
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-ink mb-1">
-                  Name
-                </label>
-                <TextField
-                  mono
-                  placeholder="@ or subdomain"
-                  value={form.name}
-                  onChange={(value) => setForm({ ...form, name: value })}
-                  required
-                />
-              </div>
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-ink mb-1">
-                Value
-              </label>
-              <TextField
-                mono
-                placeholder={
-                  form.record_type === "A"
-                    ? "IP address e.g. 1.2.3.4"
-                    : form.record_type === "CNAME"
-                    ? "Target hostname"
-                    : form.record_type === "HTTPS"
-                    ? "Target hostname e.g. cdn.example.com"
-                    : form.record_type === "TXT"
-                    ? "Text value"
-                    : "Value"
-                }
-                value={form.data}
-                onChange={(value) => setForm({ ...form, data: value })}
-                required
-              />
-            </div>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div>
-                <label className="block text-sm font-medium text-ink mb-1">
-                  TTL (seconds)
-                </label>
-                <TextField
-                  type="number"
-                  min={cloudflare ? 1 : 600}
-                  hint={cloudflare ? "1 = automatic" : undefined}
-                  value={form.ttl ?? 3600}
-                  onChange={(value) => setForm({ ...form, ttl: Number(value) })}
-                />
-              </div>
-              {needsPriority && (
-                <div>
-                  <label className="block text-sm font-medium text-ink mb-1">
-                    Priority
-                  </label>
-                  <TextField
-                    type="number"
-                    min={0}
-                    placeholder={String(defaultPriority)}
-                    value={form.priority ?? ""}
-                    onChange={(value) =>
-                      setForm({
-                        ...form,
-                        priority: value === "" ? undefined : Number(value),
-                      })
-                    }
-                  />
-                </div>
-              )}
-            </div>
-            <div className="flex gap-3">
-              <Button type="submit" variant="primary" size="sm" disabled={saving}>
-                {saving ? "Saving..." : editState ? "Update Record" : "Add Record"}
-              </Button>
-              <Button type="button" variant="secondary" size="sm" onClick={closeForm}>
-                Cancel
-              </Button>
-            </div>
-          </form>
-        </Card>
+        <DnsRecordForm
+          form={form}
+          editing={!!editState}
+          cloudflare={cloudflare}
+          needsPriority={needsPriority}
+          defaultPriority={defaultPriority}
+          saving={saving}
+          onChange={setForm}
+          onSubmit={handleSave}
+          onCancel={closeForm}
+        />
       )}
 
       {loading ? (
@@ -276,75 +189,14 @@ export function DnsDomainPage() {
             setPage(0);
           }}
         />
-        <Card className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-line">
-                <th className="text-left px-4 py-3 text-xs font-semibold text-muted w-16">
-                  Type
-                </th>
-                <th className="text-left px-4 py-3 text-xs font-semibold text-muted">
-                  Name
-                </th>
-                <th className="text-left px-4 py-3 text-xs font-semibold text-muted">
-                  Value
-                </th>
-                <th className="text-left px-4 py-3 text-xs font-semibold text-muted w-20">
-                  TTL
-                </th>
-                <th className="px-4 py-3 w-24" />
-              </tr>
-            </thead>
-            <tbody>
-              {pagedRecords.length === 0 && (
-                <tr>
-                  <td colSpan={5} className="px-4 py-6 text-center text-muted">
-                    No records match "{query}".
-                  </td>
-                </tr>
-              )}
-              {pagedRecords.map((r, i) => {
-                const key = `${r.record_type}:${r.name}:${i}`;
-                const isDeleting = deletingKey === recordKey(r);
-                return (
-                  <tr
-                    key={key}
-                    className="border-b border-line hover:bg-well transition-colors"
-                  >
-                    <td className="px-4 py-3">
-                      <span className="inline-block px-2 py-0.5 rounded text-xs font-bold bg-soft text-softink">
-                        {r.record_type}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 font-mono text-ink">
-                      {r.name}
-                    </td>
-                    <td className="px-4 py-3 font-mono text-ink max-w-xs truncate">
-                      {r.priority != null ? `[${r.priority}] ` : ""}
-                      {r.data}
-                    </td>
-                    <td className="px-4 py-3 text-muted">{cloudflare && r.ttl === 1 ? "auto" : (r.ttl ?? "—")}</td>
-                    <td className="px-4 py-3">
-                      <div className="flex items-center gap-2 justify-end">
-                        <Button variant="ghost" size="sm" onClick={() => openEdit(r)}>
-                          Edit
-                        </Button>
-                        <Button
-                          variant="danger"
-                          size="sm"
-                          onClick={() => handleDelete(r)}
-                          disabled={isDeleting}
-                        >
-                          {isDeleting ? "..." : "Delete"}
-                        </Button>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </Card>
+        <DnsRecordsTable
+          records={pagedRecords}
+          query={query}
+          cloudflare={cloudflare}
+          deletingKey={deletingKey}
+          onEdit={openEdit}
+          onDelete={handleDelete}
+        />
         {pageCount > 1 && (
           <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted">
             <span>

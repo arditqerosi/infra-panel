@@ -1,18 +1,20 @@
 import { useState } from "react";
 import { useService } from "@/di";
-import { SessionService } from "@/services/session.service";
 import { WorkloadService } from "@/services/workload.service";
 import { Button } from "@/components/Button";
 import { ConfirmModal } from "@/components/ConfirmModal";
-import { InteractiveTerminal } from "@/components/InteractiveTerminal";
 import { TextField } from "@/components/TextField";
 import { LogViewer } from "@/components/infra/LogViewer";
 import { WorkloadLogs } from "@/components/infra/WorkloadLogs";
 import { WorkloadVersions } from "@/components/infra/WorkloadVersions";
 import { WorkloadYaml } from "@/components/infra/WorkloadYaml";
 import { Modal } from "@/components/infra/Modal";
-import { Notice, StatusBadge, td, th } from "@/components/infra/bits";
-import { formatAge, formatBytes, formatCpu } from "@/lib/format";
+import { Notice, StatusBadge } from "@/components/infra/bits";
+import { InstancesTable } from "@/components/infra/workload/InstancesTable";
+import { ShellModal, type OpenShell } from "@/components/infra/workload/ShellModal";
+import { WorkloadActions } from "@/components/infra/workload/WorkloadActions";
+import { confirmText, type Pending } from "@/components/infra/workload/confirmText";
+import { formatAge } from "@/lib/format";
 import type { EventInfo, Instance, InstanceUsage, Scope, Workload } from "@/types";
 
 interface Props {
@@ -26,22 +28,14 @@ interface Props {
   onChanged: () => void;
 }
 
-type Pending =
-  | { kind: "restart" }
-  | { kind: "rerun" }
-  | { kind: "suspend" }
-  | { kind: "delete-pod"; instance: Instance }
-  | { kind: "resume" };
-
 export function WorkloadDetail({ scope, workload, usage, events, readOnly, onClose, onChanged }: Props) {
-  const sessionService = useService(SessionService);
   const workloadService = useService(WorkloadService);
   const [pending, setPending] = useState<Pending | null>(null);
   const [replicas, setReplicas] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [logs, setLogs] = useState<Instance | null>(null);
-  const [shell, setShell] = useState<{ instance: Instance; container?: string; sessionId: string } | null>(null);
+  const [shell, setShell] = useState<OpenShell | null>(null);
   const [allLogs, setAllLogs] = useState(false);
   const [yaml, setYaml] = useState(false);
   const [versions, setVersions] = useState(false);
@@ -89,42 +83,6 @@ export function WorkloadDetail({ scope, workload, usage, events, readOnly, onClo
     );
   }
 
-  const confirmText: Record<Pending["kind"], { title: string; message: string; danger: boolean }> = {
-    restart: {
-      title: `Restart ${workload.name}?`,
-      message:
-        workload.kind === "Deployment" || workload.kind === "StatefulSet" || workload.kind === "DaemonSet"
-          ? "Its pods are replaced one after another (a rolling restart)."
-          : "The container is stopped and started again.",
-      danger: false,
-    },
-    rerun: {
-      title: `Run ${workload.name} now?`,
-      message:
-        workload.kind === "CronJob"
-          ? "A Job is created from the schedule's template and runs once, now."
-          : "The finished Job is deleted and created again with the same spec.",
-      danger: false,
-    },
-    suspend: {
-      title: suspended ? `Resume ${workload.name}?` : `Pause ${workload.name}?`,
-      message: suspended
-        ? "It runs again at the next time of its schedule."
-        : "It starts nothing until it is resumed. A Job that runs now goes on. The next deploy can resume it.",
-      danger: false,
-    },
-    resume: {
-      title: "Resume autoscaling?",
-      message: `${autoscaler?.kind ?? "The autoscaler"} sets the number of replicas again.`,
-      danger: false,
-    },
-    "delete-pod": {
-      title: "Delete this pod?",
-      message: `${pending?.kind === "delete-pod" ? pending.instance.name : ""} is stopped. Its controller starts a new one.`,
-      danger: true,
-    },
-  };
-
   return (
     <Modal title={`${workload.kind} · ${workload.namespace ? `${workload.namespace}/` : ""}${workload.name}`} onClose={onClose} wide>
       <div className="flex flex-col gap-5">
@@ -135,45 +93,16 @@ export function WorkloadDetail({ scope, workload, usage, events, readOnly, onClo
           </span>
           {workload.schedule && <span className="text-sm font-mono text-muted">{workload.schedule}</span>}
           <span className="text-sm text-muted">age {formatAge(workload.created_at)}</span>
-          <div className="flex flex-wrap gap-2 sm:ml-auto">
-            <Button size="sm" variant="secondary" disabled={workload.instances.length === 0} onClick={() => setAllLogs(true)}>
-              All logs
-            </Button>
-            {isCluster && (
-              <Button size="sm" variant="secondary" onClick={() => setYaml(true)}>
-                YAML
-              </Button>
-            )}
-            {isCluster && workload.kind === "Deployment" && (
-              <Button size="sm" variant="secondary" onClick={() => setVersions(true)}>
-                Versions
-              </Button>
-            )}
-            {!readOnly && (
-              <>
-                {isCluster && workload.kind === "CronJob" && (
-                  <Button size="sm" variant="secondary" onClick={() => setPending({ kind: "suspend" })}>
-                    {suspended ? "Resume" : "Pause"}
-                  </Button>
-                )}
-                {workload.restartable && (
-                  <Button size="sm" variant="secondary" onClick={() => setPending({ kind: "restart" })}>
-                    Restart
-                  </Button>
-                )}
-                {workload.scalable && (
-                  <Button size="sm" variant="secondary" onClick={() => setReplicas(String(workload.desired))}>
-                    Scale
-                  </Button>
-                )}
-                {isCluster && (workload.kind === "Job" || workload.kind === "CronJob") && (
-                  <Button size="sm" variant="secondary" onClick={() => setPending({ kind: "rerun" })}>
-                    {workload.kind === "CronJob" ? "Run now" : "Run again"}
-                  </Button>
-                )}
-              </>
-            )}
-          </div>
+          <WorkloadActions
+            workload={workload}
+            isCluster={isCluster}
+            readOnly={readOnly}
+            onAllLogs={() => setAllLogs(true)}
+            onYaml={() => setYaml(true)}
+            onVersions={() => setVersions(true)}
+            onScale={() => setReplicas(String(workload.desired))}
+            onAsk={setPending}
+          />
         </div>
 
         {workload.status_detail && <Notice kind="warning">{workload.status_detail}</Notice>}
@@ -208,73 +137,15 @@ export function WorkloadDetail({ scope, workload, usage, events, readOnly, onClo
           </div>
         )}
 
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead>
-              <tr>
-                <th className={th}>{isCluster ? "Pod" : "Container"}</th>
-                <th className={th}>Status</th>
-                <th className={th}>Restarts</th>
-                <th className={th}>CPU</th>
-                <th className={th}>Memory</th>
-                <th className={th}>Node</th>
-                <th className={th}>Age</th>
-                <th className={th} />
-              </tr>
-            </thead>
-            <tbody>
-              {workload.instances.map((instance) => {
-                const used = usage.get(`${instance.namespace}/${instance.name}`);
-                return (
-                  <tr key={instance.id} className="border-t border-line">
-                    <td className={`${td} font-mono text-xs`}>{instance.name}</td>
-                    <td className={td}>
-                      <span className={instance.ready ? "" : "text-warnink"}>{instance.status}</span>
-                    </td>
-                    <td className={td}>{instance.restarts}</td>
-                    <td className={td}>
-                      {used ? `${formatCpu(used.cpu_m)}${used.cpu_limit_m ? ` / ${formatCpu(used.cpu_limit_m)}` : ""}` : "–"}
-                    </td>
-                    <td className={td}>
-                      {used ? `${formatBytes(used.mem_bytes)}${used.mem_limit ? ` / ${formatBytes(used.mem_limit)}` : ""}` : "–"}
-                    </td>
-                    <td className={td}>{instance.node ?? "–"}</td>
-                    <td className={td}>{formatAge(instance.started_at)}</td>
-                    <td className={`${td} whitespace-nowrap text-right`}>
-                      <Button size="sm" variant="secondary" onClick={() => setLogs(instance)}>
-                        Logs
-                      </Button>{" "}
-                      {!readOnly && (
-                        <>
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            disabled={!instance.ready}
-                            onClick={() => setShell({ instance, container: isCluster ? instance.containers[0]?.name : undefined, sessionId: crypto.randomUUID() })}
-                          >
-                            Shell
-                          </Button>{" "}
-                          {isCluster && (
-                            <Button size="sm" variant="danger" onClick={() => setPending({ kind: "delete-pod", instance })}>
-                              Delete
-                            </Button>
-                          )}
-                        </>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-              {workload.instances.length === 0 && (
-                <tr>
-                  <td className={td} colSpan={8}>
-                    Nothing is running.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+        <InstancesTable
+          instances={workload.instances}
+          usage={usage}
+          isCluster={isCluster}
+          readOnly={readOnly}
+          onLogs={setLogs}
+          onShell={(instance) => setShell({ instance, container: isCluster ? instance.containers[0]?.name : undefined, sessionId: crypto.randomUUID() })}
+          onDelete={(instance) => setPending({ kind: "delete-pod", instance })}
+        />
 
         <div>
           <p className="text-xs text-muted mb-1">Images</p>
@@ -303,9 +174,7 @@ export function WorkloadDetail({ scope, workload, usage, events, readOnly, onClo
       {pending && (
         <ConfirmModal
           open
-          title={confirmText[pending.kind].title}
-          message={confirmText[pending.kind].message}
-          danger={confirmText[pending.kind].danger}
+          {...confirmText(pending, workload)}
           onConfirm={confirm}
           onCancel={() => setPending(null)}
         />
@@ -340,40 +209,7 @@ export function WorkloadDetail({ scope, workload, usage, events, readOnly, onClo
         </Modal>
       )}
 
-      {shell && (
-        <Modal title={`Shell · ${shell.instance.name}`} onClose={() => setShell(null)} wide>
-          {isCluster && shell.instance.containers.length > 1 && (
-            <div className="flex flex-wrap gap-2 mb-3">
-              {shell.instance.containers.map(({ name }) => (
-                <Button
-                  key={name}
-                  size="sm"
-                  variant="secondary"
-                  active={name === shell.container}
-                  onClick={() => setShell({ instance: shell.instance, container: name, sessionId: crypto.randomUUID() })}
-                >
-                  {name}
-                </Button>
-              ))}
-            </div>
-          )}
-          <InteractiveTerminal
-            key={shell.sessionId}
-            sessionId={shell.sessionId}
-            shell={{
-              label: shell.container ? `${shell.instance.name} / ${shell.container}` : shell.instance.name,
-              start: (cols, rows) =>
-                sessionService.shellStart(scope, shell.sessionId, {
-                  instance: shell.instance.name,
-                  namespace: shell.instance.namespace || undefined,
-                  container: shell.container,
-                  cols,
-                  rows,
-                }),
-            }}
-          />
-        </Modal>
-      )}
+      {shell && <ShellModal scope={scope} shell={shell} onChange={setShell} onClose={() => setShell(null)} />}
     </Modal>
   );
 }
