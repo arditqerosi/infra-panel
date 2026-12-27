@@ -233,3 +233,7 @@ pub fn available() -> bool {
 #[cfg(test)]
 #[path = "../tests/unit/secrets.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "../tests/feature/secrets.rs"]
+mod feature_tests;

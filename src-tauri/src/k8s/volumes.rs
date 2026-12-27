@@ -324,3 +324,7 @@ pub async fn forecast(pool: &DbPool, cluster_id: &str, claims: &mut [ClaimInfo])
 #[cfg(test)]
 #[path = "../../tests/unit/k8s/volumes.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "../../tests/feature/k8s/volumes.rs"]
+mod feature_tests;

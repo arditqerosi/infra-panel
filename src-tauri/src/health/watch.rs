@@ -371,3 +371,7 @@ pub async fn set_cluster_monitored(
 #[cfg(test)]
 #[path = "../../tests/unit/health/watch.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "../../tests/feature/health/watch.rs"]
+mod feature_tests;

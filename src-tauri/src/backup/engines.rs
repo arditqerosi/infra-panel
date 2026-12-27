@@ -370,3 +370,7 @@ pump impdp "schemas=\"$owner\"" || exit 1
 #[cfg(test)]
 #[path = "../../tests/unit/backup/engines.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "../../tests/feature/backup/engines.rs"]
+mod feature_tests;

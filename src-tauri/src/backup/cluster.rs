@@ -694,3 +694,7 @@ pub async fn delete_cluster_backup(app: AppHandle, pool: State<'_, DbPool>, clus
 #[cfg(test)]
 #[path = "../../tests/unit/backup/cluster.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "../../tests/feature/backup/cluster.rs"]
+mod feature_tests;
