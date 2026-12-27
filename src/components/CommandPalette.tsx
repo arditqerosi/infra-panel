@@ -1,6 +1,9 @@
 import { Dispatch, SetStateAction, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { api } from "@/api";
+import { useService } from "@/di";
+import { ClusterService } from "@/services/cluster.service";
+import { CommandService } from "@/services/command.service";
+import { ServerService } from "@/services/server.service";
 import { RunCommandModal } from "@/components/RunCommandModal";
 import { SearchInput } from "@/components/SearchInput";
 import { knownWorkloads, type KnownWorkload } from "@/lib/knownWorkloads";
@@ -31,6 +34,9 @@ interface Props {
 
 /** Cmd+F / Ctrl+F: go to a server, a cluster, one of its screens or a workload, or run a saved command. */
 export function CommandPalette({ open, setOpen, onToggleTheme }: Props) {
+  const clusterService = useService(ClusterService);
+  const commandService = useService(CommandService);
+  const serverService = useService(ServerService);
   const navigate = useNavigate();
   const [search, setSearch] = useState("");
   const [active, setActive] = useState(0);
@@ -62,9 +68,9 @@ export function CommandPalette({ open, setOpen, onToggleTheme }: Props) {
     setSearch("");
     setActive(0);
     setWorkloads(knownWorkloads());
-    api.listServers().then(setServers).catch(() => {});
-    api.listClusters().then(setClusters).catch(() => {});
-    api.listSavedCommands().then(setCommands).catch(() => {});
+    serverService.listServers().then(setServers).catch(() => {});
+    clusterService.listClusters().then(setClusters).catch(() => {});
+    commandService.listSavedCommands().then(setCommands).catch(() => {});
     box.current?.querySelector("input")?.focus();
   }, [open]);
 

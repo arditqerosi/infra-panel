@@ -1,5 +1,6 @@
 import { useMemo } from "react";
-import { api } from "@/api";
+import { useService } from "@/di";
+import { ClusterObjectsService } from "@/services/cluster-objects.service";
 import { Pagination } from "@/components";
 import { SearchInput } from "@/components/SearchInput";
 import { Notice, SectionTitle, UsageBar, td, th } from "@/components/infra/bits";
@@ -125,7 +126,8 @@ function LimitTable({ limits }: { limits: LimitInfo[] }) {
 }
 
 export function Quotas({ clusterId }: { clusterId: string }) {
-  const { data, error } = useLoad<QuotaList>(() => api.listQuotas(clusterId), [clusterId]);
+  const clusterObjectsService = useService(ClusterObjectsService);
+  const { data, error } = useLoad<QuotaList>(() => clusterObjectsService.listQuotas(clusterId), [clusterId]);
   if (!data) return <Loading error={error} />;
   return (
     <div className="flex flex-col gap-10">

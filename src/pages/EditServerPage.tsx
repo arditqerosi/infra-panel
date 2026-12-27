@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import { invoke } from "@tauri-apps/api/core";
-import type { Server, AuthType } from "@/types";
+import { useService } from "@/di";
+import { ServerService } from "@/services/server.service";
+import type { AuthType } from "@/types";
 import { JumpServerSelect } from "@/components/JumpServerSelect";
 import { PageHeader, Button, Card, Spinner, TextField } from "@/components";
 
 export function EditServerPage() {
+  const serverService = useService(ServerService);
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
@@ -27,7 +29,7 @@ export function EditServerPage() {
     async function load() {
       if (!id) return;
       try {
-        const server = await invoke<Server | null>("get_server", { id });
+        const server = await serverService.getServer(id);
         if (server) {
           setForm({
             name: server.name,
@@ -55,9 +57,8 @@ export function EditServerPage() {
     setSaving(true);
     setError(null);
     try {
-      await invoke("update_server", {
-        data: {
-          id,
+      await serverService.updateServer({
+          id: id!,
           name: form.name,
           host: form.host,
           port: form.port,
@@ -67,8 +68,7 @@ export function EditServerPage() {
           key_passphrase: form.key_passphrase || null,
           password: form.password || null,
           jump_server_id: form.jump_server_id || null,
-        },
-      });
+        });
       navigate(`/servers/${id}`);
     } catch (e) {
       setError(String(e));

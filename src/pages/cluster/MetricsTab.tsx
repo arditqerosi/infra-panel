@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { api } from "@/api";
+import { useService } from "@/di";
+import { MonitoringService } from "@/services/monitoring.service";
 import { Button, Card, Pagination, Spinner } from "@/components";
 import { Chart } from "@/components/infra/Chart";
 import { SearchInput } from "@/components/SearchInput";
@@ -28,6 +29,7 @@ interface Reserved {
 }
 
 function PanelChart({ clusterId, panel, minutes, reload }: { clusterId: string; panel: ProfilePanel; minutes: number; reload: number }) {
+  const monitoringService = useService(MonitoringService);
   const [series, setSeries] = useState<Series[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -35,7 +37,7 @@ function PanelChart({ clusterId, panel, minutes, reload }: { clusterId: string; 
     let cancelled = false;
     setSeries(null);
     setError(null);
-    api
+    monitoringService
       .prometheusRange(clusterId, panel.query, minutes)
       .then((result) => !cancelled && setSeries(result))
       .catch((e) => !cancelled && setError(String(e)));

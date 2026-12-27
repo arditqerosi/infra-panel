@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
-import { api } from "@/api";
+import { IBackend, useService } from "@/di";
+import { SessionService } from "@/services/session.service";
 import type { CommandOutput } from "@/types";
 
 /** A command that prints without end must not fill the memory. */
@@ -11,6 +11,8 @@ const MAX_TEXT = 200_000;
  * It is stopped when the component goes away. `start` must be stable (useCallback).
  */
 export function useCommandOutput(run: string | null, start: (run: string) => Promise<void>) {
+  const backend = useService(IBackend);
+  const sessionService = useService(SessionService);
   const [text, setText] = useState("");
   const [end, setEnd] = useState<CommandOutput | null>(null);
 
@@ -19,7 +21,7 @@ export function useCommandOutput(run: string | null, start: (run: string) => Pro
     let closed = false;
     setText("");
     setEnd(null);
-    const unlisten = listen<CommandOutput>(`command-output-${run}`, ({ payload }) => {
+    const unlisten = backend.listen<CommandOutput>(`command-output-${run}`, ({ payload }) => {
       if (payload.text) setText((old) => (old + payload.text.replace(/\r/g, "")).slice(-MAX_TEXT));
       if (payload.done) setEnd(payload);
     });
@@ -31,7 +33,7 @@ export function useCommandOutput(run: string | null, start: (run: string) => Pro
     return () => {
       closed = true;
       unlisten.then((stop) => stop());
-      api.logsStop(run).catch(() => {});
+      sessionService.logsStop(run).catch(() => {});
     };
   }, [run, start]);
 

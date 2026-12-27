@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { api } from "@/api";
+import { useService } from "@/di";
+import { WorkloadService } from "@/services/workload.service";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { Spinner } from "@/components/Spinner";
@@ -14,6 +15,7 @@ import type { MetricsSnapshot, Scope, Snapshot } from "@/types";
  * so this is loaded when opened and again on "Reload" (no timer).
  */
 export function ContainersPanel({ serverId }: { serverId: string }) {
+  const workloadService = useService(WorkloadService);
   const scope: Scope = { kind: "server", id: serverId };
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [metrics, setMetrics] = useState<MetricsSnapshot | null>(null);
@@ -24,8 +26,8 @@ export function ContainersPanel({ serverId }: { serverId: string }) {
     setLoading(true);
     setError(null);
     try {
-      setSnapshot(await api.workloads(scope));
-      setMetrics(await api.metrics(scope));
+      setSnapshot(await workloadService.workloads(scope));
+      setMetrics(await workloadService.metrics(scope));
     } catch (e) {
       setError(String(e));
     } finally {

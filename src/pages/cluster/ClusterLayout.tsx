@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Outlet, useLocation, useNavigate, useOutletContext, useParams } from "react-router-dom";
-import { api } from "@/api";
+import { useService } from "@/di";
+import { ClusterService } from "@/services/cluster.service";
 import { Button, Card, PageHeader, Spinner } from "@/components";
 import { EnvironmentTag, Notice, ReadOnlyTag } from "@/components/infra/bits";
 import { ClusterLive, useClusterLive } from "@/lib/useClusterLive";
@@ -19,6 +20,7 @@ export function useCluster(): ClusterContext {
 }
 
 export function ClusterLayout() {
+  const clusterService = useService(ClusterService);
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   // The terminal is most needed when the cluster itself does not answer.
@@ -31,13 +33,13 @@ export function ClusterLayout() {
   const cluster = clusters.find((c) => c.id === id);
 
   useEffect(() => {
-    api.listClusters().then(setClusters).catch((e) => setError(String(e)));
+    clusterService.listClusters().then(setClusters).catch((e) => setError(String(e)));
   }, []);
 
   useEffect(() => {
     setProfile(null);
     setProfileError(null);
-    api
+    clusterService
       .getProfile(id!)
       .then(setProfile)
       .catch((e) => setProfileError(String(e)));
@@ -46,7 +48,7 @@ export function ClusterLayout() {
   function toggleMonitored() {
     if (!cluster) return;
     const monitored = !cluster.monitored;
-    api
+    clusterService
       .setClusterMonitored(cluster.id, monitored)
       .then(() => setClusters((all) => all.map((c) => (c.id === cluster.id ? { ...c, monitored } : c))))
       .catch((e) => setError(String(e)));

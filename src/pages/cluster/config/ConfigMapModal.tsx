@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { api } from "@/api";
+import { useService } from "@/di";
+import { ClusterObjectsService } from "@/services/cluster-objects.service";
 import { Button, Spinner } from "@/components";
 import { CodeArea } from "@/components/CodeArea";
 import { TextField } from "@/components/TextField";
@@ -59,6 +60,7 @@ function Differences({ before, after }: { before: Data; after: Data }) {
 
 /** Reads a ConfigMap. An edit is checked by the cluster first and shown as a difference. */
 export function ConfigMapModal({ clusterId, namespace, name, firstKey, readOnly, onClose }: Props) {
+  const clusterObjectsService = useService(ClusterObjectsService);
   const [map, setMap] = useState<ConfigMapContent | null>(null);
   const [draft, setDraft] = useState<Data | null>(null);
   const [checked, setChecked] = useState<Data | null>(null);
@@ -88,7 +90,7 @@ export function ConfigMapModal({ clusterId, namespace, name, firstKey, readOnly,
   }
 
   function load() {
-    return run(async () => show(await api.configMap(clusterId, namespace, name)));
+    return run(async () => show(await clusterObjectsService.configMap(clusterId, namespace, name)));
   }
 
   useEffect(() => {
@@ -103,12 +105,12 @@ export function ConfigMapModal({ clusterId, namespace, name, firstKey, readOnly,
   const taken = wanted in data || map?.binary.some((key) => key.name === wanted);
 
   function check() {
-    return run(async () => setChecked((await api.changeConfigMap(clusterId, map!, changes, true)).data));
+    return run(async () => setChecked((await clusterObjectsService.changeConfigMap(clusterId, map!, changes, true)).data));
   }
 
   function save() {
     return run(async () => {
-      show(await api.changeConfigMap(clusterId, map!, changes, false));
+      show(await clusterObjectsService.changeConfigMap(clusterId, map!, changes, false));
       setSaved(true);
     });
   }

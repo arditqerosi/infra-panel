@@ -252,6 +252,8 @@ Unknown keys are rejected. The full schema is in `src-tauri/src/profile/model.rs
 src/                  React frontend
   pages/              Route-level screens (servers, clusters, DNS)
   components/         Shared UI
+  services/           One class per topic for the backend calls; screens get them with useService()
+  di/                 Makes the services, and the one place that calls Tauri
   routes/routes.tsx   Router config
   types.ts            Types shared with the backend (mirror the Rust models)
 src-tauri/src/        Rust backend, one folder per domain
@@ -264,11 +266,15 @@ src-tauri/src/        Rust backend, one folder per domain
   backup/                                Database backups, their schedule and copies
   transfer.rs updates.rs                 Export and import, app updates
   ssh/ session/ secrets.rs db.rs         SSH, sessions, keychain, SQLite
+src-tauri/tests/      Rust tests; each module names its own test file with #[path]
+  unit/                                  Same folders as src
+  feature/                               Against a real cluster, server or keychain (ignored by default)
+tests/                Frontend tests (npm test)
 deploy/panel-rbac.yaml                   The app's service account and roles in a cluster
 docs/                                    More detailed notes
 ```
 
-The frontend calls the backend through Tauri's `invoke()`. Commands are registered in `src-tauri/src/lib.rs`.
+The frontend calls the backend through the services, and those through Tauri's `invoke()`. Commands are registered in `src-tauri/src/lib.rs`.
 
 ## Tech stack
 

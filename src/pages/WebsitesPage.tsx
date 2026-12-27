@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { api } from "@/api";
+import { useService } from "@/di";
+import { SiteService } from "@/services/site.service";
 import { Button, Card, ConfirmModal, PageHeader, Spinner, TextField } from "@/components";
 import { Chart } from "@/components/infra/Chart";
 import { Notice } from "@/components/infra/bits";
@@ -24,6 +25,7 @@ function Fact({ name, value }: { name: string; value: string }) {
 }
 
 export function WebsitesPage() {
+  const siteService = useService(SiteService);
   const [sites, setSites] = useState<SiteState[] | null>(null);
   const [address, setAddress] = useState("");
   const [removing, setRemoving] = useState<SiteState | null>(null);
@@ -35,7 +37,7 @@ export function WebsitesPage() {
     setError(null);
     try {
       await before?.();
-      setSites(await api.listSites(refresh));
+      setSites(await siteService.listSites(refresh));
     } catch (e) {
       setError(String(e));
     } finally {
@@ -45,7 +47,7 @@ export function WebsitesPage() {
 
   useEffect(() => {
     load(false);
-    const timer = setInterval(() => api.listSites(false).then(setSites).catch(() => {}), RELOAD_EVERY);
+    const timer = setInterval(() => siteService.listSites(false).then(setSites).catch(() => {}), RELOAD_EVERY);
     return () => clearInterval(timer);
   }, [load]);
 
@@ -65,7 +67,7 @@ export function WebsitesPage() {
         onSubmit={(event) => {
           event.preventDefault();
           load(true, async () => {
-            await api.addWatchedSite(address);
+            await siteService.addWatchedSite(address);
             setAddress("");
           });
         }}
@@ -128,7 +130,7 @@ export function WebsitesPage() {
         onConfirm={() => {
           const id = removing?.id;
           setRemoving(null);
-          if (id) load(false, () => api.deleteWatchedSite(id));
+          if (id) load(false, () => siteService.deleteWatchedSite(id));
         }}
         onCancel={() => setRemoving(null)}
       />

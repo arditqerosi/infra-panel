@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { api } from "@/api";
+import { useService } from "@/di";
+import { ClusterService } from "@/services/cluster.service";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { Spinner } from "@/components/Spinner";
@@ -24,6 +25,7 @@ const CHARTS = [
 
 /** Use over time as this app measured it, for a cluster without Prometheus too. */
 export function ClusterHistory({ clusterId, watched }: { clusterId: string; watched: boolean }) {
+  const clusterService = useService(ClusterService);
   const [minutes, setMinutes] = useState<number>(1440);
   const [history, setHistory] = useState<History | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -31,7 +33,7 @@ export function ClusterHistory({ clusterId, watched }: { clusterId: string; watc
   useEffect(() => {
     let cancelled = false;
     const load = () =>
-      api
+      clusterService
         .clusterHistory(clusterId, minutes)
         .then((result) => !cancelled && setHistory(result))
         .catch((e) => !cancelled && setError(String(e)));

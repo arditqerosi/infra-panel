@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { api } from "@/api";
+import { useService } from "@/di";
+import { ServerUpkeepService } from "@/services/server-upkeep.service";
 import { Button } from "@/components/Button";
 import { Spinner } from "@/components/Spinner";
 import { StaysDown } from "@/components/StaysDown";
@@ -40,19 +41,20 @@ function Packages({ packages }: { packages: UpdatesPlan["packages"] }) {
 
 /** What will be installed and what that touches, before anything happens. */
 export function InstallUpdatesModal({ serverId, serverName, onClose, onStarted }: Props) {
+  const serverUpkeepService = useService(ServerUpkeepService);
   const [plan, setPlan] = useState<UpdatesPlan | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    api.planUpdates(serverId).then(setPlan).catch((e) => setError(String(e)));
+    serverUpkeepService.planUpdates(serverId).then(setPlan).catch((e) => setError(String(e)));
   }, [serverId]);
 
   async function install() {
     setBusy(true);
     setError(null);
     try {
-      await api.installUpdates(serverId);
+      await serverUpkeepService.installUpdates(serverId);
       onStarted();
     } catch (e) {
       setError(String(e));

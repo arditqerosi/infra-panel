@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
-import { api } from "@/api";
+import { useService } from "@/di";
+import { ProjectService } from "@/services/project.service";
+import { ServerService } from "@/services/server.service";
 import { Button } from "@/components/Button";
 import { Select } from "@/components/Select";
 import { TextField } from "@/components/TextField";
@@ -15,6 +17,8 @@ interface Props {
 
 /** Copies a project into another environment: its own server, folder, branch and variables. */
 export function AddEnvironmentModal({ project, onAdded, onClose }: Props) {
+  const projectService = useService(ProjectService);
+  const serverService = useService(ServerService);
   const [servers, setServers] = useState<Server[]>([]);
   const [form, setForm] = useState({
     environment: "",
@@ -28,7 +32,7 @@ export function AddEnvironmentModal({ project, onAdded, onClose }: Props) {
   const samePlace = form.server_id === project.server_id && form.deploy_path.trim() === project.deploy_path;
 
   useEffect(() => {
-    api.listServers().then(setServers).catch((e) => setError(String(e)));
+    serverService.listServers().then(setServers).catch((e) => setError(String(e)));
   }, []);
 
   async function add(event: React.FormEvent) {
@@ -37,7 +41,7 @@ export function AddEnvironmentModal({ project, onAdded, onClose }: Props) {
     setError(null);
     try {
       onAdded(
-        await api.createProject({
+        await projectService.createProject({
           ...form,
           name: project.name,
           environment: form.environment.trim(),

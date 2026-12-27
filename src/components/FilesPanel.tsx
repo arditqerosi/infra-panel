@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { api } from "@/api";
+import { useService } from "@/di";
+import { FileService } from "@/services/file.service";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { CodeArea } from "@/components/CodeArea";
@@ -25,6 +26,7 @@ function parent(path: string): string {
 
 /** The server's files over SFTP: look around, edit a text file, download, upload, rename, delete. */
 export function FilesPanel({ serverId }: { serverId: string }) {
+  const fileService = useService(FileService);
   const [folder, setFolder] = useState<RemoteFolder | null>(null);
   const [path, setPath] = useState("");
   const [file, setFile] = useState<OpenFile | null>(null);
@@ -51,7 +53,7 @@ export function FilesPanel({ serverId }: { serverId: string }) {
   }
 
   async function show(target: string) {
-    const next = await api.listFiles(serverId, target);
+    const next = await fileService.listFiles(serverId, target);
     setFolder(next);
     setPath(next.path);
     pages.setSearch("");
@@ -60,14 +62,14 @@ export function FilesPanel({ serverId }: { serverId: string }) {
   function open(entry: FileEntry) {
     run(async () => {
       if (entry.is_dir) return show(entry.path);
-      const text = await api.readTextFile(serverId, entry.path);
+      const text = await fileService.readTextFile(serverId, entry.path);
       setFile({ path: entry.path, original: text, text });
     });
   }
 
   function save(current: OpenFile) {
     run(async () => {
-      await api.writeTextFile(serverId, current.path, current.original, current.text);
+      await fileService.writeTextFile(serverId, current.path, current.original, current.text);
       setFile(null);
       await show(parent(current.path));
       setDone(`Saved ${current.path}`);
@@ -77,8 +79,8 @@ export function FilesPanel({ serverId }: { serverId: string }) {
   /** Makes a folder, or renames the entry the dialog was opened for. */
   function saveName(current: { entry: FileEntry | null; name: string }, inFolder: string) {
     run(async () => {
-      if (current.entry) await api.renameFile(serverId, current.entry.path, current.name);
-      else await api.createFolder(serverId, inFolder, current.name);
+      if (current.entry) await fileService.renameFile(serverId, current.entry.path, current.name);
+      else await fileService.createFolder(serverId, inFolder, current.name);
       setNaming(null);
       await show(inFolder);
       setDone(current.entry ? `Renamed ${current.entry.name} to ${current.name}` : `Created ${current.name}`);
@@ -132,7 +134,7 @@ export function FilesPanel({ serverId }: { serverId: string }) {
           disabled={busy}
           onClick={() =>
             run(async () => {
-              const name = await api.uploadFile(serverId, folder.path, replace);
+              const name = await fileService.uploadFile(serverId, folder.path, replace);
               if (!name) return;
               await show(folder.path);
               setDone(`Uploaded ${name}`);
@@ -175,7 +177,7 @@ export function FilesPanel({ serverId }: { serverId: string }) {
                         disabled={busy}
                         onClick={() =>
                           run(async () => {
-                            if (await api.downloadFile(serverId, entry.path)) setDone(`Downloaded ${entry.name}`);
+                            if (await fileService.downloadFile(serverId, entry.path)) setDone(`Downloaded ${entry.name}`);
                           })
                         }
                       >
@@ -255,7 +257,7 @@ export function FilesPanel({ serverId }: { serverId: string }) {
           setDeleting(null);
           if (!entry) return;
           run(async () => {
-            await api.deleteFile(serverId, entry.path);
+            await fileService.deleteFile(serverId, entry.path);
             await show(folder.path);
             setDone(`Deleted ${entry.name}`);
           });

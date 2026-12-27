@@ -1,5 +1,7 @@
 import { useState } from "react";
-import { api } from "@/api";
+import { useService } from "@/di";
+import { SessionService } from "@/services/session.service";
+import { WorkloadService } from "@/services/workload.service";
 import { Button } from "@/components/Button";
 import { ConfirmModal } from "@/components/ConfirmModal";
 import { InteractiveTerminal } from "@/components/InteractiveTerminal";
@@ -32,6 +34,8 @@ type Pending =
   | { kind: "resume" };
 
 export function WorkloadDetail({ scope, workload, usage, events, readOnly, onClose, onChanged }: Props) {
+  const sessionService = useService(SessionService);
+  const workloadService = useService(WorkloadService);
   const [pending, setPending] = useState<Pending | null>(null);
   const [replicas, setReplicas] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -65,12 +69,12 @@ export function WorkloadDetail({ scope, workload, usage, events, readOnly, onClo
 
   function confirm() {
     if (!pending) return;
-    if (pending.kind === "restart") run(() => api.restart(scope, workload.id));
-    if (pending.kind === "rerun") run(() => api.rerunJob(scope.id, workload.id));
-    if (pending.kind === "suspend") run(() => api.suspendCronjob(scope.id, workload.id, !suspended));
-    if (pending.kind === "resume") run(() => api.resumeAutoscaler(scope.id, workload.id));
+    if (pending.kind === "restart") run(() => workloadService.restart(scope, workload.id));
+    if (pending.kind === "rerun") run(() => workloadService.rerunJob(scope.id, workload.id));
+    if (pending.kind === "suspend") run(() => workloadService.suspendCronjob(scope.id, workload.id, !suspended));
+    if (pending.kind === "resume") run(() => workloadService.resumeAutoscaler(scope.id, workload.id));
     if (pending.kind === "delete-pod") {
-      run(() => api.deletePod(scope.id, pending.instance.namespace, pending.instance.name));
+      run(() => workloadService.deletePod(scope.id, pending.instance.namespace, pending.instance.name));
     }
   }
 
@@ -81,7 +85,7 @@ export function WorkloadDetail({ scope, workload, usage, events, readOnly, onClo
       return;
     }
     run(() =>
-      scaleMeansPause ? api.pauseAutoscaler(scope.id, workload.id, count) : api.scale(scope, workload.id, count),
+      scaleMeansPause ? workloadService.pauseAutoscaler(scope.id, workload.id, count) : workloadService.scale(scope, workload.id, count),
     );
   }
 
@@ -359,7 +363,7 @@ export function WorkloadDetail({ scope, workload, usage, events, readOnly, onClo
             shell={{
               label: shell.container ? `${shell.instance.name} / ${shell.container}` : shell.instance.name,
               start: (cols, rows) =>
-                api.shellStart(scope, shell.sessionId, {
+                sessionService.shellStart(scope, shell.sessionId, {
                   instance: shell.instance.name,
                   namespace: shell.instance.namespace || undefined,
                   container: shell.container,

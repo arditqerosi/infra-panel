@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import { invoke } from "@tauri-apps/api/core";
+import { useService } from "@/di";
+import { MonitoringService } from "@/services/monitoring.service";
+import { ProjectService } from "@/services/project.service";
+import { ServerService } from "@/services/server.service";
 import type { Server, Project } from "@/types";
 import {
   Button,
@@ -14,7 +17,6 @@ import {
   DiscoverProjectsModal,
   CronJobsPanel,
 } from "@/components";
-import { api } from "@/api";
 import { FilesPanel } from "@/components/FilesPanel";
 import { LogSearchPanel } from "@/components/LogSearchPanel";
 import { RestartServerButton } from "@/components/RestartServer";
@@ -43,6 +45,9 @@ export function ServerDetailPage() {
 }
 
 function ServerDetail({ id }: { id: string }) {
+  const monitoringService = useService(MonitoringService);
+  const projectService = useService(ProjectService);
+  const serverService = useService(ServerService);
   const navigate = useNavigate();
   const health = useServerHealth()[id];
   const [server, setServer] = useState<Server | null>(null);
@@ -58,8 +63,8 @@ function ServerDetail({ id }: { id: string }) {
     async function load() {
       try {
         const [serverData, projectsData] = await Promise.all([
-          invoke<Server | null>("get_server", { id }),
-          invoke<Project[]>("list_server_projects", { serverId: id }),
+          serverService.getServer(id),
+          projectService.listServerProjects(id),
         ]);
         setServer(serverData);
         setProjects(projectsData);
@@ -75,7 +80,7 @@ function ServerDetail({ id }: { id: string }) {
   function toggleMonitored() {
     if (!server) return;
     const monitored = !server.monitored;
-    api
+    serverService
       .setServerMonitored(id, monitored)
       .then(() => setServer({ ...server, monitored }))
       .catch((e) => console.error("Failed to change the background check:", e));
@@ -218,7 +223,7 @@ function ServerDetail({ id }: { id: string }) {
       </div>
 
       <div className="mt-6" hidden={tab !== "logs"}>
-        <LogSearchPanel search={(text, minutes) => api.searchLogs(id, text, minutes)} />
+        <LogSearchPanel search={(text, minutes) => monitoringService.searchLogs(id, text, minutes)} />
       </div>
 
       {securityOpened && (

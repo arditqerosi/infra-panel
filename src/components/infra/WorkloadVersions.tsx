@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { api } from "@/api";
+import { useService } from "@/di";
+import { WorkloadService } from "@/services/workload.service";
 import { Button } from "@/components/Button";
 import { ConfirmModal } from "@/components/ConfirmModal";
 import { Spinner } from "@/components/Spinner";
@@ -15,13 +16,14 @@ interface Props {
 
 /** The versions of a Deployment that Kubernetes still has, and the way back to one. */
 export function WorkloadVersions({ clusterId, workload, readOnly }: Props) {
+  const workloadService = useService(WorkloadService);
   const [versions, setVersions] = useState<Revision[] | null>(null);
   const [asked, setAsked] = useState<Revision | null>(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(() => api.listRevisions(clusterId, workload.id).then(setVersions), [clusterId, workload.id]);
+  const load = useCallback(() => workloadService.listRevisions(clusterId, workload.id).then(setVersions), [clusterId, workload.id]);
 
   useEffect(() => {
     load().catch((e) => setError(String(e)));
@@ -33,7 +35,7 @@ export function WorkloadVersions({ clusterId, workload, readOnly }: Props) {
     setDone(false);
     setError(null);
     try {
-      await api.goBackToRevision(clusterId, workload.id, version.number);
+      await workloadService.goBackToRevision(clusterId, workload.id, version.number);
       setDone(true);
       await load();
     } catch (e) {

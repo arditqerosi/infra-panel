@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { api } from "@/api";
+import { useService } from "@/di";
+import { ProjectService } from "@/services/project.service";
 import { Button } from "@/components/Button";
 import { Modal } from "@/components/infra/Modal";
 import { Notice } from "@/components/infra/bits";
@@ -7,6 +8,7 @@ import type { Deployment, Project } from "@/types";
 
 /** A deploy without cached layers, after a question. */
 export function RebuildButton({ project, onStarted }: { project: Project; onStarted: (deployment: Deployment) => void }) {
+  const projectService = useService(ProjectService);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -15,7 +17,7 @@ export function RebuildButton({ project, onStarted }: { project: Project; onStar
     setBusy(true);
     setError(null);
     try {
-      const deployment = await api.rebuildProject(project.id);
+      const deployment = await projectService.rebuildProject(project.id);
       setOpen(false);
       onStarted(deployment);
     } catch (e) {

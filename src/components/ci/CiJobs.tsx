@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { api } from "@/api";
+import { useService } from "@/di";
+import { CiService } from "@/services/ci.service";
 import { Button } from "@/components/Button";
 import { codeColors } from "@/components/CodeArea";
 import { ConfirmModal } from "@/components/ConfirmModal";
@@ -18,6 +19,7 @@ interface Props {
 
 /** The jobs of one run, with their steps and logs. */
 export function CiJobs({ projectId, run, look, onChanged }: Props) {
+  const ciService = useService(CiService);
   const [jobs, setJobs] = useState<CiJob[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [log, setLog] = useState<{ job: string; log?: CiLog } | null>(null);
@@ -25,7 +27,7 @@ export function CiJobs({ projectId, run, look, onChanged }: Props) {
 
   useEffect(() => {
     let gone = false;
-    api
+    ciService
       .listCiJobs(projectId, run.id)
       .then((found) => {
         if (!gone) setJobs(found);
@@ -42,7 +44,7 @@ export function CiJobs({ projectId, run, look, onChanged }: Props) {
     if (log?.job === job.id) return setLog(null);
     setError(null);
     setLog({ job: job.id });
-    api
+    ciService
       .ciJobLog(projectId, run.id, job.id)
       // Another log may have been opened meanwhile.
       .then((text) => setLog((open) => (open?.job === job.id ? { job: job.id, log: text } : open)))
@@ -55,7 +57,7 @@ export function CiJobs({ projectId, run, look, onChanged }: Props) {
   function start(job: CiJob) {
     setAsked(null);
     setError(null);
-    api
+    ciService
       .runCiJob(projectId, run.id, job.id, job.action!)
       .then(onChanged)
       .catch((e) => setError(String(e)));

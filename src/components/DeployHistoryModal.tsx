@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { api } from "@/api";
+import { useService } from "@/di";
+import { ProjectService } from "@/services/project.service";
 import { Button } from "@/components/Button";
 import { codeColors } from "@/components/CodeArea";
 import { ConfirmModal } from "@/components/ConfirmModal";
@@ -25,6 +26,7 @@ function duration(deployment: Deployment): string {
 }
 
 export function DeployHistoryModal({ project, onClose, onStarted }: Props) {
+  const projectService = useService(ProjectService);
   const [deployments, setDeployments] = useState<Deployment[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -32,7 +34,7 @@ export function DeployHistoryModal({ project, onClose, onStarted }: Props) {
   const pages = usePaged(deployments ?? [], 10);
 
   useEffect(() => {
-    api.listDeployments(project.id).then(setDeployments).catch((e) => setError(String(e)));
+    projectService.listDeployments(project.id).then(setDeployments).catch((e) => setError(String(e)));
   }, [project.id]);
 
   return (
@@ -106,7 +108,7 @@ export function DeployHistoryModal({ project, onClose, onStarted }: Props) {
         message={`Its containers are stopped and started again with that commit's code. Data, volumes and migrations are not undone: a database goes back with a restore under Backups.${project.auto_deploy ? " Auto-deploy is turned off, or it would put the newer commit back." : ""}`}
         confirmText="Roll back"
         onConfirm={() => {
-          if (target) api.rollbackDeploy(project.id, target).then(onStarted).catch((e) => setError(String(e)));
+          if (target) projectService.rollbackDeploy(project.id, target).then(onStarted).catch((e) => setError(String(e)));
           setTarget(null);
         }}
         onCancel={() => setTarget(null)}

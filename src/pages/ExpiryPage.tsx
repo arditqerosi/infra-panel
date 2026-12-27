@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { api } from "@/api";
+import { useService } from "@/di";
+import { SiteService } from "@/services/site.service";
 import { Button, Card, PageHeader, Spinner, TextField } from "@/components";
 import { Notice, SectionTitle, td, th } from "@/components/infra/bits";
 import { formatTime } from "@/lib/format";
@@ -22,6 +23,7 @@ function timeLeft(item: ExpiryItem): { text: string; className: string } {
 }
 
 export function ExpiryPage() {
+  const siteService = useService(SiteService);
   const [list, setList] = useState<ExpiryList | null>(null);
   const [address, setAddress] = useState("");
   const [busy, setBusy] = useState(false);
@@ -32,7 +34,7 @@ export function ExpiryPage() {
     setError(null);
     try {
       await before?.();
-      setList(await api.listExpiry(refresh));
+      setList(await siteService.listExpiry(refresh));
     } catch (e) {
       setError(String(e));
     } finally {
@@ -104,7 +106,7 @@ export function ExpiryPage() {
                             size="sm"
                             variant="danger"
                             disabled={busy}
-                            onClick={() => load(true, () => api.deleteWatchedSite(item.site_id!))}
+                            onClick={() => load(true, () => siteService.deleteWatchedSite(item.site_id!))}
                           >
                             Remove
                           </Button>
@@ -127,7 +129,7 @@ export function ExpiryPage() {
           onSubmit={(event) => {
             event.preventDefault();
             load(true, async () => {
-              await api.addWatchedSite(address);
+              await siteService.addWatchedSite(address);
               setAddress("");
             });
           }}

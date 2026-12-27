@@ -1,5 +1,7 @@
 import { useCallback, useState } from "react";
-import { api } from "@/api";
+import { useService } from "@/di";
+import { CommandService } from "@/services/command.service";
+import { SessionService } from "@/services/session.service";
 import { Button } from "@/components/Button";
 import { codeColors } from "@/components/CodeArea";
 import { TextField } from "@/components/TextField";
@@ -9,7 +11,9 @@ import { useCommandOutput } from "@/lib/useCommandOutput";
 import type { Server } from "@/types";
 
 function ServerRun({ server, command, run }: { server: Server; command: string; run: string }) {
-  const start = useCallback((session: string) => api.runCommand(server.id, command, session), [server.id, command]);
+  const commandService = useService(CommandService);
+  const sessionService = useService(SessionService);
+  const start = useCallback((session: string) => commandService.runCommand(server.id, command, session), [server.id, command]);
   const { text, end } = useCommandOutput(run, start);
   return (
     <section>
@@ -18,7 +22,7 @@ function ServerRun({ server, command, run }: { server: Server; command: string; 
         <StatusBadge status={!end ? "running" : end.error ? "failed" : "success"} />
         {end?.error && <span className="text-sm text-badink">{end.error}</span>}
         {!end && (
-          <Button variant="danger" size="sm" className="ml-auto" onClick={() => api.logsStop(run)}>
+          <Button variant="danger" size="sm" className="ml-auto" onClick={() => sessionService.logsStop(run)}>
             Stop
           </Button>
         )}

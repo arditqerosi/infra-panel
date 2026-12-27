@@ -1,6 +1,8 @@
 import { ReactNode, useEffect, useState } from "react";
 import { NavLink, useLocation } from "react-router-dom";
-import { api } from "@/api";
+import { useService } from "@/di";
+import { AppService } from "@/services/app.service";
+import { ServerService } from "@/services/server.service";
 import { Button } from "@/components/Button";
 import { Icon, IconTile, type Kind } from "@/components/Icon";
 import { Logo } from "@/components/Logo";
@@ -52,20 +54,22 @@ interface Props {
 }
 
 export function Sidebar({ clusters, dark, onToggleTheme, onSearch }: Props) {
+  const appService = useService(AppService);
+  const serverService = useService(ServerService);
   const { pathname } = useLocation();
   const [servers, setServers] = useState<Server[]>([]);
   const [update, setUpdate] = useState(false);
 
   useEffect(() => {
     // Quiet when it fails: being offline is not worth a message here.
-    const check = () => api.checkUpdate().then((found) => setUpdate(!!found)).catch(() => {});
+    const check = () => appService.checkUpdate().then((found) => setUpdate(!!found)).catch(() => {});
     check();
     const timer = setInterval(check, UPDATE_CHECK_EVERY);
     return () => clearInterval(timer);
   }, []);
 
   useEffect(() => {
-    const load = () => api.listServers().then(setServers).catch(() => {});
+    const load = () => serverService.listServers().then(setServers).catch(() => {});
     load();
     return onInventoryChanged(load);
   }, [pathname]);

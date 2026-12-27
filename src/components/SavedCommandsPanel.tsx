@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { api } from "@/api";
+import { useService } from "@/di";
+import { CommandService } from "@/services/command.service";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { ConfirmModal } from "@/components/ConfirmModal";
@@ -14,13 +15,14 @@ interface Props {
 }
 
 export function SavedCommandsPanel({ serverId, serverName }: Props) {
+  const commandService = useService(CommandService);
   const [commands, setCommands] = useState<SavedCommand[]>([]);
   const [form, setForm] = useState<SaveCommand | null>(null);
   const [running, setRunning] = useState<SavedCommand | null>(null);
   const [deleting, setDeleting] = useState<SavedCommand | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(() => api.listSavedCommands(serverId).then(setCommands), [serverId]);
+  const load = useCallback(() => commandService.listSavedCommands(serverId).then(setCommands), [serverId]);
 
   useEffect(() => {
     load().catch((e) => setError(String(e)));
@@ -58,7 +60,7 @@ export function SavedCommandsPanel({ serverId, serverName }: Props) {
             onSubmit={(event) => {
               event.preventDefault();
               run(async () => {
-                await api.saveCommand(form);
+                await commandService.saveCommand(form);
                 setForm(null);
               });
             }}
@@ -138,7 +140,7 @@ export function SavedCommandsPanel({ serverId, serverName }: Props) {
         message="Only the saved command is removed. Nothing changes on the server."
         confirmText="Delete"
         onConfirm={() => {
-          if (deleting) run(() => api.deleteSavedCommand(deleting.id));
+          if (deleting) run(() => commandService.deleteSavedCommand(deleting.id));
           setDeleting(null);
         }}
         onCancel={() => setDeleting(null)}

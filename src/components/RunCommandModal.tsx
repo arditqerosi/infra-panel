@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api } from "@/api";
+import { useService } from "@/di";
+import { CommandService } from "@/services/command.service";
+import { SessionService } from "@/services/session.service";
 import { Button } from "@/components/Button";
 import { codeColors } from "@/components/CodeArea";
 import { Modal } from "@/components/infra/Modal";
@@ -16,8 +18,10 @@ interface Props {
 }
 
 export function RunCommandModal({ saved, serverName, ask, onClose }: Props) {
+  const commandService = useService(CommandService);
+  const sessionService = useService(SessionService);
   const [run, setRun] = useState<string | null>(() => (ask ? null : crypto.randomUUID()));
-  const start = useCallback((session: string) => api.runSavedCommand(saved.id, session), [saved.id]);
+  const start = useCallback((session: string) => commandService.runSavedCommand(saved.id, session), [saved.id]);
   const { text, end } = useCommandOutput(run, start);
   const output = useRef<HTMLPreElement>(null);
 
@@ -44,7 +48,7 @@ export function RunCommandModal({ saved, serverName, ask, onClose }: Props) {
           {run ? <StatusBadge status={!end ? "running" : end.error ? "failed" : "success"} /> : <span />}
           {end?.error && <span className="flex-1 text-sm text-badink">{end.error}</span>}
           {run && !end ? (
-            <Button variant="danger" size="sm" onClick={() => api.logsStop(run)}>
+            <Button variant="danger" size="sm" onClick={() => sessionService.logsStop(run)}>
               Stop
             </Button>
           ) : (

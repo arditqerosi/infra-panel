@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { listen } from "@tauri-apps/api/event";
-import { api } from "@/api";
+import { IBackend, useService } from "@/di";
+import { AppService } from "@/services/app.service";
 import { Button } from "@/components/Button";
 import { Logo } from "@/components/Logo";
 
@@ -13,6 +13,8 @@ const TELL_EVERY = 15_000;
  * what is on the screen. The page stays loaded below, so that nothing typed is lost.
  */
 export function AppLock({ onOpen }: { onOpen: (loadAgain: boolean) => void }) {
+  const backend = useService(IBackend);
+  const appService = useService(AppService);
   const [locked, setLocked] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -20,11 +22,11 @@ export function AppLock({ onOpen }: { onOpen: (loadAgain: boolean) => void }) {
   const cover = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    api.lockState().then((state) => {
+    appService.lockState().then((state) => {
       fromStart.current = state.locked;
       setLocked(state.locked);
     }).catch(() => {});
-    const unlisten = listen("app-locked", () => setLocked(true));
+    const unlisten = backend.listen("app-locked", () => setLocked(true));
     return () => {
       unlisten.then((stop) => stop());
     };
@@ -37,7 +39,7 @@ export function AppLock({ onOpen }: { onOpen: (loadAgain: boolean) => void }) {
     const active = () => {
       if (Date.now() - told < TELL_EVERY) return;
       told = Date.now();
-      api.lockActivity().catch(() => {});
+      appService.lockActivity().catch(() => {});
     };
     const events = ["pointerdown", "pointermove", "keydown", "wheel"] as const;
     events.forEach((name) => window.addEventListener(name, active, { passive: true, capture: true }));
@@ -56,7 +58,7 @@ export function AppLock({ onOpen }: { onOpen: (loadAgain: boolean) => void }) {
     setBusy(true);
     setError(null);
     try {
-      await api.unlockApp();
+      await appService.unlockApp();
       setLocked(false);
       onOpen(fromStart.current);
       fromStart.current = false;

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
-import { api } from "@/api";
+import { IBackend, useService } from "@/di";
+import { NodeService } from "@/services/node.service";
+import { SessionService } from "@/services/session.service";
 import { Button } from "@/components/Button";
 import { Spinner } from "@/components/Spinner";
 import { Modal } from "@/components/infra/Modal";
@@ -27,6 +28,9 @@ function Pods({ title, names }: { title: string; names: string[] }) {
 
 /** Empties a node, after showing what that means. */
 export function DrainModal({ clusterId, node, onClose }: { clusterId: string; node: string; onClose: () => void }) {
+  const backend = useService(IBackend);
+  const nodeService = useService(NodeService);
+  const sessionService = useService(SessionService);
   const [plan, setPlan] = useState<DrainPlan | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [at, setAt] = useState<string | null>(null);
@@ -34,13 +38,13 @@ export function DrainModal({ clusterId, node, onClose }: { clusterId: string; no
   const session = useRef<string | null>(null);
 
   useEffect(() => {
-    api.planDrain(clusterId, node).then(setPlan).catch((e) => setError(String(e)));
+    nodeService.planDrain(clusterId, node).then(setPlan).catch((e) => setError(String(e)));
   }, [clusterId, node]);
 
   // Without this window nothing would show that it still goes on.
   useEffect(
     () => () => {
-      if (session.current) api.logsStop(session.current).catch(() => {});
+      if (session.current) sessionService.logsStop(session.current).catch(() => {});
     },
     [],
   );
@@ -50,9 +54,9 @@ export function DrainModal({ clusterId, node, onClose }: { clusterId: string; no
     setAt("Starting…");
     const id = crypto.randomUUID();
     session.current = id;
-    const stop = await listen<string>(`drain-${id}`, ({ payload }) => setAt(payload));
+    const stop = await backend.listen<string>(`drain-${id}`, ({ payload }) => setAt(payload));
     try {
-      await api.drainNode(clusterId, node, id);
+      await nodeService.drainNode(clusterId, node, id);
       setDone(true);
     } catch (e) {
       setError(String(e));
@@ -94,7 +98,7 @@ export function DrainModal({ clusterId, node, onClose }: { clusterId: string; no
                 <>
                   <Spinner />
                   <span className="min-w-0 flex-1 break-all text-sm text-ink">{at}</span>
-                  <Button variant="danger" onClick={() => session.current && api.logsStop(session.current).catch(() => {})}>
+                  <Button variant="danger" onClick={() => session.current && sessionService.logsStop(session.current).catch(() => {})}>
                     Stop
                   </Button>
                 </>

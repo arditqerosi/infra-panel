@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { api } from "@/api";
+import { useService } from "@/di";
+import { ClusterService } from "@/services/cluster.service";
 import { IconTile } from "@/components/Icon";
 import { Button, Card, PageHeader, Spinner } from "@/components";
 import { EnvironmentTag, Notice, ReadOnlyTag } from "@/components/infra/bits";
@@ -12,6 +13,7 @@ type Test = { state: "testing" } | { state: "ok"; status: ClusterStatus } | { st
 const RECHECK_EVERY = 30_000;
 
 export function ClustersPage() {
+  const clusterService = useService(ClusterService);
   const navigate = useNavigate();
   const [clusters, setClusters] = useState<Cluster[] | null>(null);
   const [tests, setTests] = useState<Record<string, Test>>({});
@@ -25,7 +27,7 @@ export function ClustersPage() {
     running.current += 1;
     await Promise.all(
       list.map(({ id }) =>
-        api
+        clusterService
           .clusterHealth(id)
           .catch((e) => String(e))
           .then((result) => setHealth((old) => ({ ...old, [id]: result }))),
@@ -41,7 +43,7 @@ export function ClustersPage() {
   }
 
   useEffect(() => {
-    api
+    clusterService
       .listClusters()
       .then((list) => {
         setClusters(list);
@@ -67,7 +69,7 @@ export function ClustersPage() {
   async function test(id: string) {
     setTests((old) => ({ ...old, [id]: { state: "testing" } }));
     try {
-      const status = await api.testCluster(id);
+      const status = await clusterService.testCluster(id);
       setTests((old) => ({ ...old, [id]: { state: "ok", status } }));
     } catch (e) {
       setTests((old) => ({ ...old, [id]: { state: "failed", error: String(e) } }));

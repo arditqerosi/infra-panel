@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { api } from "@/api";
+import { useService } from "@/di";
+import { ServerUpkeepService } from "@/services/server-upkeep.service";
 import { Button } from "@/components/Button";
 import { Spinner } from "@/components/Spinner";
 import { StaysDown } from "@/components/StaysDown";
@@ -31,20 +32,21 @@ function GoesOffline({ plan }: { plan: RestartPlan }) {
 }
 
 function Ask({ serverId, serverName, onStarted }: { serverId: string; serverName: string; onStarted: () => void }) {
+  const serverUpkeepService = useService(ServerUpkeepService);
   const [plan, setPlan] = useState<RestartPlan | null>(null);
   const [typed, setTyped] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    api.planRestart(serverId).then(setPlan).catch((e) => setError(String(e)));
+    serverUpkeepService.planRestart(serverId).then(setPlan).catch((e) => setError(String(e)));
   }, [serverId]);
 
   async function restart() {
     setBusy(true);
     setError(null);
     try {
-      await api.restartServer(serverId, typed);
+      await serverUpkeepService.restartServer(serverId, typed);
       onStarted();
     } catch (e) {
       setError(String(e));
@@ -120,7 +122,8 @@ function Progress({ run }: { run: RestartRun }) {
 }
 
 function RestartModal({ serverId, serverName, onClose }: { serverId: string; serverName: string; onClose: () => void }) {
-  const [run, reload] = useServerRun<RestartRun>("server-restart", serverId, api.restartRun);
+  const serverUpkeepService = useService(ServerUpkeepService);
+  const [run, reload] = useServerRun<RestartRun>("server-restart", serverId, serverUpkeepService.restartRun);
   /** An earlier restart that ended is not what this was opened for. */
   const [started, setStarted] = useState(false);
   const show = run && (started || run.status === "running");

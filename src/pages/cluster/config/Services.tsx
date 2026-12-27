@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { api } from "@/api";
+import { useService } from "@/di";
+import { ClusterObjectsService } from "@/services/cluster-objects.service";
 import { Button, Pagination } from "@/components";
 import { SearchInput } from "@/components/SearchInput";
 import { Notice, td, th } from "@/components/infra/bits";
@@ -35,8 +36,9 @@ function Answering({ service }: { service: ServiceInfo }) {
 }
 
 export function Services({ clusterId }: { clusterId: string }) {
+  const clusterObjectsService = useService(ClusterObjectsService);
   const [round, setRound] = useState(0);
-  const { data, error } = useLoad<ServiceList>(() => api.listServices(clusterId), [clusterId, round]);
+  const { data, error } = useLoad<ServiceList>(() => clusterObjectsService.listServices(clusterId), [clusterId, round]);
   const pages = usePaged(data?.services ?? []);
   if (!data) return <Loading error={error} />;
   const silent = data.services.filter((service) => service.problem).length;

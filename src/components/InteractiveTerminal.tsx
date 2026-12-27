@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
-import { listen, UnlistenFn } from "@tauri-apps/api/event";
+import { UnlistenFn } from "@tauri-apps/api/event";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
+import { IBackend, useService } from "@/di";
+import { SessionService } from "@/services/session.service";
 import { Button } from "@/components/Button";
 import "@xterm/xterm/css/xterm.css";
 
@@ -22,14 +23,13 @@ interface Props {
   active?: boolean;
 }
 
-const PTY_COMMANDS = { write: "write_pty", resize: "resize_pty", close: "close_pty" };
-const SHELL_COMMANDS = { write: "shell_write", resize: "shell_resize", close: "shell_close" };
-
 /** Wheel events closer together than this belong to one scroll, momentum included. */
 const SCROLL_GAP_MS = 200;
 
 export function InteractiveTerminal({ serverId, shell, sessionId, active = true }: Props) {
-  const commands = shell ? SHELL_COMMANDS : PTY_COMMANDS;
+  const backend = useService(IBackend);
+  const sessionService = useService(SessionService);
+  const terminal = shell ? sessionService.shell : sessionService.pty;
   const terminalRef = useRef<HTMLDivElement>(null);
   const wrapperRef = useRef<HTMLDivElement>(null);
   const xtermRef = useRef<Terminal | null>(null);
@@ -91,10 +91,7 @@ export function InteractiveTerminal({ serverId, shell, sessionId, active = true 
     term.onData((data) => {
       if (connectedRef.current) {
         const encoder = new TextEncoder();
-        invoke(commands.write, {
-          sessionId,
-          data: Array.from(encoder.encode(data)),
-        }).catch(console.error);
+        terminal.write(sessionId, Array.from(encoder.encode(data))).catch(console.error);
       }
     });
 
@@ -102,11 +99,7 @@ export function InteractiveTerminal({ serverId, shell, sessionId, active = true 
       if (fitAddonRef.current && xtermRef.current) {
         fitAddonRef.current.fit();
         if (connectedRef.current) {
-          invoke(commands.resize, {
-            sessionId,
-            cols: xtermRef.current.cols,
-            rows: xtermRef.current.rows,
-          }).catch(console.error);
+          terminal.resize(sessionId, xtermRef.current.cols, xtermRef.current.rows).catch(console.error);
         }
       }
     };
@@ -117,7 +110,7 @@ export function InteractiveTerminal({ serverId, shell, sessionId, active = true 
       window.removeEventListener("resize", handleResize);
       term.dispose();
       if (connectedRef.current) {
-        invoke(commands.close, { sessionId }).catch(console.error);
+        terminal.close(sessionId).catch(console.error);
       }
     };
   }, [sessionId]);
@@ -129,14 +122,14 @@ export function InteractiveTerminal({ serverId, shell, sessionId, active = true 
     let cancelled = false;
 
     const setupListener = async () => {
-      const unlistenFn = await listen<number[]>(`pty-output-${sessionId}`, (event) => {
+      const unlistenFn = await backend.listen<number[]>(`pty-output-${sessionId}`, (event) => {
         if (!cancelled && xtermRef.current && event.payload.length > 0) {
           const decoder = new TextDecoder();
           xtermRef.current.write(decoder.decode(new Uint8Array(event.payload)));
         }
       });
       // A pod shell ends by itself (`exit`, the pod is replaced): show it as disconnected.
-      const unlistenExit = await listen(`pty-exit-${sessionId}`, () => {
+      const unlistenExit = await backend.listen(`pty-exit-${sessionId}`, () => {
         if (cancelled || !connectedRef.current) return;
         connectedRef.current = false;
         setConnected(false);
@@ -212,11 +205,7 @@ export function InteractiveTerminal({ serverId, shell, sessionId, active = true 
     fitAddonRef.current.fit();
     xtermRef.current.focus();
     if (connectedRef.current) {
-      invoke(commands.resize, {
-        sessionId,
-        cols: xtermRef.current.cols,
-        rows: xtermRef.current.rows,
-      }).catch(console.error);
+      terminal.resize(sessionId, xtermRef.current.cols, xtermRef.current.rows).catch(console.error);
     }
   }, [active, sessionId]);
 
@@ -231,12 +220,7 @@ export function InteractiveTerminal({ serverId, shell, sessionId, active = true 
       if (shell) {
         await shell.start(xtermRef.current.cols, xtermRef.current.rows);
       } else {
-        await invoke("start_pty", {
-          sessionId,
-          serverId,
-          cols: xtermRef.current.cols,
-          rows: xtermRef.current.rows,
-        });
+        await sessionService.startPty(sessionId, serverId!, xtermRef.current.cols, xtermRef.current.rows);
       }
       connectedRef.current = true;
       setConnected(true);
@@ -250,7 +234,7 @@ export function InteractiveTerminal({ serverId, shell, sessionId, active = true 
 
   const disconnect = async () => {
     try {
-      await invoke(commands.close, { sessionId });
+      await terminal.close(sessionId);
     } catch {
       // ignore
     }

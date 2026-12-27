@@ -1,4 +1,5 @@
-import { api } from "@/api";
+import { useService } from "@/di";
+import { ClusterObjectsService } from "@/services/cluster-objects.service";
 import { Pagination } from "@/components";
 import { SearchInput } from "@/components/SearchInput";
 import { td, th } from "@/components/infra/bits";
@@ -14,7 +15,8 @@ function stateColor(state: string): string {
 }
 
 export function HelmReleases({ clusterId }: { clusterId: string }) {
-  const { data, error } = useLoad<HelmRelease[]>(() => api.listHelmReleases(clusterId), [clusterId]);
+  const clusterObjectsService = useService(ClusterObjectsService);
+  const { data, error } = useLoad<HelmRelease[]>(() => clusterObjectsService.listHelmReleases(clusterId), [clusterId]);
   const pages = usePaged(data ?? []);
   if (!data) return <Loading error={error} />;
   return (

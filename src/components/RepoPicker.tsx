@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { api } from "@/api";
+import { useService } from "@/di";
+import { GitService } from "@/services/git.service";
 import { Button } from "@/components/Button";
 import { Pagination } from "@/components/Pagination";
 import { SearchInput } from "@/components/SearchInput";
@@ -17,6 +18,7 @@ interface Props {
 
 /** A button that opens the repositories of the saved git accounts. */
 export function RepoPicker({ onPick }: Props) {
+  const gitService = useService(GitService);
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [accounts, setAccounts] = useState<GitAccount[] | null>(null);
@@ -27,7 +29,7 @@ export function RepoPicker({ onPick }: Props) {
 
   useEffect(() => {
     if (!open) return;
-    api
+    gitService
       .listGitAccounts()
       .then((list) => {
         setAccounts(list);
@@ -41,7 +43,7 @@ export function RepoPicker({ onPick }: Props) {
     let cancelled = false;
     setRepos(null);
     setError(null);
-    api
+    gitService
       .listGitRepos(accountId)
       .then((list) => !cancelled && setRepos(list))
       .catch((e) => !cancelled && setError(String(e)));

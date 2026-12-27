@@ -26,6 +26,20 @@ export interface CreateServer {
   jump_server_id?: string;
 }
 
+/** A secret that is empty or left out stays as it is. */
+export interface UpdateServer {
+  id: string;
+  name: string;
+  host: string;
+  port: number;
+  username: string;
+  auth_type: AuthType;
+  ssh_private_key?: string | null;
+  key_passphrase?: string | null;
+  password?: string | null;
+  jump_server_id?: string | null;
+}
+
 export type BackupSchedule = "daily" | "weekly";
 /** With `ci` this app only starts and shows the CI. */
 export type DeployedBy = "app" | "ci";
@@ -69,13 +83,13 @@ export interface CreateProject {
 export interface UpdateProject {
   id: string;
   name: string;
-  repo_url?: string;
-  branch?: string;
+  repo_url?: string | null;
+  branch?: string | null;
   deploy_path: string;
-  compose_file?: string;
-  pre_deploy?: string;
-  post_deploy?: string;
-  environment?: string;
+  compose_file?: string | null;
+  pre_deploy?: string | null;
+  post_deploy?: string | null;
+  environment?: string | null;
   auto_deploy: boolean;
   backup_before_deploy: boolean;
   backup_schedule: BackupSchedule | null;

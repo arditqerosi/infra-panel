@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { api } from "@/api";
+import { useService } from "@/di";
+import { CiService } from "@/services/ci.service";
 import { CiBadge } from "@/components/ci/CiBadge";
 import type { CiState } from "@/types";
 
@@ -7,6 +8,7 @@ const WHILE_IT_RUNS = 30_000;
 
 /** The CI of a project's latest commit. A running one is asked again. */
 export function CommitCi({ projectId, commit }: { projectId: string; commit: string }) {
+  const ciService = useService(CiService);
   const [state, setState] = useState<CiState | undefined>();
   const [error, setError] = useState<string | null>(null);
 
@@ -14,7 +16,7 @@ export function CommitCi({ projectId, commit }: { projectId: string; commit: str
     let gone = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     function look() {
-      api
+      ciService
         .ciStates(projectId, [commit])
         .then((states) => {
           if (gone) return;

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
-import { api } from "@/api";
+import { IBackend, useService } from "@/di";
+import { SessionService } from "@/services/session.service";
 import { Button } from "@/components/Button";
 import { codeColors } from "@/components/CodeArea";
 import { SearchInput } from "@/components/SearchInput";
@@ -18,6 +18,8 @@ const MAX_LINES = 5000;
 
 /** Follows one container's log. Pushed by the backend as it is written; nothing is polled. */
 export function LogViewer({ scope, instance, namespace, containers }: Props) {
+  const backend = useService(IBackend);
+  const sessionService = useService(SessionService);
   const [container, setContainer] = useState(containers[0]);
   const [previous, setPrevious] = useState(false);
   const [lines, setLines] = useState<string[]>([]);
@@ -32,7 +34,7 @@ export function LogViewer({ scope, instance, namespace, containers }: Props) {
     setLines([]);
     setEnded(null);
 
-    const stopListening = listen<LogBatch>(`runtime-log:${sessionId}`, ({ payload }) => {
+    const stopListening = backend.listen<LogBatch>(`runtime-log:${sessionId}`, ({ payload }) => {
       if (cancelled) return;
       if (payload.lines.length > 0) {
         setLines((old) => [...old, ...payload.lines].slice(-MAX_LINES));
@@ -40,13 +42,13 @@ export function LogViewer({ scope, instance, namespace, containers }: Props) {
       if (payload.done) setEnded(payload.error ?? "The log ended.");
     });
     stopListening
-      .then(() => api.logsStart(scope, sessionId, { instance, namespace, container, tail: 500, previous }))
+      .then(() => sessionService.logsStart(scope, sessionId, { instance, namespace, container, tail: 500, previous }))
       .catch((e) => !cancelled && setEnded(String(e)));
 
     return () => {
       cancelled = true;
       stopListening.then((stop) => stop());
-      api.logsStop(sessionId).catch(() => {});
+      sessionService.logsStop(sessionId).catch(() => {});
     };
   }, [scope.kind, scope.id, instance, namespace, container, previous]);
 

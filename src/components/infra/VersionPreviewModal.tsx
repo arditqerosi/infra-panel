@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { api } from "@/api";
+import { useService } from "@/di";
+import { PipelineService } from "@/services/pipeline.service";
 import { Button } from "@/components/Button";
 import { Spinner } from "@/components/Spinner";
 import { TextField } from "@/components/TextField";
@@ -19,18 +20,19 @@ interface Props {
 
 /** What a version changes, compared with the one checked out, and a deploy of it later. */
 export function VersionPreviewModal({ clusterId, version, kind, canPlan, onClose, onPlanned }: Props) {
+  const pipelineService = useService(PipelineService);
   const [preview, setPreview] = useState<DeployPreview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [planError, setPlanError] = useState<string | null>(null);
   const [at, setAt] = useState(tonight);
 
   useEffect(() => {
-    api.previewVersion(clusterId, version.id).then(setPreview).catch((e) => setError(String(e)));
+    pipelineService.previewVersion(clusterId, version.id).then(setPreview).catch((e) => setError(String(e)));
   }, [clusterId, version.id]);
 
   function plan() {
     setPlanError(null);
-    api
+    pipelineService
       .planRun(clusterId, version.id, kind, new Date(at).toISOString())
       .then(onPlanned)
       .catch((e) => setPlanError(String(e)));

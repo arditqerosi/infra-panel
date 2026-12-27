@@ -1,7 +1,7 @@
 import { ReactNode, useCallback, useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { listen } from "@tauri-apps/api/event";
-import { api } from "@/api";
+import { IBackend, useService } from "@/di";
+import { ClusterService } from "@/services/cluster.service";
 import { Button } from "@/components/Button";
 import { CommandPalette } from "@/components/CommandPalette";
 import { Sidebar } from "@/layouts/Sidebar";
@@ -13,6 +13,8 @@ interface Props {
 }
 
 export function MainLayout({ child }: Props) {
+  const backend = useService(IBackend);
+  const clusterService = useService(ClusterService);
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const [clusters, setClusters] = useState<Cluster[]>([]);
@@ -34,7 +36,7 @@ export function MainLayout({ child }: Props) {
 
   useEffect(() => {
     setMenu(false);
-    const load = () => api.listClusters().then(setClusters).catch(() => {});
+    const load = () => clusterService.listClusters().then(setClusters).catch(() => {});
     load();
     return onInventoryChanged(load);
   }, [pathname]);
@@ -48,7 +50,7 @@ export function MainLayout({ child }: Props) {
 
   // An entry of the menu bar icon was chosen.
   useEffect(() => {
-    const unlisten = listen<string>("go-to", (event) => navigate(event.payload));
+    const unlisten = backend.listen<string>("go-to", (event) => navigate(event.payload));
     return () => {
       unlisten.then((stop) => stop());
     };

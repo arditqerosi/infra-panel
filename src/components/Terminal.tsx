@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { useService } from "@/di";
+import { SessionService } from "@/services/session.service";
 import { Button } from "@/components/Button";
 
 interface Props {
@@ -13,6 +14,7 @@ interface HistoryEntry {
 }
 
 export function Terminal({ serverId }: Props) {
+  const sessionService = useService(SessionService);
   const [command, setCommand] = useState("");
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [running, setRunning] = useState(false);
@@ -37,7 +39,7 @@ export function Terminal({ serverId }: Props) {
   async function connect() {
     setConnecting(true);
     try {
-      const result = await invoke<string>("connect_server", { serverId });
+      const result = await sessionService.connectServer(serverId);
       setConnected(true);
       setHistory([{ command: "connect", output: result, success: true }]);
     } catch (e) {
@@ -50,7 +52,7 @@ export function Terminal({ serverId }: Props) {
 
   async function disconnect() {
     try {
-      await invoke("disconnect_server", { serverId });
+      await sessionService.disconnectServer(serverId);
     } catch {
       // Ignore
     }
@@ -83,10 +85,7 @@ export function Terminal({ serverId }: Props) {
     setRunning(true);
 
     try {
-      const output = await invoke<string>("execute_command", {
-        serverId,
-        command: cmd,
-      });
+      const output = await sessionService.executeCommand(serverId, cmd);
       setHistory((prev) => [...prev, { command: cmd, output: output.trim(), success: true }]);
     } catch (e) {
       setHistory((prev) => [...prev, { command: cmd, output: String(e), success: false }]);

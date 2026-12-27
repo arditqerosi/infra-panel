@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { invoke } from "@tauri-apps/api/core";
+import { useService } from "@/di";
+import { DnsService } from "@/services/dns.service";
 import { DnsProvider, CreateDnsProvider, Domain } from "@/types";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
@@ -15,6 +16,7 @@ const PROVIDERS = [
 ];
 
 export function DnsPage() {
+  const dnsService = useService(DnsService);
   const navigate = useNavigate();
 
   const [providers, setProviders] = useState<DnsProvider[]>([]);
@@ -41,7 +43,7 @@ export function DnsPage() {
   async function loadProviders() {
     setLoadingProviders(true);
     try {
-      const list = await invoke<DnsProvider[]>("list_dns_providers");
+      const list = await dnsService.listProviders();
       setProviders(list);
       if (list.length > 0) {
         setActiveProvider(list[0]);
@@ -58,9 +60,7 @@ export function DnsPage() {
     setLoadingDomains(true);
     setError(null);
     try {
-      const list = await invoke<Domain[]>("list_domains", {
-        providerId: provider.id,
-      });
+      const list = await dnsService.listDomains(provider.id);
       setDomains(list);
     } catch (e) {
       setError(String(e));
@@ -74,9 +74,7 @@ export function DnsPage() {
     setSaving(true);
     setError(null);
     try {
-      const created = await invoke<DnsProvider>("create_dns_provider", {
-        payload: form,
-      });
+      const created = await dnsService.createProvider(form);
       setProviders((prev) => [created, ...prev]);
       setActiveProvider(created);
       setShowAddProvider(false);
@@ -91,7 +89,7 @@ export function DnsPage() {
 
   async function handleDeleteProvider(id: string) {
     try {
-      await invoke("delete_dns_provider", { id });
+      await dnsService.deleteProvider(id);
       const remaining = providers.filter((p) => p.id !== id);
       setProviders(remaining);
       if (activeProvider?.id === id) {

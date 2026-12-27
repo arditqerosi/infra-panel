@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { invoke } from "@tauri-apps/api/core";
-import { api } from "@/api";
+import { useService } from "@/di";
+import { CiService } from "@/services/ci.service";
+import { ProjectService } from "@/services/project.service";
 import { formatTime } from "@/lib/format";
 import type { Project, GitCommit } from "@/types";
 import { Button, Card, ConfirmModal, DeployLogModal } from "@/components";
@@ -24,6 +25,8 @@ interface Props {
 }
 
 export function ProjectList({ projects, onDelete, onDeploy, onAdded }: Props) {
+  const ciService = useService(CiService);
+  const projectService = useService(ProjectService);
   const navigate = useNavigate();
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [deploying, setDeploying] = useState<string | null>(null);
@@ -45,7 +48,7 @@ export function ProjectList({ projects, onDelete, onDeploy, onAdded }: Props) {
   const withRepo = projects.filter((p) => p.repo_url).map((p) => p.id).join(",");
   useEffect(() => {
     for (const id of withRepo.split(",").filter(Boolean)) {
-      api
+      projectService
         .latestCommit(id)
         .then((commit) => commit && setLatest((old) => ({ ...old, [id]: commit })))
         .catch(() => {});
@@ -53,7 +56,7 @@ export function ProjectList({ projects, onDelete, onDeploy, onAdded }: Props) {
   }, [withRepo]);
 
   const loadPlanned = useCallback(() => {
-    api
+    projectService
       .listPlannedDeploys()
       .then((list) => setPlanned(Object.fromEntries(list.map((plan) => [plan.project_id, plan.at]))))
       .catch(() => {});
@@ -68,7 +71,7 @@ export function ProjectList({ projects, onDelete, onDeploy, onAdded }: Props) {
   async function handleDelete() {
     if (!deleteId) return;
     try {
-      await invoke("delete_project", { id: deleteId });
+      await projectService.deleteProject(deleteId);
       onDelete(deleteId);
     } catch (e) {
       console.error("Failed to delete project:", e);
@@ -81,11 +84,11 @@ export function ProjectList({ projects, onDelete, onDeploy, onAdded }: Props) {
     setDeploying(project.id);
     setError(null);
     try {
-      const why = project.only_when_ci_passed && !anyway ? await api.ciGuard(project.id) : null;
+      const why = project.only_when_ci_passed && !anyway ? await ciService.ciGuard(project.id) : null;
       if (why) {
         setHeld({ project, why });
       } else {
-        const deployment = await api.triggerDeploy(project.id, anyway);
+        const deployment = await projectService.triggerDeploy(project.id, anyway);
         setActiveDeploymentId(deployment.id);
         onDeploy(project.id);
       }

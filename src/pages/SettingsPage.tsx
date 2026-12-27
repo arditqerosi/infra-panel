@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { api } from "@/api";
+import { useService } from "@/di";
+import { AppService } from "@/services/app.service";
 import { Button, Card, PageHeader, TextField } from "@/components";
 import { Modal } from "@/components/infra/Modal";
 import { Notice } from "@/components/infra/bits";
@@ -20,6 +21,7 @@ function summary(result: ImportResult): string {
 }
 
 export function SettingsPage() {
+  const appService = useService(AppService);
   const [version, setVersion] = useState("");
   const [update, setUpdate] = useState<AppUpdate | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -30,7 +32,7 @@ export function SettingsPage() {
   const [repeated, setRepeated] = useState("");
 
   useEffect(() => {
-    api.appVersion().then(setVersion).catch(() => {});
+    appService.appVersion().then(setVersion).catch(() => {});
   }, []);
 
   async function run(name: string, action: () => Promise<string | null>) {
@@ -56,8 +58,8 @@ export function SettingsPage() {
     const secret = passphrase;
     closeDialog();
     run(kind, async () => {
-      if (kind === "export") return (await api.exportSettings(secret)) ? "Exported. Without the passphrase the file cannot be opened." : null;
-      const result = await api.importSettings(secret);
+      if (kind === "export") return (await appService.exportSettings(secret)) ? "Exported. Without the passphrase the file cannot be opened." : null;
+      const result = await appService.importSettings(secret);
       if (!result) return null;
       inventoryChanged();
       if (result.errors.length > 0) setError(`Not imported:\n${result.errors.join("\n")}`);
@@ -86,7 +88,7 @@ export function SettingsPage() {
               disabled={!!busy}
               onClick={() =>
                 run("install", async () => {
-                  await api.installUpdate();
+                  await appService.installUpdate();
                   return null;
                 })
               }
@@ -100,7 +102,7 @@ export function SettingsPage() {
               disabled={!!busy}
               onClick={() =>
                 run("check", async () => {
-                  const found = await api.checkUpdate();
+                  const found = await appService.checkUpdate();
                   setUpdate(found);
                   return found ? null : "This is the newest version.";
                 })

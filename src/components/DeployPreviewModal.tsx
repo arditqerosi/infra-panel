@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
-import { api } from "@/api";
+import { useService } from "@/di";
+import { CiService } from "@/services/ci.service";
+import { ProjectService } from "@/services/project.service";
 import { Button } from "@/components/Button";
 import { Spinner } from "@/components/Spinner";
 import { TextField } from "@/components/TextField";
@@ -19,6 +21,8 @@ interface Props {
 }
 
 export function DeployPreviewModal({ project, plannedAt, onClose, onDeploy, onPlanned }: Props) {
+  const ciService = useService(CiService);
+  const projectService = useService(ProjectService);
   const [preview, setPreview] = useState<DeployPreview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [planError, setPlanError] = useState<string | null>(null);
@@ -30,12 +34,12 @@ export function DeployPreviewModal({ project, plannedAt, onClose, onDeploy, onPl
 
   useEffect(() => {
     if (!hasRepo) return;
-    api.previewDeploy(project.id).then(setPreview).catch((e) => setError(String(e)));
+    projectService.previewDeploy(project.id).then(setPreview).catch((e) => setError(String(e)));
   }, [project.id, hasRepo]);
 
   useEffect(() => {
     if (!preview?.commits.length) return;
-    api
+    ciService
       .ciStates(project.id, preview.commits.map((commit) => commit.hash))
       .then(setCi)
       .catch((e) => setCiError(String(e)));
@@ -43,7 +47,7 @@ export function DeployPreviewModal({ project, plannedAt, onClose, onDeploy, onPl
 
   function plan(time: string | null) {
     setPlanError(null);
-    api.planDeploy(project.id, time).then(onPlanned).catch((e) => setPlanError(String(e)));
+    projectService.planDeploy(project.id, time).then(onPlanned).catch((e) => setPlanError(String(e)));
   }
 
   return (

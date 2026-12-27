@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { api } from "@/api";
+import { useService } from "@/di";
+import { GitService } from "@/services/git.service";
 import { Button, Card, ConfirmModal, PageHeader, Select, Spinner, TextField } from "@/components";
 import { Notice, SectionTitle } from "@/components/infra/bits";
 import type { GitAccount } from "@/types";
@@ -24,6 +25,7 @@ const PROVIDERS: Record<string, { label: string; token: string; ci: string }> = 
 };
 
 export function GitAccountsPage() {
+  const gitService = useService(GitService);
   const [accounts, setAccounts] = useState<GitAccount[] | null>(null);
   const [provider, setProvider] = useState("github");
   const [login, setLogin] = useState("");
@@ -34,7 +36,7 @@ export function GitAccountsPage() {
   const [removing, setRemoving] = useState<GitAccount | null>(null);
 
   function load() {
-    return api.listGitAccounts().then(setAccounts);
+    return gitService.listGitAccounts().then(setAccounts);
   }
 
   useEffect(() => {
@@ -57,7 +59,7 @@ export function GitAccountsPage() {
   function add(event: React.FormEvent) {
     event.preventDefault();
     run(async () => {
-      await api.addGitAccount(provider, provider === "bitbucket" ? login : "", provider === "gitlab" ? address : "", token);
+      await gitService.addGitAccount(provider, provider === "bitbucket" ? login : "", provider === "gitlab" ? address : "", token);
       setToken("");
     });
   }
@@ -127,7 +129,7 @@ export function GitAccountsPage() {
         message="Its token is deleted from the keychain. Projects and servers are not affected."
         confirmText="Remove"
         onConfirm={() => {
-          if (removing) run(() => api.deleteGitAccount(removing.id));
+          if (removing) run(() => gitService.deleteGitAccount(removing.id));
           setRemoving(null);
         }}
         onCancel={() => setRemoving(null)}

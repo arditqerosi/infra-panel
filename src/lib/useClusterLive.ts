@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
-import { api } from "@/api";
+import { IBackend, useService } from "@/di";
+import { ClusterService } from "@/services/cluster.service";
 import { rememberWorkloads } from "@/lib/knownWorkloads";
 import type { MetricsSnapshot, Snapshot } from "@/types";
 
@@ -16,6 +16,8 @@ export interface ClusterLive {
  * snapshot when something changes, so nothing here asks on a timer.
  */
 export function useClusterLive(clusterId: string): ClusterLive {
+  const backend = useService(IBackend);
+  const clusterService = useService(ClusterService);
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [metrics, setMetrics] = useState<MetricsSnapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -28,15 +30,15 @@ export function useClusterLive(clusterId: string): ClusterLive {
     setError(null);
 
     const listeners = Promise.all([
-      listen<Snapshot>(`workloads:${clusterId}`, (event) => !cancelled && setSnapshot(event.payload)),
-      listen<MetricsSnapshot>(`metrics:${clusterId}`, (event) => !cancelled && setMetrics(event.payload)),
+      backend.listen<Snapshot>(`workloads:${clusterId}`, (event) => !cancelled && setSnapshot(event.payload)),
+      backend.listen<MetricsSnapshot>(`metrics:${clusterId}`, (event) => !cancelled && setMetrics(event.payload)),
     ]);
     listeners
-      .then(() => api.watchCluster(clusterId))
+      .then(() => clusterService.watchCluster(clusterId))
       .then(async (first) => {
         if (cancelled) return;
         setSnapshot(first);
-        const current = await api.clusterMetrics(clusterId);
+        const current = await clusterService.clusterMetrics(clusterId);
         if (!cancelled && current) setMetrics(current);
       })
       .catch((e) => !cancelled && setError(String(e)));

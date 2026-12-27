@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { api } from "@/api";
+import { useService } from "@/di";
+import { NodeService } from "@/services/node.service";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { ConfirmModal } from "@/components/ConfirmModal";
@@ -16,6 +17,7 @@ interface Props {
 }
 
 export function NodeCard({ clusterId, node, usage, canWrite }: Props) {
+  const nodeService = useService(NodeService);
   const [ask, setAsk] = useState(false);
   const [draining, setDraining] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -66,7 +68,7 @@ export function NodeCard({ clusterId, node, usage, canWrite }: Props) {
               size="sm"
               variant="secondary"
               disabled={busy}
-              onClick={() => (node.schedulable ? setAsk(true) : run(api.cordonNode(clusterId, node.name, false)))}
+              onClick={() => (node.schedulable ? setAsk(true) : run(nodeService.cordonNode(clusterId, node.name, false)))}
             >
               {node.schedulable ? "Close for new pods" : "Open again"}
             </Button>
@@ -81,7 +83,7 @@ export function NodeCard({ clusterId, node, usage, canWrite }: Props) {
           disabled={busy}
           onClick={() =>
             run(
-              api.nodeUpdates(clusterId, node.name).then((found) =>
+              nodeService.nodeUpdates(clusterId, node.name).then((found) =>
                 setUpdates(found ? `${found.server}: ${found.detail}` : "None of the saved servers has the address of this node, so its updates are not known."),
               ),
             )
@@ -97,7 +99,7 @@ export function NodeCard({ clusterId, node, usage, canWrite }: Props) {
         confirmText="Close"
         onConfirm={() => {
           setAsk(false);
-          run(api.cordonNode(clusterId, node.name, true));
+          run(nodeService.cordonNode(clusterId, node.name, true));
         }}
         onCancel={() => setAsk(false)}
       />

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
+import { IBackend, useService } from "@/di";
 
 /**
  * Work that goes on on a server while nobody looks: what is known of it now, and each change that
@@ -10,6 +10,7 @@ export function useServerRun<T extends { server_id: string }>(
   serverId: string,
   load: (serverId: string) => Promise<T | null>,
 ): [T | null, () => void] {
+  const backend = useService(IBackend);
   const [run, setRun] = useState<T | null>(null);
 
   const reload = useCallback(() => {
@@ -18,7 +19,7 @@ export function useServerRun<T extends { server_id: string }>(
   }, [load, serverId]);
 
   useEffect(() => {
-    const unlisten = listen<T>(event, ({ payload }) => {
+    const unlisten = backend.listen<T>(event, ({ payload }) => {
       if (payload.server_id === serverId) setRun(payload);
     });
     // Only once somebody listens, or a change in between is lost.

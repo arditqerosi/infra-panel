@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { api } from "@/api";
+import { useService } from "@/di";
+import { ClusterObjectsService } from "@/services/cluster-objects.service";
 import { Button, Card, Pagination, Spinner } from "@/components";
 import { SearchInput } from "@/components/SearchInput";
 import { Notice, SectionTitle, UsageBar, td, th } from "@/components/infra/bits";
@@ -45,6 +46,7 @@ function Use({ claim }: { claim: ClaimInfo }) {
 }
 
 export function VolumesTab() {
+  const clusterObjectsService = useService(ClusterObjectsService);
   const { cluster } = useCluster();
   const [volumes, setVolumes] = useState<Volumes | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -54,7 +56,7 @@ export function VolumesTab() {
 
   const load = useCallback(() => {
     setLoading(true);
-    api
+    clusterObjectsService
       .listVolumes(cluster.id)
       .then((result) => {
         setVolumes(result);

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { api } from "@/api";
+import { useService } from "@/di";
+import { ServerUpkeepService } from "@/services/server-upkeep.service";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { ImageScanCard } from "@/components/ImageScanCard";
@@ -22,12 +23,13 @@ function logTime(text: string): string {
 }
 
 function SignInsCard({ serverId }: { serverId: string }) {
+  const serverUpkeepService = useService(ServerUpkeepService);
   const [found, setFound] = useState<SignIns | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [all, setAll] = useState(false);
 
   useEffect(() => {
-    api.listSignIns(serverId).then(setFound).catch((e) => setError(String(e)));
+    serverUpkeepService.listSignIns(serverId).then(setFound).catch((e) => setError(String(e)));
   }, [serverId]);
 
   const tries = found?.refused.reduce((sum, attempts) => sum + attempts.count, 0) ?? 0;
@@ -104,7 +106,8 @@ function SignInsCard({ serverId }: { serverId: string }) {
 }
 
 export function SecurityPanel({ serverId, serverName, username }: { serverId: string; serverName: string; username: string }) {
-  const [run, reload] = useServerRun<UpdatesRun>("updates-run", serverId, api.updatesRun);
+  const serverUpkeepService = useService(ServerUpkeepService);
+  const [run, reload] = useServerRun<UpdatesRun>("updates-run", serverId, serverUpkeepService.updatesRun);
   const [installing, setInstalling] = useState(false);
   const running = run?.status === "running";
 
@@ -125,7 +128,7 @@ export function SecurityPanel({ serverId, serverName, username }: { serverId: st
       <SecurityCheckCard
         key={run?.status === "success" || run?.status === "failed" ? "after" : "before"}
         id={serverId}
-        check={api.securityCheck}
+        check={serverUpkeepService.securityCheck}
         note="The check only reads, and changes nothing on the server."
         action={action}
       />
@@ -142,7 +145,7 @@ export function SecurityPanel({ serverId, serverName, username }: { serverId: st
       )}
       <SignInKeysCard serverId={serverId} username={username} />
       <SignInsCard serverId={serverId} />
-      <ImageScanCard scan={(session) => api.scanImages(serverId, session)} empty="No container runs on this server." where="on the server, for the images of running containers" />
+      <ImageScanCard scan={(session) => serverUpkeepService.scanImages(serverId, session)} empty="No container runs on this server." where="on the server, for the images of running containers" />
     </div>
   );
 }

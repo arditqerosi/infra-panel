@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
-import { api } from "@/api";
+import { useService } from "@/di";
+import { ProjectService } from "@/services/project.service";
 import { Button } from "@/components/Button";
 import { TextField } from "@/components/TextField";
 import { Notice } from "@/components/infra/bits";
 
 /** A project's own variables. Values can be replaced but never read back. */
 export function ProjectEnvPanel({ projectId }: { projectId: string }) {
+  const projectService = useService(ProjectService);
   const [names, setNames] = useState<string[]>([]);
   const [name, setName] = useState("");
   const [value, setValue] = useState("");
@@ -13,14 +15,14 @@ export function ProjectEnvPanel({ projectId }: { projectId: string }) {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    api.listProjectEnv(projectId).then(setNames).catch((e) => setError(String(e)));
+    projectService.listProjectEnv(projectId).then(setNames).catch((e) => setError(String(e)));
   }, [projectId]);
 
   async function change(target: string, next: string | null) {
     setBusy(true);
     setError(null);
     try {
-      setNames(await api.setProjectEnv(projectId, target, next));
+      setNames(await projectService.setProjectEnv(projectId, target, next));
       if (next !== null) {
         setName("");
         setValue("");

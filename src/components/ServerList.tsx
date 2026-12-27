@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { useService } from "@/di";
+import { ServerService } from "@/services/server.service";
 import type { Server } from "@/types";
 import { ConfirmModal } from "@/components/ConfirmModal";
 import { Card } from "@/components/Card";
@@ -36,6 +37,7 @@ const TrashIcon = (
 );
 
 export function ServerList({ servers, onRefresh, onSelectServer, onEditServer }: Props) {
+  const serverService = useService(ServerService);
   const health = useServerHealth();
   const [testing, setTesting] = useState<string | null>(null);
   const [testResult, setTestResult] = useState<{
@@ -57,9 +59,7 @@ export function ServerList({ servers, onRefresh, onSelectServer, onEditServer }:
     setTesting(server.id);
     setTestResult(null);
     try {
-      const result = await invoke<string>("test_server_connection", {
-        id: server.id,
-      });
+      const result = await serverService.testServerConnection(server.id);
       setTestResult({ id: server.id, success: true, message: result });
       setStatusMap((prev) => ({ ...prev, [server.id]: "success" }));
     } catch (e) {
@@ -77,7 +77,7 @@ export function ServerList({ servers, onRefresh, onSelectServer, onEditServer }:
   async function confirmDelete() {
     if (!deleteTarget) return;
     try {
-      await invoke("delete_server", { id: deleteTarget.id });
+      await serverService.deleteServer(deleteTarget.id);
       onRefresh();
     } catch (e) {
       alert(`Failed to delete: ${e}`);

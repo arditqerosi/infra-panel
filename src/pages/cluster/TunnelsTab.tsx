@@ -1,12 +1,15 @@
 import { useEffect, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { api, serviceRef } from "@/api";
+import { serviceRef } from "@/lib/format";
+import { useService } from "@/di";
+import { TunnelService } from "@/services/tunnel.service";
 import { Button, Card, TextField } from "@/components";
 import { Notice, SectionTitle, td, th } from "@/components/infra/bits";
 import { useCluster } from "@/pages/cluster/ClusterLayout";
 import type { TunnelInfo } from "@/types";
 
 export function TunnelsTab() {
+  const tunnelService = useService(TunnelService);
   const { cluster, profile } = useCluster();
   const [tunnels, setTunnels] = useState<TunnelInfo[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -15,7 +18,7 @@ export function TunnelsTab() {
   const presets = profile?.profile.tunnels ?? [];
 
   function load() {
-    api.listTunnels(cluster.id).then(setTunnels).catch((e) => setError(String(e)));
+    tunnelService.listTunnels(cluster.id).then(setTunnels).catch((e) => setError(String(e)));
   }
   useEffect(load, [cluster.id]);
 
@@ -23,7 +26,7 @@ export function TunnelsTab() {
     setBusy(service);
     setError(null);
     try {
-      await api.openTunnel(cluster.id, name, service, localPort);
+      await tunnelService.openTunnel(cluster.id, name, service, localPort);
       load();
     } catch (e) {
       setError(String(e));
@@ -33,7 +36,7 @@ export function TunnelsTab() {
   }
 
   async function close(id: string) {
-    await api.closeTunnel(id).catch((e) => setError(String(e)));
+    await tunnelService.closeTunnel(id).catch((e) => setError(String(e)));
     load();
   }
 

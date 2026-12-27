@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
+import { IBackend, useService } from "@/di";
 import { Button } from "@/components/Button";
 
 interface DeployLogEvent {
@@ -15,13 +15,14 @@ interface Props {
 }
 
 export function DeployLogModal({ deploymentId, onClose }: Props) {
+  const backend = useService(IBackend);
   const [lines, setLines] = useState<string[]>([]);
   const [done, setDone] = useState(false);
   const [success, setSuccess] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const unlisten = listen<DeployLogEvent>("deploy-log", (event) => {
+    const unlisten = backend.listen<DeployLogEvent>("deploy-log", (event) => {
       if (event.payload.deployment_id !== deploymentId) return;
 
       if (event.payload.line) {

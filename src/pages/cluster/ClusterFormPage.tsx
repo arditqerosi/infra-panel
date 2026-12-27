@@ -1,7 +1,8 @@
 import { FormEvent, useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { invoke } from "@tauri-apps/api/core";
-import { api } from "@/api";
+import { useService } from "@/di";
+import { ClusterService } from "@/services/cluster.service";
+import { ServerService } from "@/services/server.service";
 import { Button, Card, ConfirmModal, PageHeader, Select, TextField } from "@/components";
 import { fieldHint, fieldLabel } from "@/components/TextField";
 import { Notice } from "@/components/infra/bits";
@@ -17,6 +18,8 @@ const EMPTY: SaveCluster = {
 
 
 export function ClusterFormPage() {
+  const clusterService = useService(ClusterService);
+  const serverService = useService(ServerService);
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const [form, setForm] = useState<SaveCluster>(EMPTY);
@@ -29,10 +32,10 @@ export function ClusterFormPage() {
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   useEffect(() => {
-    invoke<Server[]>("list_servers").then(setServers).catch(() => {});
-    api.secretStoreAvailable().then(setKeychain).catch(() => setKeychain(false));
+    serverService.listServers().then(setServers).catch(() => {});
+    clusterService.secretStoreAvailable().then(setKeychain).catch(() => setKeychain(false));
     if (id) {
-      api
+      clusterService
         .getCluster(id)
         .then((cluster) => setForm({ ...cluster, kubeconfig: null }))
         .catch((e) => setError(String(e)));
@@ -42,7 +45,7 @@ export function ClusterFormPage() {
   useEffect(() => {
     if (form.access_kind !== "kubeconfig") return;
     setContextsError(null);
-    api
+    clusterService
       .listKubeContexts(form.kubeconfig_path || undefined)
       .then(setContexts)
       .catch((e) => {
@@ -64,7 +67,7 @@ export function ClusterFormPage() {
     setSaving(true);
     setError(null);
     try {
-      const saved = await api.saveCluster(form);
+      const saved = await clusterService.saveCluster(form);
       navigate(`/clusters/${saved.id}`);
     } catch (e) {
       setError(String(e));
@@ -76,7 +79,7 @@ export function ClusterFormPage() {
   async function remove() {
     if (!id) return;
     try {
-      await api.deleteCluster(id);
+      await clusterService.deleteCluster(id);
       navigate("/clusters");
     } catch (e) {
       setError(String(e));

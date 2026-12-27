@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { api } from "@/api";
+import { useService } from "@/di";
+import { ServerUpkeepService } from "@/services/server-upkeep.service";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { ConfirmModal } from "@/components/ConfirmModal";
@@ -10,6 +11,7 @@ import type { SignInKey } from "@/types";
 
 /** Whose keys open a server. */
 export function SignInKeysCard({ serverId, username }: { serverId: string; username: string }) {
+  const serverUpkeepService = useService(ServerUpkeepService);
   const [keys, setKeys] = useState<SignInKey[] | null>(null);
   const [adding, setAdding] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<SignInKey | null>(null);
@@ -22,7 +24,7 @@ export function SignInKeysCard({ serverId, username }: { serverId: string; usern
       setError(null);
       try {
         await action?.();
-        setKeys(await api.listSignInKeys(serverId));
+        setKeys(await serverUpkeepService.listSignInKeys(serverId));
       } catch (e) {
         setError(String(e));
       } finally {
@@ -58,7 +60,7 @@ export function SignInKeysCard({ serverId, username }: { serverId: string; usern
           onSubmit={(event) => {
             event.preventDefault();
             run(async () => {
-              await api.addSignInKey(serverId, adding);
+              await serverUpkeepService.addSignInKey(serverId, adding);
               setAdding(null);
             });
           }}
@@ -106,7 +108,7 @@ export function SignInKeysCard({ serverId, username }: { serverId: string; usern
         message={`Whoever uses this key can no longer sign in as ${username} with it. That can be a colleague, a CI job or a backup. Connections that are open now stay open.`}
         confirmText="Remove"
         onConfirm={() => {
-          if (deleting) run(() => api.deleteSignInKey(serverId, deleting.fingerprint));
+          if (deleting) run(() => serverUpkeepService.deleteSignInKey(serverId, deleting.fingerprint));
           setDeleting(null);
         }}
         onCancel={() => setDeleting(null)}

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { api } from "@/api";
+import { useService } from "@/di";
+import { WorkloadService } from "@/services/workload.service";
 import { Button } from "@/components/Button";
 import { CodeArea } from "@/components/CodeArea";
 import { Spinner } from "@/components/Spinner";
@@ -15,6 +16,7 @@ interface Props {
 
 /** Reads a workload's definition. An edit is checked by the server first and shown as a diff. */
 export function WorkloadYaml({ clusterId, workloadId, readOnly }: Props) {
+  const workloadService = useService(WorkloadService);
   const [saved, setSaved] = useState<string | null>(null);
   const [draft, setDraft] = useState<string | null>(null);
   const [checked, setChecked] = useState<string | null>(null);
@@ -35,7 +37,7 @@ export function WorkloadYaml({ clusterId, workloadId, readOnly }: Props) {
 
   function load() {
     return run(async () => {
-      setSaved(await api.workloadYaml(clusterId, workloadId));
+      setSaved(await workloadService.workloadYaml(clusterId, workloadId));
       setDraft(null);
       setChecked(null);
     });
@@ -69,7 +71,7 @@ export function WorkloadYaml({ clusterId, workloadId, readOnly }: Props) {
               size="sm"
               loading={busy}
               disabled={draft === saved}
-              onClick={() => run(async () => setChecked(await api.replaceWorkloadYaml(clusterId, workloadId, draft, true)))}
+              onClick={() => run(async () => setChecked(await workloadService.replaceWorkloadYaml(clusterId, workloadId, draft, true)))}
             >
               Check and show changes
             </Button>
@@ -86,7 +88,7 @@ export function WorkloadYaml({ clusterId, workloadId, readOnly }: Props) {
               disabled={diff?.length === 0}
               onClick={() =>
                 run(async () => {
-                  setSaved(await api.replaceWorkloadYaml(clusterId, workloadId, draft, false));
+                  setSaved(await workloadService.replaceWorkloadYaml(clusterId, workloadId, draft, false));
                   setDraft(null);
                   setChecked(null);
                 })

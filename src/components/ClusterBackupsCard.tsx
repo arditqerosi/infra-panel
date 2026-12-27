@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { api } from "@/api";
+import { useService } from "@/di";
+import { BackupService } from "@/services/backup.service";
+import { ServerService } from "@/services/server.service";
 import { BackupTable } from "@/components/BackupTable";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
@@ -12,17 +14,19 @@ import type { Backup, BackupSchedule, Cluster, ClusterBackups, ClusterBackupSett
 const HOURS = Array.from({ length: 24 }, (_, hour) => ({ value: String(hour), label: `${String(hour).padStart(2, "0")}:00` }));
 
 export function ClusterBackupsCard({ cluster }: { cluster: Cluster }) {
+  const backupService = useService(BackupService);
+  const serverService = useService(ServerService);
   const [list, setList] = useState<ClusterBackups | null>(null);
   const [servers, setServers] = useState<Server[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
-  const load = useCallback(() => api.listClusterBackups(cluster.id).then(setList), [cluster.id]);
+  const load = useCallback(() => backupService.listClusterBackups(cluster.id).then(setList), [cluster.id]);
 
   useEffect(() => {
     load().catch((e) => setError(String(e)));
-    api.listServers().then(setServers).catch(() => {});
+    serverService.listServers().then(setServers).catch(() => {});
   }, [load]);
 
   async function run(name: string, action: () => Promise<string | null>) {
@@ -44,7 +48,7 @@ export function ClusterBackupsCard({ cluster }: { cluster: Cluster }) {
     const next = { ...list.settings, ...settings };
     setList({ ...list, settings: next });
     setError(null);
-    api.setClusterBackupSettings(cluster.id, next).catch((e) => {
+    backupService.setClusterBackupSettings(cluster.id, next).catch((e) => {
       setError(String(e));
       setList(list);
     });
@@ -52,7 +56,7 @@ export function ClusterBackupsCard({ cluster }: { cluster: Cluster }) {
 
   const restore = (backup: Backup) =>
     run(backup.path, async () => {
-      await api.restoreClusterBackup(cluster.id, backup.service, backup.database, backup.file);
+      await backupService.restoreClusterBackup(cluster.id, backup.service, backup.database, backup.file);
       return `${backup.database} is back to ${formatTime(backup.at)}. What it held before was backed up first. Restart the app's workloads if they keep old data in memory.`;
     });
 
@@ -62,7 +66,7 @@ export function ClusterBackupsCard({ cluster }: { cluster: Cluster }) {
       <SectionTitle
         right={
           <div className="flex gap-2">
-            <Button size="sm" variant="secondary" onClick={() => api.openBackupFolder().catch((e) => setError(String(e)))}>
+            <Button size="sm" variant="secondary" onClick={() => backupService.openBackupFolder().catch((e) => setError(String(e)))}>
               Show files
             </Button>
             <Button
@@ -71,7 +75,7 @@ export function ClusterBackupsCard({ cluster }: { cluster: Cluster }) {
               disabled={!!busy || !list?.databases.length}
               onClick={() =>
                 run("backup", async () => {
-                  const count = await api.backupClusterNow(cluster.id);
+                  const count = await backupService.backupClusterNow(cluster.id);
                   return count === 1 ? "1 database backed up." : `${count} databases backed up.`;
                 })
               }
@@ -151,7 +155,7 @@ export function ClusterBackupsCard({ cluster }: { cluster: Cluster }) {
             onRestore={restore}
             onDelete={(backup) =>
               run("delete", async () => {
-                await api.deleteClusterBackup(cluster.id, backup.service, backup.database, backup.file);
+                await backupService.deleteClusterBackup(cluster.id, backup.service, backup.database, backup.file);
                 return null;
               })
             }

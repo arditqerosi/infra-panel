@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { api } from "@/api";
+import { useService } from "@/di";
+import { ServerService } from "@/services/server.service";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { Spinner } from "@/components/Spinner";
@@ -15,6 +16,7 @@ const RANGES = [
 
 /** CPU and memory of each container over time. */
 export function ContainerHistory({ serverId }: { serverId: string }) {
+  const serverService = useService(ServerService);
   const [minutes, setMinutes] = useState<number>(1440);
   const [history, setHistory] = useState<History | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -22,7 +24,7 @@ export function ContainerHistory({ serverId }: { serverId: string }) {
   useEffect(() => {
     let cancelled = false;
     const load = () =>
-      api
+      serverService
         .containerHistory(serverId, minutes)
         .then((result) => !cancelled && setHistory(result))
         .catch((e) => !cancelled && setError(String(e)));

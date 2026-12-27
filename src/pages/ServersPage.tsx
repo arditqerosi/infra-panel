@@ -1,12 +1,14 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { invoke } from "@tauri-apps/api/core";
+import { useService } from "@/di";
+import { ServerService } from "@/services/server.service";
 import { inventoryChanged } from "@/lib/inventory";
 import type { Server } from "@/types";
 import { RunOnServersModal } from "@/components/RunOnServersModal";
 import { ServerList, Button, Card, PageHeader, Spinner } from "@/components";
 
 export function ServersPage() {
+  const serverService = useService(ServerService);
   const navigate = useNavigate();
   const [servers, setServers] = useState<Server[]>([]);
   const [loading, setLoading] = useState(true);
@@ -15,7 +17,7 @@ export function ServersPage() {
   async function loadServers() {
     setLoading(true);
     try {
-      const list = await invoke<Server[]>("list_servers");
+      const list = await serverService.listServers();
       setServers(list);
     } catch (e) {
       console.error("Failed to load servers:", e);

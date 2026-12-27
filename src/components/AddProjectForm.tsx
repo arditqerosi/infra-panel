@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { useService } from "@/di";
+import { ProjectService } from "@/services/project.service";
 import type { CreateProject, Project } from "@/types";
 import { Button } from "@/components/Button";
 import { RepoPicker } from "@/components/RepoPicker";
@@ -13,6 +14,7 @@ interface Props {
 }
 
 export function AddProjectForm({ serverId, onProjectAdded, onCancel, initialData }: Props) {
+  const projectService = useService(ProjectService);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState<CreateProject>({
@@ -38,10 +40,7 @@ export function AddProjectForm({ serverId, onProjectAdded, onCancel, initialData
         pre_deploy: form.pre_deploy || undefined,
         post_deploy: form.post_deploy || undefined,
       };
-      const project = await invoke<Project>("create_project", {
-        data,
-        discovered: initialData?.discovered ?? false,
-      });
+      const project = await projectService.createProject(data, initialData?.discovered ?? false);
       onProjectAdded(project);
     } catch (e) {
       setError(String(e));

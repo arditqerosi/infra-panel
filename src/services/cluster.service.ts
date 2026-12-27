@@ -1,0 +1,37 @@
+import { IBackend, Injectable } from "@/di";
+import type { ActionOutput, Cluster, ClusterHealth, ClusterHistory, ClusterStatus, ImageScan, KubeContext, LoadedProfile, LogHits, MetricsSnapshot, SaveCluster, SecurityFinding, Snapshot } from "@/types";
+
+/** Saved clusters, what they report and how safe they are. */
+@Injectable([IBackend])
+export class ClusterService {
+  constructor(private readonly backend: IBackend) {}
+
+  readonly listClusters = () => this.backend.call<Cluster[]>("list_clusters");
+  readonly getCluster = (id: string) => this.backend.call<Cluster>("get_cluster", { id });
+  readonly saveCluster = (data: SaveCluster) => this.backend.call<Cluster>("save_cluster", { data });
+  readonly deleteCluster = (id: string) => this.backend.call<void>("delete_cluster", { id });
+  readonly disconnectCluster = (id: string) => this.backend.call<void>("disconnect_cluster", { id });
+  readonly testCluster = (id: string) => this.backend.call<ClusterStatus>("test_cluster", { id });
+  readonly listKubeContexts = (path?: string) => this.backend.call<KubeContext[]>("list_kube_contexts", { path });
+  readonly secretStoreAvailable = () => this.backend.call<boolean>("secret_store_available");
+  readonly watchCluster = (clusterId: string) => this.backend.call<Snapshot>("watch_cluster", { clusterId });
+  readonly clusterMetrics = (clusterId: string) =>
+    this.backend.call<MetricsSnapshot | null>("cluster_metrics", { clusterId });
+  readonly clusterHistory = (clusterId: string, minutes: number) => this.backend.call<ClusterHistory>("cluster_history", { clusterId, minutes });
+  /** Without a namespace: in all of them. */
+  readonly searchClusterLogs = (clusterId: string, text: string, minutes: number, namespace?: string) =>
+    this.backend.call<LogHits>("search_cluster_logs", { clusterId, text, minutes, namespace });
+  readonly clusterTerminalStart = (clusterId: string, sessionId: string, cols: number, rows: number) =>
+    this.backend.call<void>("cluster_terminal_start", { clusterId, sessionId, cols, rows });
+  readonly setClusterMonitored = (clusterId: string, monitored: boolean) =>
+    this.backend.call<void>("set_cluster_monitored", { clusterId, monitored });
+  readonly clusterHealth = (clusterId: string) => this.backend.call<ClusterHealth>("cluster_health", { clusterId });
+  readonly clusterSecurity = (clusterId: string) => this.backend.call<SecurityFinding[]>("cluster_security", { clusterId });
+  /** With Docker on a server. Progress and stop as for `scanImages`. */
+  readonly scanClusterImages = (clusterId: string, serverId: string, sessionId: string) =>
+    this.backend.call<ImageScan[]>("scan_cluster_images", { clusterId, serverId, sessionId });
+  readonly getProfile = (clusterId: string, version?: string) =>
+    this.backend.call<LoadedProfile>("get_profile", { clusterId, version });
+  readonly runDataAction = (clusterId: string, actionId: string) =>
+    this.backend.call<ActionOutput>("run_data_action", { clusterId, actionId });
+}

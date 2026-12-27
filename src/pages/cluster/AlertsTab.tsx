@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { api } from "@/api";
+import { useService } from "@/di";
+import { MonitoringService } from "@/services/monitoring.service";
 import { Button, Card, Pagination, Spinner, TextField } from "@/components";
 import { SearchInput } from "@/components/SearchInput";
 import { Notice, SectionTitle, td, th } from "@/components/infra/bits";
@@ -14,6 +15,7 @@ const SEVERITY: Record<string, string> = {
 };
 
 export function AlertsTab() {
+  const monitoringService = useService(MonitoringService);
   const { cluster, profile, profileError } = useCluster();
   const monitoring = profile?.profile.monitoring;
   const [alerts, setAlerts] = useState<Alert[] | null>(null);
@@ -32,15 +34,15 @@ export function AlertsTab() {
   function loadAlerts() {
     if (!monitoring?.alertmanager) return;
     setAlertsError(null);
-    api.listAlerts(cluster.id).then(setAlerts).catch((e) => setAlertsError(String(e)));
+    monitoringService.listAlerts(cluster.id).then(setAlerts).catch((e) => setAlertsError(String(e)));
   }
 
   function loadIssues(at: string | undefined = cursor) {
     if (!monitoring?.errors) return;
     setIssuesError(null);
-    api.hasErrorsToken(cluster.id).then((has) => {
+    monitoringService.hasErrorsToken(cluster.id).then((has) => {
       setHasToken(has);
-      if (has) api.listErrors(cluster.id, at, issueSearch).then(setIssuePage).catch((e) => setIssuesError(String(e)));
+      if (has) monitoringService.listErrors(cluster.id, at, issueSearch).then(setIssuePage).catch((e) => setIssuesError(String(e)));
     });
   }
 
@@ -80,7 +82,7 @@ export function AlertsTab() {
   async function silence(alert: Alert) {
     setBusy(alert.fingerprint);
     try {
-      await api.silenceAlert(cluster.id, alert.labels, 120, "");
+      await monitoringService.silenceAlert(cluster.id, alert.labels, 120, "");
       loadAlerts();
     } catch (e) {
       setAlertsError(String(e));
@@ -90,7 +92,7 @@ export function AlertsTab() {
   }
 
   async function saveToken() {
-    await api.setErrorsToken(cluster.id, token);
+    await monitoringService.setErrorsToken(cluster.id, token);
     setToken("");
     firstIssues();
   }
@@ -174,7 +176,7 @@ export function AlertsTab() {
                   size="sm"
                   variant="secondary"
                   title="Removes the saved token from the keychain; you can then enter another one"
-                  onClick={() => api.setErrorsToken(cluster.id, "").then(firstIssues)}
+                  onClick={() => monitoringService.setErrorsToken(cluster.id, "").then(firstIssues)}
                 >
                   Disconnect
                 </Button>

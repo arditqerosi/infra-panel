@@ -1,12 +1,15 @@
 import { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import { invoke } from "@tauri-apps/api/core";
-import { api } from "@/api";
-import type { BackupSchedule, DeployedBy, Project, Server } from "@/types";
+import { useService } from "@/di";
+import { ProjectService } from "@/services/project.service";
+import { ServerService } from "@/services/server.service";
+import type { BackupSchedule, DeployedBy, Server } from "@/types";
 import { PageHeader, Button, Card, Select, Spinner, TextField } from "@/components";
 import { ProjectEnvPanel } from "@/components/ProjectEnvPanel";
 
 export function EditProjectPage() {
+  const projectService = useService(ProjectService);
+  const serverService = useService(ServerService);
   const { id, projectId } = useParams<{ id: string; projectId: string }>();
   const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
@@ -33,14 +36,14 @@ export function EditProjectPage() {
   const byCi = form.deployed_by === "ci" && !!form.repo_url;
 
   useEffect(() => {
-    api.listServers().then(setServers).catch(() => {});
+    serverService.listServers().then(setServers).catch(() => {});
   }, []);
 
   useEffect(() => {
     async function load() {
       if (!projectId) return;
       try {
-        const project = await invoke<Project | null>("get_project", { id: projectId });
+        const project = await projectService.getProject(projectId);
         if (project) {
           setForm({
             name: project.name,
@@ -74,9 +77,8 @@ export function EditProjectPage() {
     setSaving(true);
     setError(null);
     try {
-      await invoke("update_project", {
-        data: {
-          id: projectId,
+      await projectService.updateProject({
+          id: projectId!,
           name: form.name,
           repo_url: form.repo_url || null,
           branch: form.branch || null,
@@ -92,8 +94,7 @@ export function EditProjectPage() {
           backup_copy_to: form.backup_copy_to || null,
           deployed_by: byCi ? "ci" : "app",
           only_when_ci_passed: form.only_when_ci_passed && !!form.repo_url && !byCi,
-        },
-      });
+        });
       navigate(`/servers/${id}`);
     } catch (e) {
       setError(String(e));

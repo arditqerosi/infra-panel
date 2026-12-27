@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
-import { api } from "@/api";
+import { IBackend, useService } from "@/di";
+import { PipelineService } from "@/services/pipeline.service";
 import { Button, Card, ConfirmModal, Pagination, Spinner, TextField } from "@/components";
 import { codeColors } from "@/components/CodeArea";
 import { SearchInput } from "@/components/SearchInput";
@@ -24,6 +24,8 @@ interface Ask {
 }
 
 export function DeployTab() {
+  const backend = useService(IBackend);
+  const pipelineService = useService(PipelineService);
   const { cluster, profile, profileError } = useCluster();
   const pipeline = profile?.profile.pipeline;
   const [versions, setVersions] = useState<Version[] | null>(null);
@@ -55,13 +57,13 @@ export function DeployTab() {
   function loadVersions() {
     setVersions(null);
     setVersionsError(null);
-    api.listVersions(cluster.id).then(setVersions).catch((e) => setVersionsError(String(e)));
+    pipelineService.listVersions(cluster.id).then(setVersions).catch((e) => setVersionsError(String(e)));
   }
 
   /** Page 1 holds the newest runs: where a run that just started or ended shows up. */
   function loadRuns(page = 1) {
     setRunPage(page);
-    return api.listPipelineRuns(cluster.id, PAGE_SIZE, (page - 1) * PAGE_SIZE, runSearchNow.current).then((found) => {
+    return pipelineService.listPipelineRuns(cluster.id, PAGE_SIZE, (page - 1) * PAGE_SIZE, runSearchNow.current).then((found) => {
       setRuns(found.runs);
       setRunTotal(found.total);
       return found.runs;
@@ -69,11 +71,11 @@ export function DeployTab() {
   }
 
   function loadLock() {
-    api.deployLockStatus(cluster.id).then(setLock).catch(() => setLock(null));
+    pipelineService.deployLockStatus(cluster.id).then(setLock).catch(() => setLock(null));
   }
 
   function loadPlanned() {
-    api.plannedRun(cluster.id).then(setPlanned).catch(() => setPlanned(null));
+    pipelineService.plannedRun(cluster.id).then(setPlanned).catch(() => setPlanned(null));
   }
 
   // A plan starts without this window: look for it while the tab is open.
@@ -110,7 +112,7 @@ export function DeployTab() {
     let cancelled = false;
     setChecks(null);
     setChecksError(null);
-    api
+    pipelineService
       .checkVersionImages(cluster.id, selected.id)
       .then((result) => !cancelled && setChecks(result))
       .catch((e) => !cancelled && setChecksError(String(e)));
@@ -136,7 +138,7 @@ export function DeployTab() {
     stopFollowing.current?.();
     stopFollowing.current = null;
     setLiveLines({});
-    const stop = await listen<PipelineEvent>(`pipeline:${runId}`, ({ payload }) => {
+    const stop = await backend.listen<PipelineEvent>(`pipeline:${runId}`, ({ payload }) => {
       const stepId = payload.step_id;
       if (stepId && payload.line != null) {
         setLiveLines((old) => ({ ...old, [stepId]: [...(old[stepId] ?? []), payload.line!] }));
@@ -148,7 +150,7 @@ export function DeployTab() {
         );
       }
       if (payload.done) {
-        api.getPipelineRun(runId).then(setDetail);
+        pipelineService.getPipelineRun(runId).then(setDetail);
         loadRuns();
         loadLock();
         if (profile?.profile.versions) loadVersions();
@@ -163,7 +165,7 @@ export function DeployTab() {
 
   async function follow(runId: string) {
     await subscribe(runId);
-    setDetail(await api.getPipelineRun(runId));
+    setDetail(await pipelineService.getPipelineRun(runId));
   }
 
   async function start(version: string, kind: RunKind, onlyStep?: string, skipImageCheck = false) {
@@ -173,8 +175,8 @@ export function DeployTab() {
       // Listening starts before the run does, so its first line is not missed.
       setDetail(null);
       await subscribe(runId);
-      await api.startPipeline(cluster.id, version, kind, onlyStep, skipImageCheck, runId);
-      setDetail(await api.getPipelineRun(runId));
+      await pipelineService.startPipeline(cluster.id, version, kind, onlyStep, skipImageCheck, runId);
+      setDetail(await pipelineService.getPipelineRun(runId));
       loadRuns();
       loadLock();
     } catch (e) {
@@ -237,7 +239,7 @@ export function DeployTab() {
               {planned.kind === "rollback" ? "Rollback to" : "Deploy of"}{" "}
               <b>{versions?.find((v) => v.id === planned.version)?.label ?? planned.version.slice(0, 12)}</b> planned for {formatTime(planned.at)}.
             </span>
-            <Button size="sm" variant="danger" className="ml-auto" onClick={() => api.cancelPlannedRun(cluster.id).then(loadPlanned).catch((e) => setError(String(e)))}>
+            <Button size="sm" variant="danger" className="ml-auto" onClick={() => pipelineService.cancelPlannedRun(cluster.id).then(loadPlanned).catch((e) => setError(String(e)))}>
               Cancel the plan
             </Button>
           </div>
@@ -251,7 +253,7 @@ export function DeployTab() {
               <div className="flex items-center gap-2">
                 <StatusBadge status={detail.run.status} />
                 {running && canWrite && (
-                  <Button size="sm" variant="danger" onClick={() => api.stopPipeline(detail.run.id).catch((e) => setError(String(e)))} title="The step that is running finishes; the next ones are skipped">
+                  <Button size="sm" variant="danger" onClick={() => pipelineService.stopPipeline(detail.run.id).catch((e) => setError(String(e)))} title="The step that is running finishes; the next ones are skipped">
                     Stop after this step
                   </Button>
                 )}
@@ -377,7 +379,7 @@ export function DeployTab() {
                     <TextField className="flex-1" type="password" placeholder="Read-only token" value={registry.token} onChange={(token) => setRegistry({ ...registry, token })} />
                     <Button
                       onClick={async () => {
-                        await api.setRegistryCredentials(cluster.id, registry.user, registry.token);
+                        await pipelineService.setRegistryCredentials(cluster.id, registry.user, registry.token);
                         setRegistry(null);
                         setSelected({ ...selected });
                       }}
@@ -514,7 +516,7 @@ export function DeployTab() {
         confirmText="Release"
         onConfirm={() => {
           setConfirmUnlock(false);
-          api.forceReleaseDeployLock(cluster.id).then(loadLock).catch((e) => setError(String(e)));
+          pipelineService.forceReleaseDeployLock(cluster.id).then(loadLock).catch((e) => setError(String(e)));
         }}
         onCancel={() => setConfirmUnlock(false)}
       />

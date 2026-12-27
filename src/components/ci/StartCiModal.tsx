@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { api } from "@/api";
+import { useService } from "@/di";
+import { CiService } from "@/services/ci.service";
 import { Button } from "@/components/Button";
 import { Select } from "@/components/Select";
 import { Spinner } from "@/components/Spinner";
@@ -16,6 +17,7 @@ interface Props {
 
 /** Asks what to start before anything runs. */
 export function StartCiModal({ project, onClose, onStarted }: Props) {
+  const ciService = useService(CiService);
   const [workflows, setWorkflows] = useState<CiWorkflow[] | null>(null);
   const [runs, setRuns] = useState<CiRun[]>([]);
   const [workflow, setWorkflow] = useState("");
@@ -23,7 +25,7 @@ export function StartCiModal({ project, onClose, onStarted }: Props) {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    Promise.all([api.listCiWorkflows(project.id), api.listCiRuns(project.id, false)])
+    Promise.all([ciService.listCiWorkflows(project.id), ciService.listCiRuns(project.id, false)])
       .then(([found, runs]) => {
         setWorkflows(found);
         setRuns(runs);
@@ -77,11 +79,11 @@ export function StartCiModal({ project, onClose, onStarted }: Props) {
                 Cancel
               </Button>
               {last?.can_rerun && (
-                <Button variant="secondary" loading={busy === "rerun"} disabled={!!busy} onClick={() => run("rerun", () => api.rerunCiRun(project.id, last.id))}>
+                <Button variant="secondary" loading={busy === "rerun"} disabled={!!busy} onClick={() => run("rerun", () => ciService.rerunCiRun(project.id, last.id))}>
                   Run #{last.number} again
                 </Button>
               )}
-              <Button loading={busy === "start"} disabled={!!busy} onClick={() => run("start", () => api.startCiRun(project.id, workflow || undefined))}>
+              <Button loading={busy === "start"} disabled={!!busy} onClick={() => run("start", () => ciService.startCiRun(project.id, workflow || undefined))}>
                 Start a new run
               </Button>
             </div>

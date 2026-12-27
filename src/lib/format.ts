@@ -1,3 +1,5 @@
+import type { ServiceRef } from "@/types";
+
 export function formatBytes(bytes?: number | null): string {
   if (bytes == null) return "–";
   const units = ["B", "KiB", "MiB", "GiB", "TiB"];
@@ -45,4 +47,8 @@ export function formatValue(value: number, unit?: string | null): string {
 
 export function fullIn(days: number): string {
   return days < 1 ? "full in less than a day" : `full in about ${Math.floor(days)} ${days < 2 ? "day" : "days"}`;
+}
+
+export function serviceRef(ref: ServiceRef): string {
+  return `${ref.namespace}/${ref.service}:${ref.port}`;
 }

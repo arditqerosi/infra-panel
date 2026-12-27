@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { api } from "@/api";
+import { useService } from "@/di";
+import { CiService } from "@/services/ci.service";
 import { Button } from "@/components/Button";
 import { ConfirmModal } from "@/components/ConfirmModal";
 import { Pagination } from "@/components/Pagination";
@@ -25,6 +26,7 @@ interface Props {
 }
 
 export function CiRunsModal({ project, onClose }: Props) {
+  const ciService = useService(CiService);
   const [runs, setRuns] = useState<CiRun[] | null>(null);
   const [allBranches, setAllBranches] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -38,7 +40,7 @@ export function CiRunsModal({ project, onClose }: Props) {
   useEffect(() => {
     let gone = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    api
+    ciService
       .listCiRuns(project.id, allBranches)
       .then((found) => {
         if (gone) return;
@@ -60,7 +62,7 @@ export function CiRunsModal({ project, onClose }: Props) {
 
   function confirmed() {
     if (!asked) return;
-    const call = asked.action === "rerun" ? api.rerunCiRun : api.cancelCiRun;
+    const call = asked.action === "rerun" ? ciService.rerunCiRun : ciService.cancelCiRun;
     setError(null);
     call(project.id, asked.run.id).then(changed).catch((e) => setError(String(e)));
     setAsked(null);

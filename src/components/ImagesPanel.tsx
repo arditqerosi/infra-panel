@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { api } from "@/api";
+import { useService } from "@/di";
+import { ServerUpkeepService } from "@/services/server-upkeep.service";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { ConfirmModal } from "@/components/ConfirmModal";
@@ -29,6 +30,7 @@ const NAMES: Record<string, string> = { "Local Volumes": "Volumes (your data)" }
 
 /** What Docker keeps on a server, and what of it can go. */
 export function ImagesPanel({ serverId }: { serverId: string }) {
+  const serverUpkeepService = useService(ServerUpkeepService);
   const [space, setSpace] = useState<ImageSpace | null>(null);
   const [asking, setAsking] = useState<ImageCleanUp | null>(null);
   const [busy, setBusy] = useState<ImageCleanUp | "load" | null>(null);
@@ -40,7 +42,7 @@ export function ImagesPanel({ serverId }: { serverId: string }) {
     setError(null);
     try {
       await action();
-      setSpace(await api.imageSpace(serverId));
+      setSpace(await serverUpkeepService.imageSpace(serverId));
     } catch (e) {
       setError(String(e));
     } finally {
@@ -116,7 +118,7 @@ export function ImagesPanel({ serverId }: { serverId: string }) {
         onConfirm={() => {
           const what = asking;
           setAsking(null);
-          if (what) run(what, async () => setFreed(await api.cleanImages(serverId, what)));
+          if (what) run(what, async () => setFreed(await serverUpkeepService.cleanImages(serverId, what)));
         }}
         onCancel={() => setAsking(null)}
       />

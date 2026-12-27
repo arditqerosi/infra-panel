@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { api } from "@/api";
+import { useService } from "@/di";
+import { BackupService } from "@/services/backup.service";
+import { FileService } from "@/services/file.service";
 import { BackupTable } from "@/components/BackupTable";
 import { Button } from "@/components/Button";
 import { Spinner } from "@/components/Spinner";
@@ -14,13 +16,15 @@ interface Props {
 }
 
 export function BackupsModal({ project, onClose }: Props) {
+  const backupService = useService(BackupService);
+  const fileService = useService(FileService);
   const [list, setList] = useState<BackupList | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   /** What runs now; everything else waits for it. */
   const [busy, setBusy] = useState<string | null>(null);
 
-  const load = useCallback(() => api.listBackups(project.id).then(setList), [project.id]);
+  const load = useCallback(() => backupService.listBackups(project.id).then(setList), [project.id]);
 
   useEffect(() => {
     load().catch((e) => setError(String(e)));
@@ -42,7 +46,7 @@ export function BackupsModal({ project, onClose }: Props) {
 
   function restore(backup: Backup) {
     run(backup.path, async () => {
-      await api.restoreBackup(project.id, backup.service, backup.database, backup.file);
+      await backupService.restoreBackup(project.id, backup.service, backup.database, backup.file);
       return `${backup.database} is back to ${formatTime(backup.at)}. What it held before was backed up first. Restart the app's containers if they keep old data in memory.`;
     });
   }
@@ -61,7 +65,7 @@ export function BackupsModal({ project, onClose }: Props) {
           </p>
           <div className="flex flex-wrap gap-2">
             {project.backup_copy_to === "local" && (
-              <Button size="sm" variant="secondary" onClick={() => api.openBackupFolder().catch((e) => setError(String(e)))}>
+              <Button size="sm" variant="secondary" onClick={() => backupService.openBackupFolder().catch((e) => setError(String(e)))}>
                 Show copies
               </Button>
             )}
@@ -71,7 +75,7 @@ export function BackupsModal({ project, onClose }: Props) {
               disabled={!!busy || !list?.databases.length}
               onClick={() =>
                 run("backup", async () => {
-                  const count = await api.backupNow(project.id);
+                  const count = await backupService.backupNow(project.id);
                   return count === 1 ? "1 database backed up." : `${count} databases backed up.`;
                 })
               }
@@ -109,12 +113,12 @@ export function BackupsModal({ project, onClose }: Props) {
             busy={busy}
             kept={(backup) => (!backup.on_server ? "copy only" : backup.copied ? "server and copy" : "server")}
             onDownload={(backup) =>
-              run("download", async () => ((await api.downloadFile(project.server_id, backup.path)) ? "Downloaded." : null))
+              run("download", async () => ((await fileService.downloadFile(project.server_id, backup.path)) ? "Downloaded." : null))
             }
             onRestore={restore}
             onDelete={(backup) =>
               run("delete", async () => {
-                await api.deleteBackup(project.id, backup.service, backup.database, backup.file);
+                await backupService.deleteBackup(project.id, backup.service, backup.database, backup.file);
                 return null;
               })
             }

@@ -1,6 +1,6 @@
 import { ReactNode, useEffect, useRef, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
-import { api } from "@/api";
+import { IBackend, useService } from "@/di";
+import { SessionService } from "@/services/session.service";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { Notice, SectionTitle, td } from "@/components/infra/bits";
@@ -79,6 +79,8 @@ export function ImageScanCard({
   empty: string;
   children?: ReactNode;
 }) {
+  const backend = useService(IBackend);
+  const sessionService = useService(SessionService);
   const [scans, setScans] = useState<ImageScan[] | null>(null);
   const [step, setStep] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -86,7 +88,7 @@ export function ImageScanCard({
 
   useEffect(
     () => () => {
-      if (session.current) api.logsStop(session.current).catch(() => {});
+      if (session.current) sessionService.logsStop(session.current).catch(() => {});
     },
     [],
   );
@@ -97,7 +99,7 @@ export function ImageScanCard({
     setError(null);
     setScans(null);
     setStep("Downloading the scanner");
-    const stop = await listen<string>(`scan-${id}`, (event) => setStep(event.payload));
+    const stop = await backend.listen<string>(`scan-${id}`, (event) => setStep(event.payload));
     try {
       setScans(await run(id));
     } catch (e) {
@@ -114,7 +116,7 @@ export function ImageScanCard({
       <SectionTitle
         right={
           step ? (
-            <Button size="sm" variant="danger" onClick={() => session.current && api.logsStop(session.current)}>
+            <Button size="sm" variant="danger" onClick={() => session.current && sessionService.logsStop(session.current)}>
               Stop
             </Button>
           ) : (

@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { useService } from "@/di";
+import { ServerService } from "@/services/server.service";
 import type { AuthType, CreateServer, Server } from "@/types";
 import { Button } from "@/components/Button";
 import { JumpServerSelect } from "@/components/JumpServerSelect";
@@ -11,6 +12,7 @@ interface Props {
 }
 
 export function AddServerForm({ onServerAdded, onCancel }: Props) {
+  const serverService = useService(ServerService);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState<CreateServer>({
@@ -35,7 +37,7 @@ export function AddServerForm({ onServerAdded, onCancel }: Props) {
     setError(null);
 
     try {
-      const server = await invoke<Server>("create_server", { data: form });
+      const server = await serverService.createServer(form);
       onServerAdded(server);
     } catch (e) {
       setError(String(e));

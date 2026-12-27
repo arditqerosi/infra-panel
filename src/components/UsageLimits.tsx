@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { api } from "@/api";
+import { useService } from "@/di";
+import { MonitoringService } from "@/services/monitoring.service";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { TextField } from "@/components/TextField";
@@ -16,12 +17,13 @@ type Form = Record<keyof Limits, string>;
 
 /** From how much use on a server, or on a node of a cluster, is worth a notification. */
 export function UsageLimits({ owner, id }: { owner: LimitsOwner; id: string }) {
+  const monitoringService = useService(MonitoringService);
   const [form, setForm] = useState<Form | null>(null);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    api
+    monitoringService
       .limits(owner, id)
       .then((limits) => setForm({ cpu: `${limits.cpu ?? ""}`, memory: `${limits.memory ?? ""}`, disk: `${limits.disk ?? ""}` }))
       .catch((e) => setError(String(e)));
@@ -31,7 +33,7 @@ export function UsageLimits({ owner, id }: { owner: LimitsOwner; id: string }) {
     const limit = (text: string) => (text.trim() ? Number(text) : null);
     setError(null);
     try {
-      await api.setLimits(owner, id, { cpu: limit(values.cpu), memory: limit(values.memory), disk: limit(values.disk) });
+      await monitoringService.setLimits(owner, id, { cpu: limit(values.cpu), memory: limit(values.memory), disk: limit(values.disk) });
       setSaved(true);
     } catch (e) {
       setError(String(e));

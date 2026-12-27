@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { api } from "@/api";
+import { useService } from "@/di";
+import { ServerService } from "@/services/server.service";
 import { Select } from "@/components/Select";
 import type { Server } from "@/types";
 
@@ -12,10 +13,11 @@ interface Props {
 
 /** The server another one is reached through, for one that has no address on the internet. */
 export function JumpServerSelect({ value, onChange, serverId }: Props) {
+  const serverService = useService(ServerService);
   const [servers, setServers] = useState<Server[]>([]);
 
   useEffect(() => {
-    api.listServers().then(setServers).catch(() => {});
+    serverService.listServers().then(setServers).catch(() => {});
   }, []);
 
   const others = servers.filter((server) => server.id !== serverId);

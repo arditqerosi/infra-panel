@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { api } from "@/api";
+import { useService } from "@/di";
+import { ServerService } from "@/services/server.service";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { Spinner } from "@/components/Spinner";
@@ -19,19 +20,20 @@ const RANGES = [
 
 /** CPU, memory and disk of a server over time. */
 export function ServerHistory({ serverId, monitored }: { serverId: string; monitored: boolean }) {
+  const serverService = useService(ServerService);
   const [minutes, setMinutes] = useState<number>(1440);
   const [series, setSeries] = useState<Series[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [daysLeft, setDaysLeft] = useState<number | null>(null);
 
   useEffect(() => {
-    api.diskForecast(serverId).then(setDaysLeft).catch(() => {});
+    serverService.diskForecast(serverId).then(setDaysLeft).catch(() => {});
   }, [serverId]);
 
   useEffect(() => {
     let cancelled = false;
     const load = () =>
-      api
+      serverService
         .serverHistory(serverId, minutes)
         .then((result) => {
           if (cancelled) return;

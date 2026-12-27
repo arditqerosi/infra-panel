@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { api } from "@/api";
+import { useService } from "@/di";
+import { ClusterObjectsService } from "@/services/cluster-objects.service";
 import { Button, Pagination } from "@/components";
 import { SearchInput } from "@/components/SearchInput";
 import { td, th } from "@/components/infra/bits";
@@ -10,8 +11,9 @@ import { Loading, useLoad } from "@/pages/cluster/config/useLoad";
 import type { ConfigMapInfo } from "@/types";
 
 export function ConfigMaps({ clusterId, readOnly }: { clusterId: string; readOnly: boolean }) {
+  const clusterObjectsService = useService(ClusterObjectsService);
   const [round, setRound] = useState(0);
-  const { data, error } = useLoad<ConfigMapInfo[]>(() => api.listConfigMaps(clusterId), [clusterId, round]);
+  const { data, error } = useLoad<ConfigMapInfo[]>(() => clusterObjectsService.listConfigMaps(clusterId), [clusterId, round]);
   const [open, setOpen] = useState<{ map: ConfigMapInfo; firstKey?: string } | null>(null);
   const pages = usePaged(data ?? []);
   if (!data) return <Loading error={error} />;

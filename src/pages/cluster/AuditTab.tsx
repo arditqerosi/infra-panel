@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { api } from "@/api";
+import { useService } from "@/di";
+import { AppService } from "@/services/app.service";
 import { Button, Card, Pagination, Spinner } from "@/components";
 import { SearchInput } from "@/components/SearchInput";
 import { Notice, SectionTitle, td, th } from "@/components/infra/bits";
@@ -9,6 +10,7 @@ import { useCluster } from "@/pages/cluster/ClusterLayout";
 import type { AuditPage } from "@/types";
 
 export function AuditTab() {
+  const appService = useService(AppService);
   const { cluster } = useCluster();
   const [found, setFound] = useState<AuditPage | null>(null);
   const [page, setPage] = useState(1);
@@ -16,7 +18,7 @@ export function AuditTab() {
   const [error, setError] = useState<string | null>(null);
 
   function load() {
-    api
+    appService
       .listAudit(cluster.id, PAGE_SIZE, (page - 1) * PAGE_SIZE, search)
       .then(setFound)
       .catch((e) => setError(String(e)));

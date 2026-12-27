@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { api } from "@/api";
+import { useService } from "@/di";
+import { ClusterObjectsService } from "@/services/cluster-objects.service";
 import { Button, Card, Pagination, Tabs } from "@/components";
 import { SearchInput } from "@/components/SearchInput";
 import { td, th } from "@/components/infra/bits";
@@ -25,7 +26,8 @@ const VIEWS: [View, string][] = [
 ];
 
 function Secrets({ clusterId }: { clusterId: string }) {
-  const { data, error } = useLoad<SecretInfo[]>(() => api.listSecrets(clusterId), [clusterId]);
+  const clusterObjectsService = useService(ClusterObjectsService);
+  const { data, error } = useLoad<SecretInfo[]>(() => clusterObjectsService.listSecrets(clusterId), [clusterId]);
   const pages = usePaged(data ?? []);
   if (!data) return <Loading error={error} />;
   return (
@@ -70,7 +72,8 @@ function Secrets({ clusterId }: { clusterId: string }) {
 }
 
 function Network({ clusterId }: { clusterId: string }) {
-  const { data, error } = useLoad<PolicyRule[]>(() => api.listNetworkPolicies(clusterId), [clusterId]);
+  const clusterObjectsService = useService(ClusterObjectsService);
+  const { data, error } = useLoad<PolicyRule[]>(() => clusterObjectsService.listNetworkPolicies(clusterId), [clusterId]);
   const [direction, setDirection] = useState<"ingress" | "egress">("ingress");
   const rules = (data ?? []).filter((rule) => !rule.deny_all && rule.direction === direction);
   const pages = usePaged(rules);
@@ -121,8 +124,9 @@ function Network({ clusterId }: { clusterId: string }) {
 }
 
 function Ingress({ clusterId }: { clusterId: string }) {
-  const ingresses = useLoad<IngressInfo[]>(() => api.listIngresses(clusterId), [clusterId]);
-  const certificates = useLoad<CertificateInfo[]>(() => api.listCertificates(clusterId), [clusterId]);
+  const clusterObjectsService = useService(ClusterObjectsService);
+  const ingresses = useLoad<IngressInfo[]>(() => clusterObjectsService.listIngresses(clusterId), [clusterId]);
+  const certificates = useLoad<CertificateInfo[]>(() => clusterObjectsService.listCertificates(clusterId), [clusterId]);
   const ingressPages = usePaged(ingresses.data ?? []);
   const certificatePages = usePaged(certificates.data ?? []);
   if (!ingresses.data || !certificates.data) return <Loading error={ingresses.error ?? certificates.error} />;

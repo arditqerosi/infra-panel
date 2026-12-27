@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { api } from "@/api";
+import { useService } from "@/di";
+import { ClusterService } from "@/services/cluster.service";
 import { Button, Card, ConfirmModal, Spinner } from "@/components";
 import { ClusterBackupsCard } from "@/components/ClusterBackupsCard";
 import { codeColors } from "@/components/CodeArea";
@@ -19,6 +20,7 @@ export function DataTab() {
 
 /** Commands that the stack's profile offers. */
 function DataActions() {
+  const clusterService = useService(ClusterService);
   const { cluster, profile, profileError } = useCluster();
   const [busy, setBusy] = useState<string | null>(null);
   const [results, setResults] = useState<Record<string, ActionOutput | { error: string }>>({});
@@ -27,7 +29,7 @@ function DataActions() {
   async function run(action: DataAction) {
     setBusy(action.id);
     try {
-      const output = await api.runDataAction(cluster.id, action.id);
+      const output = await clusterService.runDataAction(cluster.id, action.id);
       setResults((old) => ({ ...old, [action.id]: output }));
     } catch (e) {
       setResults((old) => ({ ...old, [action.id]: { error: String(e) } }));

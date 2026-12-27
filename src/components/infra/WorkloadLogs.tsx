@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
-import { api } from "@/api";
+import { IBackend, useService } from "@/di";
+import { AppService } from "@/services/app.service";
+import { SessionService } from "@/services/session.service";
 import { Button } from "@/components/Button";
 import { codeColors } from "@/components/CodeArea";
 import { SearchInput } from "@/components/SearchInput";
@@ -26,6 +27,9 @@ const COLORS = ["#7aa2f7", "#9ece6a", "#e0af68", "#bb9af7", "#7dcfff", "#f7768e"
 
 /** One log of every container of a workload, in the order the lines arrive. */
 export function WorkloadLogs({ scope, name, instances }: Props) {
+  const backend = useService(IBackend);
+  const appService = useService(AppService);
+  const sessionService = useService(SessionService);
   const [lines, setLines] = useState<Line[]>([]);
   const [ended, setEnded] = useState<Record<string, string>>({});
   const [filter, setFilter] = useState("");
@@ -56,7 +60,7 @@ export function WorkloadLogs({ scope, name, instances }: Props) {
       if (streams.current.has(source.key)) continue;
       const sessionId = crypto.randomUUID();
       let stopped = false;
-      const listener = listen<LogBatch>(`runtime-log:${sessionId}`, ({ payload }) => {
+      const listener = backend.listen<LogBatch>(`runtime-log:${sessionId}`, ({ payload }) => {
         if (stopped) return;
         if (payload.lines.length > 0) {
           const added = payload.lines.map((text) => ({ id: nextId.current++, source: source.key, text }));
@@ -68,13 +72,13 @@ export function WorkloadLogs({ scope, name, instances }: Props) {
         .then(() => {
           if (stopped) return;
           const { instance, namespace, container } = source;
-          return api.logsStart(scope, sessionId, { instance, namespace, container, tail: 200, previous: false });
+          return sessionService.logsStart(scope, sessionId, { instance, namespace, container, tail: 200, previous: false });
         })
         .catch((e) => !stopped && setEnded((old) => ({ ...old, [source.key]: String(e) })));
       streams.current.set(source.key, () => {
         stopped = true;
         listener.then((stop) => stop());
-        api.logsStop(sessionId).catch(() => {});
+        sessionService.logsStop(sessionId).catch(() => {});
       });
     }
     const wanted = new Set(followed.map((source) => source.key));
@@ -107,7 +111,7 @@ export function WorkloadLogs({ scope, name, instances }: Props) {
   async function save() {
     setSaveError(null);
     try {
-      await api.saveTextFile(`${name}.log`, shown.map((line) => `[${line.source}] ${line.text}\n`).join(""));
+      await appService.saveTextFile(`${name}.log`, shown.map((line) => `[${line.source}] ${line.text}\n`).join(""));
     } catch (e) {
       setSaveError(String(e));
     }

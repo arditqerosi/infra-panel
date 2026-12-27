@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { api } from "@/api";
+import { useService } from "@/di";
+import { AppService } from "@/services/app.service";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { Select } from "@/components/Select";
@@ -15,10 +16,11 @@ const TIMES = [
 ];
 
 export function AppLockSettings() {
+  const appService = useService(AppService);
   const [state, setState] = useState<LockState | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const load = () => api.lockState().then(setState).catch((e) => setError(String(e)));
+  const load = () => appService.lockState().then(setState).catch((e) => setError(String(e)));
   useEffect(() => {
     load();
   }, []);
@@ -46,11 +48,11 @@ export function AppLockSettings() {
           options={TIMES}
           onChange={(value) => {
             setError(null);
-            api.setAppLock(value ? Number(value) : null).then(load).catch((e) => setError(String(e)));
+            appService.setAppLock(value ? Number(value) : null).then(load).catch((e) => setError(String(e)));
           }}
         />
         {state.minutes != null && (
-          <Button variant="secondary" onClick={() => api.lockApp().catch((e) => setError(String(e)))}>
+          <Button variant="secondary" onClick={() => appService.lockApp().catch((e) => setError(String(e)))}>
             Lock now
           </Button>
         )}

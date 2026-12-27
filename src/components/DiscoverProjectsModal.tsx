@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { useService } from "@/di";
+import { ProjectService } from "@/services/project.service";
 import type { DiscoveredProject, Project } from "@/types";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
@@ -13,6 +14,7 @@ interface Props {
 }
 
 export function DiscoverProjectsModal({ open, serverId, onImport, onClose }: Props) {
+  const projectService = useService(ProjectService);
   const [scanning, setScanning] = useState(false);
   const [discovered, setDiscovered] = useState<DiscoveredProject[]>([]);
   const [importing, setImporting] = useState<string | null>(null);
@@ -23,7 +25,7 @@ export function DiscoverProjectsModal({ open, serverId, onImport, onClose }: Pro
     setScanning(true);
     setError(null);
     try {
-      const results = await invoke<DiscoveredProject[]>("discover_projects", { serverId });
+      const results = await projectService.discoverProjects(serverId);
       setDiscovered(results);
       setScanned(true);
     } catch (e) {
@@ -36,15 +38,10 @@ export function DiscoverProjectsModal({ open, serverId, onImport, onClose }: Pro
   async function handleImport(dp: DiscoveredProject) {
     setImporting(dp.deploy_path);
     try {
-      const project = await invoke<Project>("create_project", {
-        data: {
-          server_id: serverId,
-          name: dp.name,
-          deploy_path: dp.deploy_path,
-          compose_file: dp.compose_file,
-        },
-        discovered: true,
-      });
+      const project = await projectService.createProject(
+        { server_id: serverId, name: dp.name, deploy_path: dp.deploy_path, compose_file: dp.compose_file },
+        true,
+      );
       onImport(project);
       setDiscovered((prev) => prev.filter((d) => d.deploy_path !== dp.deploy_path));
     } catch (e) {

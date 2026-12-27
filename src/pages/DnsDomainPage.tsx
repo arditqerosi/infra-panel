@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useParams, useLocation, useNavigate } from "react-router-dom";
-import { invoke } from "@tauri-apps/api/core";
+import { useService } from "@/di";
+import { DnsService } from "@/services/dns.service";
 import { DnsRecord } from "@/types";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
@@ -29,6 +30,7 @@ interface EditState {
 }
 
 export function DnsDomainPage() {
+  const dnsService = useService(DnsService);
   const { domain } = useParams<{ domain: string }>();
   const location = useLocation();
   const navigate = useNavigate();
@@ -78,10 +80,7 @@ export function DnsDomainPage() {
     setLoading(true);
     setError(null);
     try {
-      const list = await invoke<DnsRecord[]>("list_dns_records", {
-        providerId,
-        domain,
-      });
+      const list = await dnsService.listRecords(providerId, domain!);
       setRecords(list);
     } catch (e) {
       setError(String(e));
@@ -119,14 +118,9 @@ export function DnsDomainPage() {
     };
     try {
       if (editState) {
-        await invoke("update_dns_record", {
-          providerId,
-          domain,
-          original: editState.record,
-          record,
-        });
+        await dnsService.updateRecord(providerId, domain!, editState.record, record);
       } else {
-        await invoke("add_dns_record", { providerId, domain, record });
+        await dnsService.addRecord(providerId, domain!, record);
       }
       closeForm();
       loadRecords();
@@ -142,11 +136,7 @@ export function DnsDomainPage() {
     setDeletingKey(key);
     setError(null);
     try {
-      await invoke("delete_dns_record", {
-        providerId,
-        domain,
-        original: record,
-      });
+      await dnsService.deleteRecord(providerId, domain!, record);
       loadRecords();
     } catch (e) {
       setError(String(e));

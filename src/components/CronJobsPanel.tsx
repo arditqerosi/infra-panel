@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { useService } from "@/di";
+import { CronService } from "@/services/cron.service";
 import type { CronJob } from "@/types";
 import { Button, Card, Spinner, TextField } from "@/components";
 
@@ -24,6 +25,7 @@ function cronHint(schedule: string): string {
 }
 
 export function CronJobsPanel({ serverId }: Props) {
+  const cronService = useService(CronService);
   const [jobs, setJobs] = useState<CronJob[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState<number | "new" | null>(null);
@@ -41,7 +43,7 @@ export function CronJobsPanel({ serverId }: Props) {
     setLoading(true);
     setError(null);
     try {
-      const result = await invoke<CronJob[]>("list_cronjobs", { serverId });
+      const result = await cronService.listCronJobs(serverId);
       setJobs(result);
     } catch (e) {
       setError(String(e));
@@ -54,10 +56,7 @@ export function CronJobsPanel({ serverId }: Props) {
     if (!newForm.schedule.trim() || !newForm.command.trim()) return;
     setSaving("new");
     try {
-      const result = await invoke<CronJob[]>("add_cronjob", {
-        serverId,
-        data: { schedule: newForm.schedule.trim(), command: newForm.command.trim() },
-      });
+      const result = await cronService.addCronJob(serverId, { schedule: newForm.schedule.trim(), command: newForm.command.trim() });
       setJobs(result);
       setNewForm(EMPTY_FORM);
       setShowAdd(false);
@@ -72,10 +71,7 @@ export function CronJobsPanel({ serverId }: Props) {
     if (!editForm.schedule.trim() || !editForm.command.trim()) return;
     setSaving(id);
     try {
-      const result = await invoke<CronJob[]>("update_cronjob", {
-        serverId,
-        data: { id, schedule: editForm.schedule.trim(), command: editForm.command.trim() },
-      });
+      const result = await cronService.updateCronJob(serverId, { id, schedule: editForm.schedule.trim(), command: editForm.command.trim() });
       setJobs(result);
       setEditId(null);
     } catch (e) {
@@ -88,7 +84,7 @@ export function CronJobsPanel({ serverId }: Props) {
   async function handleDelete(id: number) {
     setSaving(id);
     try {
-      const result = await invoke<CronJob[]>("delete_cronjob", { serverId, id });
+      const result = await cronService.deleteCronJob(serverId, id);
       setJobs(result);
     } catch (e) {
       setError(String(e));
@@ -100,7 +96,7 @@ export function CronJobsPanel({ serverId }: Props) {
   async function handleToggle(id: number) {
     setSaving(id);
     try {
-      const result = await invoke<CronJob[]>("toggle_cronjob", { serverId, id });
+      const result = await cronService.toggleCronJob(serverId, id);
       setJobs(result);
     } catch (e) {
       setError(String(e));
