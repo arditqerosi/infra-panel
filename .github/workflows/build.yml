@@ -54,6 +54,9 @@ jobs:
 
       - run: npm ci
 
+      - name: Frontend tests
+        run: npm test
+
       - name: Unit tests
         run: cargo test --lib --manifest-path src-tauri/Cargo.toml
 
