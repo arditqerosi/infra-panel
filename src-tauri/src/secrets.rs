@@ -1,60 +1,181 @@
 //! Credentials in the OS keychain (macOS Keychain, Windows Credential Manager, Linux Secret
-//! Service). One entry per secret; the account name says whose it is (`server:<id>:key`).
+//! Service). The account name of a secret says whose it is (`server:<id>:key`).
+//!
+//! macOS asks the person about each entry on its own, and again for every new build of the app.
+//! There all secrets share one entry, so that is one question. The other systems do not ask per
+//! entry, and Windows allows only 2.5 KB in one: there each secret has its own.
 
-use std::collections::HashMap;
-use std::sync::{Mutex, OnceLock};
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{Mutex, MutexGuard, OnceLock};
+
+use base64::engine::general_purpose::STANDARD as BASE64;
+use base64::Engine;
 
 const DEFAULT_SERVICE: &str = "com.arditqerosi.deployment";
+
+/// The account name of the entry that holds all secrets.
+const SHARED: &str = "all-secrets";
 
 /// Tests and development runs set `DEPLOYMENT_KEYCHAIN_SERVICE` so they never touch real entries.
 fn service() -> String {
     std::env::var("DEPLOYMENT_KEYCHAIN_SERVICE").unwrap_or_else(|_| DEFAULT_SERVICE.to_string())
 }
 
-fn entry(account: &str) -> Result<keyring::Entry, String> {
-    keyring::Entry::new(&service(), account).map_err(|e| format!("Keychain unavailable: {e}"))
+trait Entries {
+    fn read(&self, account: &str) -> Result<Option<Vec<u8>>, String>;
+    fn write(&self, account: &str, value: &[u8]) -> Result<(), String>;
+    fn remove(&self, account: &str) -> Result<(), String>;
 }
 
-/// What this run has already read or written, by account (`None` = no such entry).
-///
-/// The OS may ask the person to approve each read of an entry (macOS does, for a build it has
-/// not seen before). Screens ask "is there a key for this server?" on every load, so without
-/// this the person is asked again and again; with it, once per entry per run.
-/// The cost: a secret that was used stays in this process's memory until the app closes.
-fn cache() -> &'static Mutex<HashMap<String, Option<Vec<u8>>>> {
-    static CACHE: OnceLock<Mutex<HashMap<String, Option<Vec<u8>>>>> = OnceLock::new();
-    CACHE.get_or_init(Default::default)
-}
+struct Keychain;
 
-fn remember(account: &str, value: Option<Vec<u8>>) {
-    if let Ok(mut cache) = cache().lock() {
-        cache.insert(account.to_string(), value);
+impl Keychain {
+    fn entry(account: &str) -> Result<keyring::Entry, String> {
+        keyring::Entry::new(&service(), account).map_err(|e| format!("Keychain unavailable: {e}"))
     }
+}
+
+impl Entries for Keychain {
+    fn read(&self, account: &str) -> Result<Option<Vec<u8>>, String> {
+        match Self::entry(account)?.get_secret() {
+            Ok(value) => Ok(Some(value)),
+            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(e) => Err(format!("Could not read from the keychain: {e}")),
+        }
+    }
+
+    fn write(&self, account: &str, value: &[u8]) -> Result<(), String> {
+        Self::entry(account)?
+            .set_secret(value)
+            .map_err(|e| format!("Could not save to the keychain: {e}"))
+    }
+
+    fn remove(&self, account: &str) -> Result<(), String> {
+        match Self::entry(account)?.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Err(e) => Err(format!("Could not delete from the keychain: {e}")),
+        }
+    }
+}
+
+/// Account name to secret (base64).
+type Shared = BTreeMap<String, String>;
+
+/// Remembers what this run has already read or written, so that no entry is read twice.
+/// The cost: secrets stay in this process's memory until the app closes.
+struct Store<E> {
+    entries: E,
+    one_entry: bool,
+    /// The shared entry, once it was read.
+    shared: Option<Shared>,
+    /// Secrets with an entry of their own (`None` = no such entry).
+    single: HashMap<String, Option<Vec<u8>>>,
+}
+
+impl<E: Entries> Store<E> {
+    fn new(entries: E, one_entry: bool) -> Self {
+        Self { entries, one_entry, shared: None, single: HashMap::new() }
+    }
+
+    /// A refused or unreadable entry is an error and never an empty one: the next write would
+    /// replace all secrets with a single one.
+    fn shared(&mut self) -> Result<&Shared, String> {
+        if self.shared.is_none() {
+            let read = match self.entries.read(SHARED)? {
+                Some(bytes) => serde_json::from_slice(&bytes).map_err(|e| format!("The keychain entry of the app is damaged: {e}"))?,
+                None => Shared::new(),
+            };
+            self.shared = Some(read);
+        }
+        Ok(self.shared.get_or_insert_default())
+    }
+
+    fn save_shared(&mut self, new: Shared) -> Result<(), String> {
+        let bytes = serde_json::to_vec(&new).map_err(|e| e.to_string())?;
+        self.entries.write(SHARED, &bytes)?;
+        self.shared = Some(new);
+        Ok(())
+    }
+
+    fn put_shared(&mut self, account: &str, value: &[u8]) -> Result<(), String> {
+        let mut new = self.shared()?.clone();
+        new.insert(account.to_string(), BASE64.encode(value));
+        self.save_shared(new)
+    }
+
+    fn get(&mut self, account: &str) -> Result<Option<Vec<u8>>, String> {
+        if self.one_entry {
+            if let Some(text) = self.shared()?.get(account) {
+                return BASE64.decode(text).map(Some).map_err(|e| format!("The keychain entry of the app is damaged: {e}"));
+            }
+        }
+        if let Some(known) = self.single.get(account) {
+            return Ok(known.clone());
+        }
+        // A refused or failed read is not remembered: the next call asks again.
+        let value = self.entries.read(account)?;
+        self.single.insert(account.to_string(), value.clone());
+        if let (true, Some(value)) = (self.one_entry, &value) {
+            self.move_to_shared(account, value);
+        }
+        Ok(value)
+    }
+
+    /// Versions up to 0.4.0 kept every secret in its own entry. That entry only goes once the
+    /// shared one was read back with the secret in it; otherwise the next start tries again.
+    fn move_to_shared(&mut self, account: &str, value: &[u8]) {
+        if self.put_shared(account, value).is_err() {
+            return;
+        }
+        let stored = self.entries.read(SHARED).ok().flatten();
+        let stored = stored.and_then(|bytes| serde_json::from_slice::<Shared>(&bytes).ok());
+        if stored.is_some() && stored == self.shared {
+            let _ = self.entries.remove(account);
+        }
+    }
+
+    fn set(&mut self, account: &str, value: &[u8]) -> Result<(), String> {
+        if !self.one_entry {
+            self.entries.write(account, value)?;
+            self.single.insert(account.to_string(), Some(value.to_vec()));
+            return Ok(());
+        }
+        self.put_shared(account, value)?;
+        // An older entry of its own is outdated now. If it stays, the shared one still wins.
+        let _ = self.entries.remove(account);
+        self.single.insert(account.to_string(), None);
+        Ok(())
+    }
+
+    fn delete(&mut self, account: &str) -> Result<(), String> {
+        // Its own entry first: left behind, it would bring the secret back.
+        self.entries.remove(account)?;
+        self.single.insert(account.to_string(), None);
+        if self.one_entry && self.shared()?.contains_key(account) {
+            let mut new = self.shared()?.clone();
+            new.remove(account);
+            self.save_shared(new)?;
+        }
+        Ok(())
+    }
+}
+
+/// The lock is held over the read on purpose: two screens asking at the same moment then make
+/// one read (one question to the person), not two.
+fn store() -> Result<MutexGuard<'static, Store<Keychain>>, String> {
+    static STORE: OnceLock<Mutex<Store<Keychain>>> = OnceLock::new();
+    STORE
+        .get_or_init(|| Mutex::new(Store::new(Keychain, cfg!(target_os = "macos"))))
+        .lock()
+        .map_err(|_| "Keychain cache is unusable".to_string())
 }
 
 pub fn set(account: &str, value: &[u8]) -> Result<(), String> {
-    entry(account)?
-        .set_secret(value)
-        .map_err(|e| format!("Could not save to the keychain: {e}"))?;
-    remember(account, Some(value.to_vec()));
-    Ok(())
+    store()?.set(account, value)
 }
 
 pub fn get(account: &str) -> Result<Option<Vec<u8>>, String> {
-    // The lock is held over the read on purpose: two screens asking for the same entry at the
-    // same moment then make one read (one question to the person), not two.
-    let mut cache = cache().lock().map_err(|_| "Keychain cache is unusable".to_string())?;
-    if let Some(known) = cache.get(account) {
-        return Ok(known.clone());
-    }
-    // A refused or failed read is not remembered: the next call asks again.
-    let value = match entry(account)?.get_secret() {
-        Ok(value) => Some(value),
-        Err(keyring::Error::NoEntry) => None,
-        Err(e) => return Err(format!("Could not read from the keychain: {e}")),
-    };
-    cache.insert(account.to_string(), value.clone());
-    Ok(value)
+    store()?.get(account)
 }
 
 pub fn get_string(account: &str) -> Result<Option<String>, String> {
@@ -67,19 +188,156 @@ pub fn get_string(account: &str) -> Result<Option<String>, String> {
 }
 
 pub fn delete(account: &str) -> Result<(), String> {
-    match entry(account)?.delete_credential() {
-        Ok(()) | Err(keyring::Error::NoEntry) => {
-            remember(account, None);
-            Ok(())
-        }
-        Err(e) => Err(format!("Could not delete from the keychain: {e}")),
-    }
+    store()?.delete(account)
 }
 
-/// True when a value written to the keychain can be read back.
+/// True when a value written to the keychain can be read back. Uses an entry of its own, so it
+/// never asks for the secrets.
 pub fn available() -> bool {
     let account = "self-test";
-    let ok = set(account, b"ok").is_ok() && matches!(get(account), Ok(Some(v)) if v == b"ok");
-    let _ = delete(account);
+    // One at a time: a second test would delete the entry of the first.
+    let Ok(_one) = store() else { return false };
+    let ok = Keychain.write(account, b"ok").is_ok() && matches!(Keychain.read(account), Ok(Some(v)) if v == b"ok");
+    let _ = Keychain.remove(account);
     ok
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::{Cell, RefCell};
+
+    /// Counts reads of existing entries: each could be a question to the person.
+    #[derive(Default)]
+    struct Fake {
+        kept: RefCell<BTreeMap<String, Vec<u8>>>,
+        questions: Cell<usize>,
+        refuse: Cell<bool>,
+        refuse_writes: Cell<bool>,
+    }
+
+    impl Entries for &Fake {
+        fn read(&self, account: &str) -> Result<Option<Vec<u8>>, String> {
+            let value = self.kept.borrow().get(account).cloned();
+            if value.is_some() {
+                self.questions.set(self.questions.get() + 1);
+                if self.refuse.get() {
+                    return Err("refused".into());
+                }
+            }
+            Ok(value)
+        }
+        fn write(&self, account: &str, value: &[u8]) -> Result<(), String> {
+            if self.refuse_writes.get() {
+                return Err("refused".into());
+            }
+            self.kept.borrow_mut().insert(account.into(), value.to_vec());
+            Ok(())
+        }
+        fn remove(&self, account: &str) -> Result<(), String> {
+            self.kept.borrow_mut().remove(account);
+            Ok(())
+        }
+    }
+
+    impl Fake {
+        fn names(&self) -> Vec<String> {
+            self.kept.borrow().keys().cloned().collect()
+        }
+        fn old() -> Self {
+            let fake = Fake::default();
+            for name in ["a", "b", "c"] {
+                (&fake).write(name, name.as_bytes()).unwrap();
+            }
+            fake
+        }
+    }
+
+    #[test]
+    fn old_entries_move_into_one_and_then_there_is_one_question() {
+        let fake = Fake::old();
+        let mut first = Store::new(&fake, true);
+        for name in ["a", "b", "c"] {
+            assert_eq!(first.get(name).unwrap().unwrap(), name.as_bytes());
+        }
+        assert_eq!(fake.names(), [SHARED]);
+
+        fake.questions.set(0);
+        let mut next = Store::new(&fake, true);
+        for name in ["a", "b", "c", "a"] {
+            assert_eq!(next.get(name).unwrap().unwrap(), name.as_bytes());
+        }
+        assert_eq!(next.get("none").unwrap(), None);
+        assert_eq!(fake.questions.get(), 1);
+    }
+
+    #[test]
+    fn a_refused_or_damaged_shared_entry_is_never_replaced() {
+        let fake = Fake::default();
+        Store::new(&fake, true).set("a", b"1").unwrap();
+        let before = fake.kept.borrow().clone();
+        fake.refuse.set(true);
+        let mut store = Store::new(&fake, true);
+        assert!(store.get("a").is_err() && store.set("b", b"2").is_err() && store.delete("a").is_err());
+        assert_eq!(*fake.kept.borrow(), before);
+        fake.refuse.set(false);
+        assert_eq!(store.get("a").unwrap().unwrap(), b"1");
+
+        (&fake).write(SHARED, b"not json").unwrap();
+        assert!(Store::new(&fake, true).set("b", b"2").is_err());
+        assert_eq!(fake.kept.borrow()[SHARED], b"not json");
+    }
+
+    #[test]
+    fn an_old_entry_stays_when_the_shared_one_cannot_be_written() {
+        let fake = Fake::old();
+        fake.refuse_writes.set(true);
+        let mut store = Store::new(&fake, true);
+        assert_eq!(store.get("a").unwrap().unwrap(), b"a");
+        assert!(store.set("b", b"new").is_err());
+        assert_eq!(fake.names(), ["a", "b", "c"]);
+    }
+
+    #[test]
+    fn new_values_replace_old_entries_and_deleted_ones_stay_gone() {
+        let fake = Fake::old();
+        let mut store = Store::new(&fake, true);
+        store.set("a", b"new").unwrap();
+        store.get("b").unwrap();
+        store.delete("b").unwrap();
+        store.delete("c").unwrap();
+        assert_eq!(fake.names(), [SHARED]);
+        let mut next = Store::new(&fake, true);
+        assert_eq!(next.get("a").unwrap().unwrap(), b"new");
+        assert_eq!((next.get("b").unwrap(), next.get("c").unwrap()), (None, None));
+    }
+
+    #[test]
+    fn elsewhere_each_secret_keeps_its_own_entry() {
+        let fake = Fake::old();
+        let mut store = Store::new(&fake, false);
+        store.set("d", b"d").unwrap();
+        store.get("a").unwrap();
+        store.delete("b").unwrap();
+        assert_eq!(fake.names(), ["a", "c", "d"]);
+    }
+
+    /// Writes to the real keychain, under a service name of its own.
+    #[test]
+    #[ignore]
+    fn live_48_the_keychain_keeps_all_secrets_in_one_entry() {
+        assert!(std::env::var("DEPLOYMENT_KEYCHAIN_SERVICE").is_ok_and(|s| s.starts_with("deployment-test")));
+        let long = vec![b'k'; 20_000];
+        Keychain.write("old", b"from before").unwrap();
+        let mut store = Store::new(Keychain, true);
+        assert_eq!(store.get("old").unwrap().unwrap(), b"from before");
+        store.set("long", &long).unwrap();
+        assert_eq!(Keychain.read("old").unwrap(), None);
+        let mut next = Store::new(Keychain, true);
+        assert_eq!(next.get("old").unwrap().unwrap(), b"from before");
+        assert_eq!(next.get("long").unwrap().unwrap(), long);
+        assert!(available());
+        Keychain.remove(SHARED).unwrap();
+        assert_eq!(Keychain.read(SHARED).unwrap(), None);
+    }
 }
