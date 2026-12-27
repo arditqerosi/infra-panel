@@ -22,7 +22,7 @@ use kube::api::{AttachParams, ListParams};
 use kube::{Api, Client};
 use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tauri::{AppHandle, State};
@@ -171,6 +171,28 @@ fn keeps_data(pod: &Pod, container: &Container) -> bool {
     container.volume_mounts.iter().flatten().any(|mount| lasting(&mount.name))
 }
 
+/// A container of a workload: `namespace.workload` and its name.
+type Source = (String, String);
+
+/// The volume claims that a container mounts.
+fn claims<'a>(pod: &'a Pod, container: &'a Container) -> impl Iterator<Item = &'a str> {
+    let volumes = pod.spec.as_ref().and_then(|s| s.volumes.as_deref()).unwrap_or_default();
+    container.volume_mounts.iter().flatten().filter_map(|mount| {
+        let volume = volumes.iter().find(|v| v.name == mount.name)?;
+        Some(volume.persistent_volume_claim.as_ref()?.claim_name.as_str())
+    })
+}
+
+/// The claims of which no container is `told`: neither backed up nor named as a problem. Without
+/// this, files and data of an unknown kind would be left out in silence. `mounts` is by namespace
+/// and claim, since a container next to a database can mount the same one.
+fn left_out(mounts: &BTreeMap<(String, String), BTreeSet<Source>>, told: &BTreeSet<Source>) -> Vec<String> {
+    let silent = mounts.iter().filter(|(_, sources)| sources.is_disjoint(told));
+    silent
+        .filter_map(|((_, claim), sources)| Some(format!("{}: volume {claim} has no database that this app knows", sources.first()?.0)))
+        .collect()
+}
+
 /// Which of the variables that tell the engine are set in the container. Never their values.
 fn marks_script() -> String {
     let names: Vec<&str> = engines::ALL.iter().flat_map(|kind| kind.engine().marks()).copied().collect();
@@ -234,7 +256,9 @@ pub async fn find(client: &Client, namespaces: Option<&[String]>) -> Result<Look
         }
     }
     let mut look = Look::default();
-    let mut groups: BTreeMap<(String, String), Vec<(Target, String)>> = BTreeMap::new();
+    let mut groups: BTreeMap<Source, Vec<(Target, String)>> = BTreeMap::new();
+    let mut mounts: BTreeMap<(String, String), BTreeSet<Source>> = BTreeMap::new();
+    let mut told: BTreeSet<Source> = BTreeSet::new();
     for pod in pods.iter().filter(|pod| pod_status(pod).1) {
         let namespace = pod.metadata.namespace.clone().unwrap_or_default();
         if SYSTEM.contains(&namespace.as_str()) {
@@ -243,7 +267,12 @@ pub async fn find(client: &Client, namespaces: Option<&[String]>) -> Result<Look
         for container in pod.spec.iter().flat_map(|spec| &spec.containers) {
             let image = container.image.clone().unwrap_or_default();
             let service = format!("{namespace}.{}", workload(pod));
+            let source = (service.clone(), container.name.clone());
+            for claim in claims(pod, container) {
+                mounts.entry((namespace.clone(), claim.to_string())).or_default().insert(source.clone());
+            }
             if let Some(name) = service::not_supported(&image) {
+                told.insert(source);
                 look.not_covered.push(format!("{service}: {name} is not supported"));
                 continue;
             }
@@ -256,17 +285,20 @@ pub async fn find(client: &Client, namespaces: Option<&[String]>) -> Result<Look
                 pod: pod.metadata.name.clone().unwrap_or_default(),
                 password: password_of(container),
             };
-            groups.entry((service, container.name.clone())).or_default().push((target, image));
+            groups.entry(source).or_default().push((target, image));
         }
     }
-    let looks: Vec<Look> = futures::stream::iter(groups.into_values().map(|mut copies| {
+    let looks: Vec<(Source, Look)> = futures::stream::iter(groups.into_iter().map(|(source, mut copies)| async move {
         copies.sort_by(|a, b| a.0.pod.cmp(&b.0.pod));
-        look_into(client, copies)
+        (source, look_into(client, copies).await)
     }))
     .buffered(8)
     .collect()
     .await;
-    for one in looks {
+    for (source, one) in looks {
+        if !(one.targets.is_empty() && one.not_covered.is_empty() && one.failed.is_empty()) {
+            told.insert(source);
+        }
         look.not_covered.extend(one.not_covered);
         look.failed.extend(one.failed);
         for mut target in one.targets {
@@ -278,6 +310,7 @@ pub async fn find(client: &Client, namespaces: Option<&[String]>) -> Result<Look
             look.targets.push(target);
         }
     }
+    look.not_covered.extend(left_out(&mounts, &told));
     look.not_covered.sort();
     look.not_covered.dedup();
     Ok(look)
@@ -679,6 +712,23 @@ mod tests {
     }
 
     #[test]
+    fn a_volume_that_nothing_speaks_for_is_named() {
+        let files = pod(json!({ "metadata": {}, "spec": {
+            "volumes": [{ "name": "data", "persistentVolumeClaim": { "claimName": "files" } }, { "name": "logs", "hostPath": { "path": "/var/log" } }, { "name": "tmp", "emptyDir": {} }],
+            "containers": [{ "name": "main", "volumeMounts": [{ "name": "data", "mountPath": "/a" }, { "name": "logs", "mountPath": "/b" }, { "name": "tmp", "mountPath": "/c" }] }] } }));
+        assert_eq!(claims(&files, &files.spec.as_ref().unwrap().containers[0]).collect::<Vec<_>>(), ["files"]);
+
+        let source = |workload: &str, container: &str| (format!("shop.{workload}"), container.to_string());
+        let claim = |name: &str| ("shop".to_string(), name.to_string());
+        let mounts = BTreeMap::from([
+            (claim("files"), BTreeSet::from([source("store", "main")])),
+            (claim("pg"), BTreeSet::from([source("db", "exporter"), source("db", "postgres")])),
+        ]);
+        let told = BTreeSet::from([source("db", "postgres")]);
+        assert_eq!(left_out(&mounts, &told), ["shop.store: volume files has no database that this app knows"]);
+    }
+
+    #[test]
     fn the_password_is_read_from_the_start_command() {
         let of = |command: serde_json::Value| password_of(&serde_json::from_value(json!({ "name": "c", "command": command, "args": [] })).unwrap());
         assert_eq!(of(json!(["redis-server", "--requirepass", "$(PASS)"])), "$(PASS)");
@@ -735,10 +785,12 @@ mod tests {
         let (all, post) = (Api::<Namespace>::all(admin.client.clone()), PostParams::default());
         all.create(&post, &serde_json::from_value(json!({ "metadata": { "name": "panel-dbs" } })).unwrap()).await.unwrap();
         let volumes = Api::<PersistentVolumeClaim>::namespaced(admin.client.clone(), "panel-dbs");
-        volumes
-            .create(&post, &serde_json::from_value(json!({ "metadata": { "name": "notes" }, "spec": { "accessModes": ["ReadWriteOnce"], "resources": { "requests": { "storage": "10Mi" } } } })).unwrap())
-            .await
-            .unwrap();
+        for name in ["notes", "files"] {
+            volumes
+                .create(&post, &serde_json::from_value(json!({ "metadata": { "name": name }, "spec": { "accessModes": ["ReadWriteOnce"], "resources": { "requests": { "storage": "10Mi" } } } })).unwrap())
+                .await
+                .unwrap();
+        }
         let deployments = Api::<Deployment>::namespaced(admin.client.clone(), "panel-dbs");
         // See `live_46`: two images that only start for someone who agreed to their licenses.
         let licensed = std::env::var("PANEL_TEST_LICENSES").as_deref() == Ok("accepted");
@@ -749,6 +801,7 @@ mod tests {
             ("cache", "redis:8", json!([{ "name": "SECRET", "value": "s3cret" }]), json!(["redis-server", "--requirepass", "$(SECRET)"]), None),
             ("notes", "python:3.13-alpine", json!([]), json!(["sleep", "3000"]), Some("notes")),
             ("web", "busybox:1.37", json!([]), json!(["sleep", "3000"]), None),
+            ("files", "busybox:1.37", json!([]), json!(["sleep", "3000"]), Some("files")),
         ];
         if licensed {
             servers.push(("mssql", "mcr.microsoft.com/mssql/server:2022-latest", json!([{ "name": "ACCEPT_EULA", "value": "Y" }, { "name": "MSSQL_SA_PASSWORD", "value": "Pass-w0rd" }]), json!([]), None));
@@ -804,7 +857,7 @@ mod tests {
         let mut expected: Vec<_> = cases.iter().map(|(name, database, ..)| (format!("panel-dbs.{name}"), database.to_string())).collect();
         expected.sort();
         assert_eq!(names, expected);
-        assert!(look.not_covered.is_empty(), "{:?}", look.not_covered);
+        assert_eq!(look.not_covered, ["panel-dbs.files: volume files has no database that this app knows"]);
         let here = Place::Local(root.clone());
         let made = here.list("live-b").await.unwrap();
         assert_eq!(made.len(), cases.len());
@@ -830,7 +883,7 @@ mod tests {
             assert_eq!(by_hand(name, state).await.unwrap(), changed, "{name}: back again");
         }
         let lines = before_deploy(&panel, &root).await.unwrap();
-        assert_eq!(lines.len(), cases.len(), "{lines:?}");
+        assert_eq!(lines.len(), cases.len() + 1, "{lines:?}");
         let halves = std::process::Command::new("find").args([root.to_str().unwrap(), "-name", "*.part"]).output().unwrap();
         assert!(halves.stdout.is_empty());
 
