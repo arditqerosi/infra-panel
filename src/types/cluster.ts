@@ -1,0 +1,188 @@
+import type { Series } from "@/types/monitoring";
+import type { PipelineRun } from "@/types/pipeline";
+import type { Backup, BackupSchedule, ProjectDatabase } from "@/types/project";
+import type { Workload, WorkloadShape } from "@/types/workload";
+
+export type AccessKind = "kubeconfig" | "ssh_tunnel";
+
+export type Environment = "production" | "staging" | "local";
+
+export interface Cluster {
+  id: string;
+  name: string;
+  access_kind: AccessKind;
+  kubeconfig_path?: string | null;
+  context?: string | null;
+  server_id?: string | null;
+  remote_kubeconfig_path?: string | null;
+  environment: Environment;
+  read_only: boolean;
+  repo_path?: string | null;
+  profile_path: string;
+  namespaces?: string | null;
+  /** Checked in the background from the start of the app. */
+  monitored: boolean;
+  created_at: string;
+}
+
+export interface SaveCluster {
+  id?: string;
+  name: string;
+  access_kind: AccessKind;
+  kubeconfig_path?: string | null;
+  context?: string | null;
+  server_id?: string | null;
+  remote_kubeconfig_path?: string | null;
+  /** `ssh_tunnel` only: pasted kubeconfig text, kept in the OS keychain. */
+  kubeconfig?: string | null;
+  environment: Environment;
+  read_only: boolean;
+  repo_path?: string | null;
+  profile_path?: string | null;
+  namespaces?: string | null;
+  /** Not given: only a production cluster is watched. */
+  monitored?: boolean;
+}
+
+export interface ClusterStatus {
+  version: string;
+  nodes: number;
+  api_url: string;
+}
+
+export interface KubeContext {
+  name: string;
+  cluster: string;
+  current: boolean;
+}
+
+/** What a runtime command acts on: a Kubernetes cluster or a Compose server. */
+export interface Scope {
+  kind: "cluster" | "server";
+  id: string;
+}
+
+export interface EventInfo {
+  kind: string;
+  reason: string;
+  message: string;
+  object_kind: string;
+  object_name: string;
+  namespace: string;
+  count: number;
+  at?: string | null;
+}
+
+export interface NodeInfo {
+  name: string;
+  ready: boolean;
+  /** What it is short of: memory, disk, processes. */
+  pressure: string[];
+  schedulable: boolean;
+  roles: string[];
+  version: string;
+  cpu_capacity_m?: number | null;
+  mem_capacity?: number | null;
+  /** What its pods asked for. Kubernetes places pods by this, not by what they use. */
+  cpu_requested_m: number;
+  mem_requested: number;
+  taints: string[];
+  system: string;
+  pods: number;
+  created_at?: string | null;
+}
+
+export interface DrainPlan {
+  moves: string[];
+  /** Of those: what they keep in a temporary folder is gone. */
+  loses_data: string[];
+  blocked: string[];
+  stays: string[];
+  other_nodes: number;
+}
+
+export interface NodeUpdates {
+  server: string;
+  detail: string;
+}
+
+export interface ClusterHistory {
+  workload_cpu: Series[];
+  workload_memory: Series[];
+  node_cpu: Series[];
+  node_memory: Series[];
+  node_disk: Series[];
+  /** In how many days a node's disk is full, for those that fill up. */
+  disk_full: Record<string, number>;
+}
+
+export interface Snapshot {
+  at: string;
+  workloads: Workload[];
+  events: EventInfo[];
+  nodes: NodeInfo[];
+  namespaces: string[];
+  errors: string[];
+}
+
+export interface LogBatch {
+  lines: string[];
+  done: boolean;
+  error?: string | null;
+}
+
+export interface AuditEntry {
+  id: string;
+  at: string;
+  scope_kind: string;
+  scope_id: string;
+  action: string;
+  target: string;
+  detail?: string | null;
+  ok: boolean;
+  error?: string | null;
+}
+
+export interface AuditPage {
+  entries: AuditEntry[];
+  total: number;
+}
+
+export interface ClusterHealth {
+  workloads: number;
+  shapes: WorkloadShape[];
+  nodes: number;
+  nodes_ready: number;
+  problems: string[];
+  /** Names of the alerts that fire; null = no Alertmanager. */
+  alerts: string[] | null;
+  alerts_error: string | null;
+  last_run: PipelineRun | null;
+}
+
+export interface ScheduleState {
+  since: string;
+  tried_at: string | null;
+  done_at: string | null;
+  error: string | null;
+}
+
+export interface ClusterBackupSettings {
+  schedule: BackupSchedule | null;
+  hour: number;
+  /** A server's id */
+  copy_to: string | null;
+  before_deploy: boolean;
+}
+
+export interface ClusterBackups {
+  /** `service` is `namespace.workload` */
+  databases: ProjectDatabase[];
+  databases_error: string | null;
+  not_covered: string[];
+  /** `on_server` = on this computer */
+  backups: Backup[];
+  copies_error: string | null;
+  settings: ClusterBackupSettings;
+  state: ScheduleState | null;
+}

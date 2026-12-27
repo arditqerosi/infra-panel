@@ -1,0 +1,29 @@
+export interface DnsProvider {
+  id: string;
+  name: string;
+  provider: string;
+  created_at: string;
+}
+
+export interface CreateDnsProvider {
+  name: string;
+  provider: string;
+  api_key: string;
+  api_secret: string;
+}
+
+export interface Domain {
+  name: string;
+  status: string;
+  expires?: string;
+  renew_auto?: boolean;
+}
+
+export interface DnsRecord {
+  id?: string | null;
+  record_type: string;
+  name: string;
+  data: string;
+  ttl?: number;
+  priority?: number;
+}

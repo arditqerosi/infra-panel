@@ -31,7 +31,7 @@ Tauri v2 desktop app. Manages servers + Docker deployments via SSH.
 - `src/components/` — Reusable UI (Button, Card, Terminal, ServerList, ConfirmModal)
 - `src/layouts/MainLayout.tsx` — App shell + nav
 - `src/routes/routes.tsx` — React Router config
-- `src/types.ts` — Shared TS types (must mirror Rust models)
+- `src/types/` — Shared TS types by topic (must mirror Rust models)
 - Path alias `@/` maps to `src/`
 
 ### Backend (Rust)

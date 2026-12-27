@@ -19,7 +19,7 @@ deployment/
 ├── src/                          # Frontend (React)
 │   ├── main.tsx                  # React entry point
 │   ├── App.tsx                   # Root component
-│   ├── types.ts                  # Shared TypeScript types
+│   ├── types/                    # Shared TypeScript types, by topic
 │   ├── routes/
 │   │   └── routes.tsx            # React Router config
 │   ├── layouts/

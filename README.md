@@ -255,7 +255,7 @@ src/                  React frontend
   services/           One class per topic for the backend calls; screens get them with useService()
   di/                 Makes the services, and the one place that calls Tauri
   routes/routes.tsx   Router config
-  types.ts            Types shared with the backend (mirror the Rust models)
+  types/              Types shared with the backend, by topic (mirror the Rust models)
 src-tauri/src/        Rust backend, one folder per domain
   server/ project/ deployment/ cron/     SSH servers and Compose deployments
   cluster/ k8s/ runtime/                 Clusters; `runtime` is one interface over Kubernetes and Compose

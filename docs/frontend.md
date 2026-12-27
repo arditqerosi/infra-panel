@@ -54,7 +54,7 @@ Pre-filled form with: name, deploy path, repo URL (optional), branch (shown when
 
 ## Types
 
-All TypeScript types in `src/types.ts` mirror Rust models:
+All TypeScript types in `src/types/` mirror Rust models:
 
 ```typescript
 type AuthType = "key" | "password"
