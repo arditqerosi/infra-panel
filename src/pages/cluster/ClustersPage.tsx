@@ -109,7 +109,7 @@ export function ClustersPage() {
             <h2 className="text-xl font-semibold tracking-tight text-ink break-words">{setup.name}</h2>
             <EnvironmentTag environment={setup.environment} />
             <StatusBadge status={setup.status === "running" ? "running" : "failed"} />
-            <p className="text-sm text-muted">{setup.status === "running" ? `Is being created. ${setup.doing}` : "Not finished: go on, or take it back."}</p>
+            <p className="text-sm text-muted">{setup.status === "running" ? `${setup.adds_to ? "Its servers are being changed" : "Is being created"}. ${setup.doing}` : setup.adds_to ? "A change of its servers is not finished." : "Not finished: go on, or take it back."}</p>
             <Button size="sm" className="ml-auto" onClick={() => navigate(`/clusters/setup/${setup.id}`)}>
               Open
             </Button>

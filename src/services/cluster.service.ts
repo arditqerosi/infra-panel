@@ -1,5 +1,5 @@
 import { IBackend, Injectable } from "@/di";
-import type { ActionOutput, ChosenServer, Cluster, ClusterCheck, ClusterHealth, ClusterHistory, ClusterPreview, ClusterSetup, ClusterStatus, ImageScan, KubeContext, LoadedProfile, LogHits, MetricsSnapshot, NewClusterRequest, SaveCluster, SecurityFinding, Snapshot } from "@/types";
+import type { ActionOutput, ChosenServer, Cluster, ClusterCheck, ClusterHealth, ClusterHistory, ClusterPreview, ClusterSetup, ClusterStatus, ImageScan, KubeContext, LoadedProfile, LogHits, MetricsSnapshot, NewClusterRequest, RemovalPlan, SaveCluster, SecurityFinding, Snapshot } from "@/types";
 
 /** Saved clusters, what they report and how safe they are. */
 @Injectable([IBackend])
@@ -21,6 +21,14 @@ export class ClusterService {
   /** null once it was taken back. */
   readonly clusterSetup = (id: string) => this.backend.call<ClusterSetup | null>("cluster_setup", { id });
   readonly unfinishedClusters = () => this.backend.call<ClusterSetup[]>("unfinished_clusters");
+  /** `chosen`: only the new servers. The answer lists those of the cluster too. */
+  readonly checkAddedServers = (clusterId: string, chosen: ChosenServer[]) => this.backend.call<ClusterCheck>("check_added_servers", { clusterId, chosen });
+  /** Returns the id of the change. It is followed like the creation of a cluster. */
+  readonly addClusterServers = (clusterId: string, chosen: ChosenServer[]) => this.backend.call<string>("add_cluster_servers", { clusterId, chosen });
+  readonly planServerRemoval = (clusterId: string, node: string) => this.backend.call<RemovalPlan>("plan_server_removal", { clusterId, node });
+  /** `typed`: the name of the server, as the person typed it. Returns the id of the change. */
+  readonly removeClusterServer = (clusterId: string, node: string, typed: string) =>
+    this.backend.call<string>("remove_cluster_server", { clusterId, node, typed });
   readonly continueClusterSetup = (id: string) => this.backend.call<void>("continue_cluster_setup", { id });
   /** After the step that runs now. */
   readonly stopClusterSetup = (id: string) => this.backend.call<void>("stop_cluster_setup", { id });

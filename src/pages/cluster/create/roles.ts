@@ -18,3 +18,11 @@ export function survives(controls: number): string {
   const dead = (controls - 1) / 2;
   return `The cluster goes on when ${dead} of the ${controls} control servers ${dead === 1 ? "dies" : "die"}.`;
 }
+
+/** How many of `added` new servers can become control servers next to `now` of them. 0 is always possible. */
+export function controlsToAdd(now: number, added: number): number[] {
+  return [0, ...CONTROL_COUNTS.map((count) => count - now).filter((more) => more > 0 && more <= added)];
+}
+
+/** Up to 3 control servers: more only make the cluster slower to agree. */
+export const recommendedToAdd = (now: number, added: number) => (now < 3 && 3 - now <= added ? 3 - now : 0);

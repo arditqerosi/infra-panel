@@ -111,6 +111,13 @@ impl Addresses {
         }
     }
 
+    pub fn settle(&mut self, kind: Kind, address: Option<Ipv4Addr>) {
+        match kind {
+            Kind::Private => self.private = address,
+            Kind::Public => self.public = address,
+        }
+    }
+
     pub fn all(&self) -> impl Iterator<Item = Ipv4Addr> {
         self.private.into_iter().chain(self.public)
     }
@@ -203,7 +210,7 @@ pub fn judge(roles: &[Role], addresses: &[Addresses], probes: &Probes) -> Networ
     if missing(&public) < missing(&private) { public } else { private }
 }
 
-fn judge_kind(kind: Kind, roles: &[Role], addresses: &[Addresses], probes: &Probes) -> Network {
+pub fn judge_kind(kind: Kind, roles: &[Role], addresses: &[Addresses], probes: &Probes) -> Network {
     let mut network = Network { kind, unreachable: Vec::new(), blocked: Vec::new(), slowest: None, slowest_control: None };
     let slower = |old: &mut Option<f64>, new: Option<f64>| *old = (*old).into_iter().chain(new).reduce(f64::max);
     for (to, its) in addresses.iter().enumerate() {

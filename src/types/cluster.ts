@@ -102,6 +102,8 @@ export interface SetupNode extends ChosenServer {
   address: string;
   state: "waiting" | "working" | "ready" | "failed";
   detail: string;
+  /** Belonged to the cluster before this change of its servers. */
+  member: boolean;
 }
 
 /** A cluster that is being created. The finished cluster has the same id. */
@@ -115,7 +117,23 @@ export interface ClusterSetup {
   message: string | null;
   doing: string;
   log: string;
+  /** Instead of a new cluster: servers are added to this finished one. */
+  adds_to: string | null;
+  /** The servers that are not `member` leave `adds_to`. */
+  leaving: boolean;
   nodes: SetupNode[];
+}
+
+/** What removing a server from its cluster means. */
+export interface RemovalPlan {
+  server: string;
+  role: NodeRole;
+  /** Why it cannot leave. */
+  refused: string | null;
+  warning: string | null;
+  drain: DrainPlan;
+  /** Only on this server, so deleted with it. */
+  volumes: { claim: string; size: number | null }[];
 }
 
 export interface KubeContext {

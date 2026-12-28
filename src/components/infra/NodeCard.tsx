@@ -14,9 +14,11 @@ interface Props {
   node: NodeInfo;
   usage?: NodeUsage;
   canWrite: boolean;
+  /** Only for a cluster this app made: takes the server out of it. */
+  onRemove?: () => void;
 }
 
-export function NodeCard({ clusterId, node, usage, canWrite }: Props) {
+export function NodeCard({ clusterId, node, usage, canWrite, onRemove }: Props) {
   const nodeService = useService(NodeService);
   const [ask, setAsk] = useState(false);
   const [draining, setDraining] = useState(false);
@@ -91,6 +93,11 @@ export function NodeCard({ clusterId, node, usage, canWrite }: Props) {
         >
           System updates
         </Button>
+        {canWrite && onRemove && (
+          <Button size="sm" variant="danger" disabled={busy} onClick={onRemove}>
+            Remove
+          </Button>
+        )}
       </div>
       <ConfirmModal
         open={ask}

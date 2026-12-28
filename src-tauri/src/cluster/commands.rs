@@ -116,6 +116,9 @@ pub async fn delete_cluster(
     watches: State<'_, crate::k8s::watch::SharedWatchManager>,
     id: String,
 ) -> CmdResult<()> {
+    if setup::repository::change_of(pool.inner(), &id).await?.is_some() {
+        return Err("The servers of this cluster are being changed. Finish that first.".to_string());
+    }
     watches.stop(&id).await;
     tunnels.close_scope(&id).await;
     clusters.disconnect(&id).await;

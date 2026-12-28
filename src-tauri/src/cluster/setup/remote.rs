@@ -177,12 +177,33 @@ rmdir /etc/deployment-app /etc/rancher/node /etc/rancher 2>/dev/null
 systemctl daemon-reload
 nft delete table inet deployment_cluster 2>/dev/null
 [ ! -e {FOLDER}/group-made ] || groupdel {GROUP}
+rm -f /run/systemd/system/k3s.service.d/leave.conf /run/systemd/system/k3s-agent.service.d/leave.conf
 rm -rf {FOLDER}
 rmdir /var/lib/deployment-app 2>/dev/null
 exit 0"#,
             owned(id)
         );
         self.step(&script).await
+    }
+
+    /// Tells a server of the cluster which others there are now.
+    pub async fn let_through(&self, id: &str, nodes: &[Ipv4Addr]) -> Result<(), String> {
+        self.step(&let_through_script(id, &config::firewall_table(nodes))).await
+    }
+
+    /// k3s must not come back by itself while its server leaves: it would sign up again.
+    pub async fn stay_down(&self) -> Result<(), String> {
+        let unit = unit(self.role);
+        let folder = format!("/run/systemd/system/{unit}.service.d");
+        let script = format!("mkdir -p {folder} && printf '[Service]\\nRestart=no\\n' > {folder}/leave.conf && systemctl daemon-reload");
+        let output = self.root(&script, &[], SHORT).await?;
+        if output.status == "0" { Ok(()) } else { Err(format!("The server could not be prepared to leave: {}", output.text)) }
+    }
+
+    /// Undoes `stay_down`.
+    pub async fn come_back(&self) -> Result<(), String> {
+        let script = format!("rm -f /run/systemd/system/{}.service.d/leave.conf; systemctl daemon-reload", unit(self.role));
+        self.root(&script, &[], SHORT).await.map(|_| ())
     }
 
     /// The copy that `stand_alone` made, once the cluster works again.
@@ -261,6 +282,18 @@ if ! grep -q 'membership has been reset' {FOLDER}/reset.log; then
 fi
 rm -f {FOLDER}/reset.log
 systemctl start --no-block k3s"#,
+        shell_quote(id)
+    )
+}
+
+fn let_through_script(id: &str, firewall: &str) -> String {
+    format!(
+        r#"[ "$(cat {FOLDER}/owner 2>/dev/null)" = {} ] || fail 'This server does not belong to the cluster.'
+cat > /etc/deployment-app/cluster.nft.new <<'TABLE_END' || exit 1
+{firewall}TABLE_END
+nft -c -f /etc/deployment-app/cluster.nft.new || fail 'The new firewall rules are not valid. The old ones stay.'
+mv /etc/deployment-app/cluster.nft.new /etc/deployment-app/cluster.nft
+systemctl restart deployment-cluster-firewall || fail 'The firewall rules could not be loaded.'"#,
         shell_quote(id)
     )
 }

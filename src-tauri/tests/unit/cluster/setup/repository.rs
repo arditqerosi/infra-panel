@@ -11,7 +11,7 @@ async fn add_server(pool: &DbPool, id: &str) {
 }
 
 fn setup() -> ClusterSetup {
-    let node = |id: &str, role| SetupNode { server_id: id.into(), name: id.into(), role, address: "10.0.0.1".into(), state: NodeState::Waiting, detail: String::new(), started: false, was_ready: false };
+    let node = |id: &str, role| SetupNode { server_id: id.into(), name: id.into(), role, address: "10.0.0.1".into(), state: NodeState::Waiting, detail: String::new(), started: false, was_ready: false, member: false };
     ClusterSetup {
         id: "c".into(),
         name: "shop".into(),
@@ -22,6 +22,8 @@ fn setup() -> ClusterSetup {
         doing: String::new(),
         log: String::new(),
         created_at: String::new(),
+        adds_to: None,
+        leaving: false,
         nodes: vec![node("s2", Role::Control), node("s1", Role::Worker)],
     }
 }
@@ -54,16 +56,51 @@ async fn a_closed_app_leaves_it_stopped_and_not_running() {
 }
 
 #[tokio::test]
-async fn only_an_unfinished_cluster_holds_a_server() {
+async fn a_cluster_holds_its_servers_until_it_is_deleted() {
     let pool = database().await;
     add_server(&pool, "s1").await;
     add_server(&pool, "s2").await;
     let mut it = setup();
     save(&pool, &it).await.unwrap();
-    assert_eq!(unfinished_with(&pool, "s1").await.unwrap().as_deref(), Some("shop"));
+    assert_eq!(cluster_with(&pool, "s1").await.unwrap().as_deref(), Some("shop"));
     it.status = Status::Done;
     save(&pool, &it).await.unwrap();
-    assert_eq!(unfinished_with(&pool, "s1").await.unwrap(), None);
+    assert_eq!(cluster_with(&pool, "s1").await.unwrap().as_deref(), Some("shop"));
     delete(&pool, "c").await.unwrap();
+    assert_eq!(cluster_with(&pool, "s1").await.unwrap(), None);
     assert!(find(&pool, "c").await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn added_servers_join_the_cluster_only_at_the_end() {
+    let pool = database().await;
+    for id in ["s1", "s2", "s3"] {
+        add_server(&pool, id).await;
+    }
+    let mut cluster = setup();
+    cluster.status = Status::Done;
+    save(&pool, &cluster).await.unwrap();
+    let mut adding = ClusterSetup { id: "a".into(), adds_to: Some("c".into()), status: Status::Stopped, ..cluster.clone() };
+    adding.nodes.iter_mut().for_each(|node| node.member = true);
+    adding.nodes.push(SetupNode { server_id: "s3".into(), name: "s3".into(), member: false, was_ready: true, ..cluster.nodes[1].clone() });
+    save(&pool, &adding).await.unwrap();
+    assert_eq!(find(&pool, "a").await.unwrap().unwrap().cluster_id(), "c");
+    assert_eq!(find(&pool, "c").await.unwrap().unwrap().status, Status::Done, "the cluster itself is not unfinished");
+    assert_eq!(find(&pool, "c").await.unwrap().unwrap().nodes.len(), 2);
+
+    finish_change(&pool, &adding).await.unwrap();
+    let nodes = find(&pool, "c").await.unwrap().unwrap().nodes;
+    assert_eq!(nodes.iter().map(|n| n.server_id.as_str()).collect::<Vec<_>>(), ["s2", "s1", "s3"]);
+    assert!(nodes[2].was_ready);
+    assert!(find(&pool, "a").await.unwrap().is_none());
+    assert!(finish_change(&pool, &cluster).await.is_err());
+
+    let mut leaving = ClusterSetup { id: "l".into(), adds_to: Some("c".into()), leaving: true, status: Status::Running, nodes, ..cluster };
+    leaving.nodes.iter_mut().for_each(|node| node.member = node.server_id != "s1");
+    save(&pool, &leaving).await.unwrap();
+    assert_eq!(change_of(&pool, "c").await.unwrap().as_deref(), Some("l"));
+    finish_change(&pool, &leaving).await.unwrap();
+    let nodes = find(&pool, "c").await.unwrap().unwrap().nodes;
+    assert_eq!(nodes.iter().map(|n| n.server_id.as_str()).collect::<Vec<_>>(), ["s2", "s3"]);
+    assert_eq!(change_of(&pool, "c").await.unwrap(), None);
 }

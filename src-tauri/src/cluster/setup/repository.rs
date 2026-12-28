@@ -38,6 +38,13 @@ pub struct ClusterSetup {
     pub doing: String,
     pub log: String,
     pub created_at: String,
+    /// The id of the finished cluster that these servers are added to. `nodes` then lists its
+    /// members too.
+    #[serde(default)]
+    pub adds_to: Option<String>,
+    /// The other way round: the servers of `adds_to` that are not `member` leave it.
+    #[serde(default)]
+    pub leaving: bool,
     #[sqlx(skip)]
     pub nodes: Vec<SetupNode>,
 }
@@ -54,6 +61,16 @@ pub struct SetupNode {
     pub started: bool,
     /// It was a working part of the cluster: from then on nothing on it is deleted to try again.
     pub was_ready: bool,
+    /// It belonged to the cluster before this addition: nothing on it is ever taken away here.
+    #[serde(default)]
+    pub member: bool,
+}
+
+impl ClusterSetup {
+    /// The cluster these servers belong to, as it is written on them.
+    pub fn cluster_id(&self) -> &str {
+        self.adds_to.as_deref().unwrap_or(&self.id)
+    }
 }
 
 pub async fn migrate(pool: &DbPool) -> anyhow::Result<()> {
@@ -89,8 +106,11 @@ pub async fn migrate(pool: &DbPool) -> anyhow::Result<()> {
     )
     .execute(pool)
     .await?;
+    sqlx::query("ALTER TABLE cluster_setups ADD COLUMN adds_to TEXT").execute(pool).await.ok();
+    sqlx::query("ALTER TABLE cluster_setups ADD COLUMN leaving INTEGER NOT NULL DEFAULT 0").execute(pool).await.ok();
+    sqlx::query("ALTER TABLE cluster_nodes ADD COLUMN member INTEGER NOT NULL DEFAULT 0").execute(pool).await.ok();
     // At the start of the app nothing runs yet.
-    sqlx::query("UPDATE cluster_setups SET status = 'stopped', message = 'The app was closed while the cluster was being created. Nothing is broken: go on where it stopped.' WHERE status = 'running'")
+    sqlx::query("UPDATE cluster_setups SET status = 'stopped', message = 'The app was closed in the middle of it. Nothing is broken: go on where it stopped.' WHERE status = 'running'")
         .execute(pool)
         .await?;
     Ok(())
@@ -99,7 +119,7 @@ pub async fn migrate(pool: &DbPool) -> anyhow::Result<()> {
 pub async fn save(pool: &DbPool, setup: &ClusterSetup) -> Result<(), String> {
     let mut change = pool.begin().await.map_err(map_err)?;
     sqlx::query(
-        "INSERT INTO cluster_setups (id, name, environment, network, status, message, doing, log, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        "INSERT INTO cluster_setups (id, name, environment, network, status, message, doing, log, created_at, adds_to, leaving) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET status = excluded.status, message = excluded.message, doing = excluded.doing, log = excluded.log",
     )
     .bind(&setup.id)
@@ -111,12 +131,14 @@ pub async fn save(pool: &DbPool, setup: &ClusterSetup) -> Result<(), String> {
     .bind(&setup.doing)
     .bind(&setup.log)
     .bind(&setup.created_at)
+    .bind(&setup.adds_to)
+    .bind(setup.leaving)
     .execute(&mut *change)
     .await
     .map_err(map_err)?;
     for (position, node) in setup.nodes.iter().enumerate() {
         sqlx::query(
-            "INSERT INTO cluster_nodes (cluster_id, server_id, position, name, role, address, state, detail, started, was_ready) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            "INSERT INTO cluster_nodes (cluster_id, server_id, position, name, role, address, state, detail, started, was_ready, member) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT(cluster_id, server_id) DO UPDATE SET state = excluded.state, detail = excluded.detail, started = excluded.started, was_ready = excluded.was_ready",
         )
         .bind(&setup.id)
@@ -129,6 +151,7 @@ pub async fn save(pool: &DbPool, setup: &ClusterSetup) -> Result<(), String> {
         .bind(&node.detail)
         .bind(node.started)
         .bind(node.was_ready)
+        .bind(node.member)
         .execute(&mut *change)
         .await
         .map_err(map_err)?;
@@ -155,13 +178,35 @@ pub async fn unfinished(pool: &DbPool) -> Result<Vec<ClusterSetup>, String> {
     Ok(setups)
 }
 
-/// The unfinished cluster this server is a part of.
-pub async fn unfinished_with(pool: &DbPool, server_id: &str) -> Result<Option<String>, String> {
-    sqlx::query_scalar("SELECT s.name FROM cluster_setups s JOIN cluster_nodes n ON n.cluster_id = s.id WHERE n.server_id = ? AND s.status <> 'done'")
+/// Whether servers are being added to this cluster, or removed from it.
+pub async fn change_of(pool: &DbPool, cluster_id: &str) -> Result<Option<String>, String> {
+    sqlx::query_scalar("SELECT id FROM cluster_setups WHERE adds_to = ?").bind(cluster_id).fetch_optional(pool).await.map_err(map_err)
+}
+
+/// The cluster made by this app that this server is a part of.
+pub async fn cluster_with(pool: &DbPool, server_id: &str) -> Result<Option<String>, String> {
+    sqlx::query_scalar("SELECT s.name FROM cluster_setups s JOIN cluster_nodes n ON n.cluster_id = s.id WHERE n.server_id = ? LIMIT 1")
         .bind(server_id)
         .fetch_optional(pool)
         .await
         .map_err(map_err)
+}
+
+/// The new servers become members, or those that left are no longer any, and the change is over:
+/// both or neither.
+pub async fn finish_change(pool: &DbPool, adding: &ClusterSetup) -> Result<(), String> {
+    let cluster = adding.adds_to.as_deref().ok_or("The servers of this cluster are not being changed")?;
+    let sql = if adding.leaving {
+        "DELETE FROM cluster_nodes WHERE cluster_id = ?1 AND server_id IN (SELECT server_id FROM cluster_nodes WHERE cluster_id = ?2 AND member = 0)"
+    } else {
+        "INSERT INTO cluster_nodes (cluster_id, server_id, position, name, role, address, state, detail, started, was_ready)
+         SELECT ?1, server_id, position, name, role, address, state, detail, started, was_ready FROM cluster_nodes WHERE cluster_id = ?2 AND member = 0"
+    };
+    let mut change = pool.begin().await.map_err(map_err)?;
+    sqlx::query(sql).bind(cluster).bind(&adding.id).execute(&mut *change).await.map_err(map_err)?;
+    sqlx::query("DELETE FROM cluster_nodes WHERE cluster_id = ?").bind(&adding.id).execute(&mut *change).await.map_err(map_err)?;
+    sqlx::query("DELETE FROM cluster_setups WHERE id = ?").bind(&adding.id).execute(&mut *change).await.map_err(map_err)?;
+    change.commit().await.map_err(map_err)
 }
 
 pub async fn delete(pool: &DbPool, id: &str) -> Result<(), String> {

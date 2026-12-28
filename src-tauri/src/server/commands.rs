@@ -94,8 +94,9 @@ pub async fn delete_server(pool: State<'_, DbPool>, id: String) -> CmdResult<()>
     if !copied.is_empty() {
         return Err(format!("The backups of {} are copied to this server. Change that first.", copied.join(", ")));
     }
-    if let Some(cluster) = crate::cluster::setup::repository::unfinished_with(pool.inner(), &id).await? {
-        return Err(format!("The cluster {cluster} is not finished on this server. Finish it, or take it back first."));
+    // The others would be told a list of servers without it, and shut it out.
+    if let Some(cluster) = crate::cluster::setup::repository::cluster_with(pool.inner(), &id).await? {
+        return Err(format!("This server belongs to the cluster {cluster}. Remove it from the cluster first, or delete the cluster from this app."));
     }
     if let Ok(server) = service::find(pool.inner(), &id).await {
         service::forget_host_key(&server).await;

@@ -31,6 +31,25 @@ pub async fn cordon(client: &Client, node: &str, closed: bool) -> Result<(), Str
         .map_err(told)
 }
 
+pub struct NodeState {
+    pub name: String,
+    pub address: String,
+    pub ready: bool,
+}
+
+pub async fn list(client: &Client) -> Result<Vec<NodeState>, String> {
+    let nodes = Api::<Node>::all(client.clone()).list(&ListParams::default()).await.map_err(told)?.items;
+    let state = |node: Node| {
+        let status = node.status.unwrap_or_default();
+        NodeState {
+            name: node.metadata.name.unwrap_or_default(),
+            address: status.addresses.into_iter().flatten().find(|a| a.type_ == "InternalIP").map(|a| a.address).unwrap_or_default(),
+            ready: status.conditions.into_iter().flatten().any(|c| c.type_ == "Ready" && c.status == "True"),
+        }
+    };
+    Ok(nodes.into_iter().map(state).collect())
+}
+
 #[derive(Debug, Default, PartialEq, Serialize)]
 pub struct DrainPlan {
     /// Started again on another node.

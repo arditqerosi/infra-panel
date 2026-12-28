@@ -100,7 +100,20 @@ impl Installation {
             setup.message = None;
         })
         .await;
-        let result = self.steps().await;
+        let leaving = self.setup.lock().await.leaving;
+        let mut result = if leaving { self.remove().await } else { self.steps().await };
+        let changing = self.setup.lock().await.clone();
+        if changing.adds_to.is_some() && result.is_ok() {
+            result = repository::finish_change(&self.pool, &changing).await;
+            if result.is_ok() {
+                // Nothing is saved any more: the change is a part of the cluster now.
+                let mut setup = self.setup.lock().await;
+                setup.doing = String::new();
+                setup.status = Status::Done;
+                (self.tell)(&setup);
+                return Ok(());
+            }
+        }
         self.change(|setup| {
             setup.doing = String::new();
             match &result {
@@ -116,8 +129,19 @@ impl Installation {
     }
 
     async fn steps(&self) -> Result<(), String> {
+        let members = self.members().await;
+        if !members.is_empty() {
+            self.doing("Looking at the servers of the cluster").await;
+            for i in &members {
+                self.go_on()?;
+                self.each(&[*i], |i| self.join(i)).await?;
+            }
+            self.doing("Letting the new servers through the firewall").await;
+            self.let_through(&members, &self.addresses).await?;
+        }
+        self.go_on()?;
         self.doing("Preparing the servers").await;
-        let all: Vec<usize> = (0..self.machines.len()).collect();
+        let all: Vec<usize> = (0..self.machines.len()).filter(|i| !members.contains(i)).collect();
         self.each(&all, |i| self.first_prepare(i)).await?;
 
         let (controls, workers): (Vec<usize>, Vec<usize>) = all.iter().partition(|i| self.machines[**i].role == Role::Control);
@@ -136,8 +160,20 @@ impl Installation {
         self.doing("Testing whether apps on all servers reach each other").await;
         self.name_lookup().await?;
         self.test_apps().await?;
+        if !members.is_empty() {
+            return Ok(());
+        }
         self.doing("Connecting the app to the cluster").await;
         self.connect().await
+    }
+
+    async fn let_through(&self, which: &[usize], addresses: &[Ipv4Addr]) -> Result<(), String> {
+        let id = self.id().await;
+        let results = join_all(which.iter().map(|i| self.machines[*i].let_through(&id, addresses))).await;
+        for (i, result) in which.iter().zip(results) {
+            result.map_err(|why| format!("{}: {why}", self.machines[*i].server.name))?;
+        }
+        Ok(())
     }
 
     /// Does the same on several servers at once. The first problem is the one that is told.
@@ -175,7 +211,7 @@ impl Installation {
         self.at(i, NodeState::Working, "Installs the program and the firewall rules").await;
         let (id, network) = {
             let setup = self.setup.lock().await;
-            (setup.id.clone(), setup.network)
+            (setup.cluster_id().to_string(), setup.network)
         };
         let controls: Vec<Ipv4Addr> = self.machines.iter().filter(|m| m.role == Role::Control).map(|m| m.address).collect();
         let machine = &self.machines[i];
@@ -197,7 +233,9 @@ impl Installation {
                 return Err(self.explain(i, "It was a part of the cluster, but it does not answer now. Nothing on it was changed. Start it, then go on.").await);
             }
             self.at(i, NodeState::Working, "Never became ready: takes away what is there, and starts again").await;
-            self.clean(i).await?;
+            if let Err(why) = self.clean(i).await {
+                self.free_first_after(&why).await?;
+            }
             self.prepare(i).await?;
         }
         let machine = &self.machines[i];
@@ -228,6 +266,10 @@ impl Installation {
             self.at(i, NodeState::Working, "Broke off while it joined, and holds up the cluster: takes away what is there").await;
             self.machines[i].clean(&id).await.map_err(|why| format!("{}: {why}", self.machines[i].server.name))?;
         }
+        // Without its vote the first one can look fine for a few seconds more.
+        if self.stays_ready(0).await {
+            return Ok(true);
+        }
         self.at(0, NodeState::Working, "Goes on without the server that broke off. Its data stays").await;
         self.machines[0].stand_alone(&id).await?;
         let works = self.wait(0, START_WITHIN).await?;
@@ -235,6 +277,21 @@ impl Installation {
             self.machines[0].forget_copy().await;
         }
         Ok(works)
+    }
+
+    /// `why`: what went wrong, told again when a half-joined server is not the reason.
+    async fn free_first_after(&self, why: &str) -> Result<(), String> {
+        if self.free_first().await? { Ok(()) } else { Err(why.to_string()) }
+    }
+
+    async fn stays_ready(&self, i: usize) -> bool {
+        for _ in 0..5 {
+            if !self.is_ready(i).await.unwrap_or(false) {
+                return false;
+            }
+            tokio::time::sleep(LOOK_EVERY).await;
+        }
+        true
     }
 
     async fn ready(&self, i: usize) -> Result<(), String> {
@@ -278,6 +335,9 @@ impl Installation {
     /// Only for a server that never was ready. A half-joined one is still counted by the others,
     /// and would not be let in again.
     async fn clean(&self, i: usize) -> Result<(), String> {
+        if self.node(i).await.member {
+            return Err("It belongs to the cluster, so nothing on it is taken away.".to_string());
+        }
         let machine = &self.machines[i];
         if i > 0 {
             let first = &self.machines[0];
@@ -297,8 +357,18 @@ impl Installation {
         machine.clean(&self.id().await).await
     }
 
+    /// The cluster the servers belong to, as it is written on them.
     async fn id(&self) -> String {
-        self.setup.lock().await.id.clone()
+        self.setup.lock().await.cluster_id().to_string()
+    }
+
+    /// The servers of a finished cluster that others are added to, control servers first. Empty
+    /// for a new cluster.
+    async fn members(&self) -> Vec<usize> {
+        let setup = self.setup.lock().await;
+        let mut members: Vec<usize> = (0..setup.nodes.len()).filter(|i| setup.nodes[*i].member).collect();
+        members.sort_by_key(|i| setup.nodes[*i].role == Role::Worker);
+        members
     }
 
     /// k3s runs CoreDNS once. When its server dies, no app finds another one for minutes.
@@ -306,6 +376,10 @@ impl Installation {
         let first = &self.machines[0];
         let copies = self.machines.len().min(3);
         let started = Instant::now();
+        let now = first.kubectl("-n kube-system get deployment coredns -o jsonpath='{.spec.replicas}'", &[], Duration::from_secs(40)).await;
+        if now.is_ok_and(|now| now.parse::<usize>().is_ok_and(|now| now >= copies)) {
+            return Ok(());
+        }
         // k3s puts it into a new cluster a little after the first server is ready.
         while let Err(why) = first.kubectl(&format!("-n kube-system scale deployment coredns --replicas={copies}"), &[], Duration::from_secs(40)).await {
             if started.elapsed() > ROLLOUT {
@@ -428,6 +502,12 @@ impl Installation {
         })
         .await;
         let id = self.id().await;
+        let members = self.members().await;
+        if !members.is_empty() {
+            let leaving = self.setup.lock().await.leaving;
+            let result = if leaving { self.stay(&members).await } else { self.take_added_back(&members).await };
+            return self.taken_back(result).await;
+        }
         let all: Vec<usize> = (0..self.machines.len()).collect();
         let result = self
             .each(&all, |i| {
@@ -445,6 +525,112 @@ impl Installation {
                 }
             })
             .await;
+        self.taken_back(result).await
+    }
+
+    /// Moves the apps of the servers that leave to the others, then takes those servers out.
+    async fn remove(&self) -> Result<(), String> {
+        let members = self.members().await;
+        self.doing("Moving its apps to the other servers").await;
+        for i in (0..self.machines.len()).filter(|i| !members.contains(i)) {
+            self.each(&[i], |i| self.empty(i)).await?;
+        }
+        self.go_on()?;
+        self.doing("Taking it out of the cluster").await;
+        self.take_added_back(&members).await
+    }
+
+    async fn empty(&self, i: usize) -> Result<(), String> {
+        let address = self.machines[i].address.to_string();
+        // Gone already: an earlier try came further than this.
+        let Some(node) = self.machines[0].nodes().await?.into_iter().find(|n| n.address == address) else { return Ok(()) };
+        self.at(i, NodeState::Working, "Its apps move to the other servers").await;
+        let cluster = clusters::find(&self.pool, &self.id().await).await?;
+        let connection = connections::connect_once(&self.pool, cluster).await?;
+        let cancel = tokio_util::sync::CancellationToken::new();
+        let (say, mut said) = tokio::sync::mpsc::unbounded_channel();
+        let drain = crate::k8s::nodes::drain(&connection.client_once, &node.name, &cancel, move |text| {
+            let _ = say.send(text);
+        });
+        tokio::pin!(drain);
+        loop {
+            tokio::select! {
+                result = &mut drain => return result,
+                Some(text) = said.recv() => self.log(&self.machines[i].server.name, &text).await,
+                _ = tokio::time::sleep(LOOK_EVERY) => if self.go_on().is_err() { cancel.cancel() },
+            }
+        }
+    }
+
+    /// The server stays after all. Only as long as it is still a part of the cluster.
+    async fn stay(&self, members: &[usize]) -> Result<(), String> {
+        let nodes = self.machines[0].nodes().await?;
+        for i in (0..self.machines.len()).filter(|i| !members.contains(i)) {
+            let machine = &self.machines[i];
+            let address = machine.address.to_string();
+            let node = nodes.iter().find(|n| n.address == address).ok_or_else(|| format!("{} already left the cluster. Go on, so that nothing half remains.", machine.server.name))?;
+            machine.come_back().await?;
+            self.machines[0].kubectl(&format!("uncordon {}", crate::ssh::shell_quote(&node.name)), &[], Duration::from_secs(40)).await?;
+        }
+        Ok(())
+    }
+
+    /// Only the servers that were being added. The cluster goes on without them.
+    async fn take_added_back(&self, members: &[usize]) -> Result<(), String> {
+        if !self.wait(0, COME_BACK_WITHIN).await? && !self.free_first().await? {
+            return Err(self.explain(0, "The cluster does not answer, so no server can leave it now.").await);
+        }
+        // The last one first, and one after another: each control server that goes needs the others.
+        for i in (0..self.machines.len()).rev().filter(|i| !members.contains(i)) {
+            if let Err(why) = self.each(&[i], |i| self.leave(i)).await {
+                self.free_first_after(&why).await?;
+                self.each(&[i], |i| self.leave(i)).await?;
+            }
+            self.at(i, NodeState::Waiting, "Removed").await;
+        }
+        let left: Vec<Ipv4Addr> = members.iter().map(|i| self.addresses[*i]).collect();
+        self.let_through(members, &left).await
+    }
+
+    /// Takes a server out of the cluster, then everything of the cluster off the server. k3s still
+    /// runs when its node is deleted: it then gives up its vote itself, which works with two
+    /// control servers too. Stopped first, it would take the majority with it.
+    async fn leave(&self, i: usize) -> Result<(), String> {
+        self.at(i, NodeState::Working, "Leaves the cluster").await;
+        let (first, machine) = (&self.machines[0], &self.machines[i]);
+        let address = machine.address.to_string();
+        machine.stay_down().await?;
+        for Node { name, .. } in first.nodes().await?.into_iter().filter(|n| n.address == address) {
+            first.kubectl(&format!("delete node {} --timeout=30s", crate::ssh::shell_quote(&name)), &[], Duration::from_secs(60)).await?;
+        }
+        if machine.role == Role::Control {
+            let started = Instant::now();
+            loop {
+                let still: Vec<_> = first.members().await.map(|all| all.into_iter().filter(|m| m.is_at(machine.address)).collect())?;
+                if still.is_empty() {
+                    break;
+                }
+                if started.elapsed() > COME_BACK_WITHIN {
+                    for member in &still {
+                        first.remove_member(member).await?;
+                    }
+                }
+                if started.elapsed() > 2 * COME_BACK_WITHIN {
+                    return Err("The cluster still counts it as a control server.".to_string());
+                }
+                tokio::time::sleep(LOOK_EVERY).await;
+            }
+        }
+        machine.take_back(&self.id().await).await?;
+        self.change_surely(|setup| {
+            setup.nodes[i].started = false;
+            setup.nodes[i].was_ready = false;
+        })
+        .await
+    }
+
+    async fn taken_back(&self, result: Result<(), String>) -> Result<(), String> {
+        let id = self.setup.lock().await.id.clone();
         match result {
             Ok(()) => repository::delete(&self.pool, &id).await.map_err(map_err),
             Err(why) => {

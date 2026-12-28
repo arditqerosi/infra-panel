@@ -13,7 +13,7 @@ fn tells_the_newest_problem_of_each_server() {
 
 #[test]
 fn the_first_server_stands_alone_only_when_no_other_one_ever_was_ready() {
-    let node = |role, started, was_ready| SetupNode { server_id: String::new(), name: String::new(), role, address: String::new(), state: NodeState::Failed, detail: String::new(), started, was_ready };
+    let node = |role, started, was_ready| SetupNode { server_id: String::new(), name: String::new(), role, address: String::new(), state: NodeState::Failed, detail: String::new(), started, was_ready, member: false };
     let first = || node(Role::Control, true, true);
     assert_eq!(only_half_joined(&[first(), node(Role::Control, true, false), node(Role::Control, false, false)]), [1]);
     assert!(only_half_joined(&[first(), node(Role::Control, true, true), node(Role::Control, true, false)]).is_empty());
@@ -22,7 +22,7 @@ fn the_first_server_stands_alone_only_when_no_other_one_ever_was_ready() {
 
 /// SETUP_DB keeps the state between runs, so that a run can be killed and gone on with.
 /// SETUP_SERVERS: name=host[@address],… ; the first SETUP_CONTROLS are control servers.
-/// SETUP_ACTION: check, create, go-on or back.
+/// SETUP_ACTION: check, create, go-on or back; add or remove (SETUP_ADD), then add-go-on or add-back.
 #[tokio::test]
 #[ignore = "needs throwaway machines: SETUP_KEY, SETUP_SERVERS, SETUP_DB, SETUP_ACTION, SETUP_TOKEN"]
 async fn live_53_creates_a_cluster_on_throwaway_machines() {
@@ -76,6 +76,7 @@ async fn live_53_creates_a_cluster_on_throwaway_machines() {
             detail: String::new(),
             started: false,
             was_ready: false,
+            member: false,
         });
         let network = if env("SETUP_NETWORK") == "public" { Kind::Public } else { Kind::Private };
         let setup = ClusterSetup {
@@ -88,12 +89,55 @@ async fn live_53_creates_a_cluster_on_throwaway_machines() {
             doing: String::new(),
             log: String::new(),
             created_at: String::new(),
+            adds_to: None,
+            leaving: false,
             nodes: nodes.collect(),
         };
         repository::save(&pool, &setup).await.unwrap();
         setup
+    } else if action == "add" {
+        // SETUP_ADD: name:role,… of servers that SETUP_SERVERS lists too.
+        let cluster = repository::find(&pool, "live-53").await.unwrap().unwrap();
+        let mut nodes = cluster.nodes.clone();
+        nodes.iter_mut().for_each(|node| node.member = true);
+        for entry in env("SETUP_ADD").split(',') {
+            let (name, role) = entry.split_once(':').unwrap();
+            let place = chosen.iter().position(|(server, _)| server.id == name).unwrap();
+            let role = if role == "control" { Role::Control } else { Role::Worker };
+            nodes.push(SetupNode { server_id: name.into(), name: name.into(), role, address: given[place].clone(), state: NodeState::Waiting, detail: String::new(), started: false, was_ready: false, member: false });
+        }
+        let new: Vec<check::ChosenServer> = nodes.iter().filter(|n| !n.member).map(|n| check::ChosenServer { server_id: n.server_id.clone(), role: n.role }).collect();
+        let checked = check::check_addition(&pool, &cluster, &new).await.unwrap();
+        for server in &checked.servers {
+            let found: Vec<_> = server.findings.iter().map(|f| format!("{:?} {} {:?}", f.level, f.title, f.items)).collect();
+            println!("CHECK {} {:?} {found:?}", server.name, server.address);
+        }
+        println!("CHECK ready={} network={:?} {:?}", checked.ready, checked.network, checked.findings.iter().map(|f| &f.title).collect::<Vec<_>>());
+        if !env("SETUP_ONLY_CHECK").is_empty() {
+            return;
+        }
+        assert!(checked.ready || !env("SETUP_SKIP_CHECK").is_empty());
+        let setup = ClusterSetup { id: "live-add".into(), adds_to: Some("live-53".into()), log: String::new(), nodes, ..cluster };
+        repository::save(&pool, &setup).await.unwrap();
+        setup
     } else {
-        repository::find(&pool, "live-53").await.unwrap().unwrap()
+        if action == "remove" {
+            let cluster = repository::find(&pool, "live-53").await.unwrap().unwrap();
+            let connection = connections::connect_once(&pool, clusters::find(&pool, "live-53").await.unwrap()).await.unwrap();
+            for node in crate::k8s::nodes::list(&connection.client).await.unwrap() {
+                let (_, plan) = crate::cluster::setup::commands::removal(&connection, &cluster, &node.name).await.unwrap();
+                println!("PLAN {}", serde_json::to_string(&plan).unwrap());
+            }
+            if !env("SETUP_ONLY_CHECK").is_empty() {
+                return;
+            }
+            let mut nodes = cluster.nodes.clone();
+            nodes.iter_mut().for_each(|node| node.member = node.name != env("SETUP_ADD"));
+            let setup = ClusterSetup { id: "live-add".into(), adds_to: Some("live-53".into()), leaving: true, log: String::new(), nodes, ..cluster };
+            repository::save(&pool, &setup).await.unwrap();
+        }
+        let id = if action == "remove" || action.starts_with("add-") { "live-add" } else { "live-53" };
+        repository::find(&pool, id).await.unwrap().unwrap()
     };
     let shown = Arc::new(std::sync::Mutex::new(setup.log.len()));
     let tell = Box::new(move |setup: &ClusterSetup| {
@@ -103,9 +147,9 @@ async fn live_53_creates_a_cluster_on_throwaway_machines() {
     });
     let installation = Installation::open(pool.clone(), setup, env("SETUP_TOKEN"), Default::default(), tell).await.unwrap();
     let started = Instant::now();
-    let result = if action == "back" { installation.take_back().await } else { installation.run().await };
+    let result = if action.ends_with("back") { installation.take_back().await } else { installation.run().await };
     println!("RESULT {} after {} s", result.as_ref().map(|_| "ok").unwrap_or_else(|e| e), started.elapsed().as_secs());
-    if action != "back" && result.is_ok() {
+    if !action.ends_with("back") && result.is_ok() {
         assert_eq!(repository::find(&pool, "live-53").await.unwrap().unwrap().status, Status::Done);
         assert!(clusters::find(&pool, "live-53").await.is_ok());
     }

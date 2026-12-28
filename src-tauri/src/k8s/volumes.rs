@@ -66,6 +66,38 @@ pub struct Volumes {
     pub errors: Vec<String>,
 }
 
+/// A volume that is a folder or disk of one node: it goes when the node goes.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct LocalVolume {
+    /// `namespace/name` of its claim, or the name of the volume itself.
+    pub claim: String,
+    pub size: Option<i64>,
+}
+
+/// The nodes that may use a volume, by the names that `kubernetes.io/hostname` allows.
+fn bound_to(volume: &PersistentVolume, host: &str) -> bool {
+    let terms = volume.spec.as_ref().and_then(|s| s.node_affinity.as_ref()).and_then(|a| a.required.as_ref()).map(|r| &r.node_selector_terms);
+    terms.into_iter().flatten().any(|term| {
+        term.match_expressions.iter().flatten().any(|e| {
+            e.key == "kubernetes.io/hostname" && e.operator == "In" && e.values.as_ref().is_some_and(|v| v.len() == 1 && v[0] == host)
+        })
+    })
+}
+
+pub async fn only_on(client: &Client, node: &str) -> Result<Vec<LocalVolume>, String> {
+    let told = |e: kube::Error| format!("The volumes could not be read: {e}");
+    let labels = Api::<k8s_openapi::api::core::v1::Node>::all(client.clone()).get(node).await.map_err(told)?.metadata.labels;
+    let host = labels.and_then(|l| l.get("kubernetes.io/hostname").cloned()).unwrap_or_else(|| node.to_string());
+    let volumes = Api::<PersistentVolume>::all(client.clone()).list(&ListParams::default()).await.map_err(told)?.items;
+    Ok(volumes.iter().filter(|v| bound_to(v, &host)).map(local).collect())
+}
+
+fn local(volume: &PersistentVolume) -> LocalVolume {
+    let spec = volume.spec.as_ref();
+    let claim = spec.and_then(|s| s.claim_ref.as_ref()).map(|c| format!("{}/{}", c.namespace.as_deref().unwrap_or_default(), c.name.as_deref().unwrap_or_default()));
+    LocalVolume { claim: claim.unwrap_or_else(|| volume.metadata.name.clone().unwrap_or_default()), size: size(spec.and_then(|s| s.capacity.as_ref())) }
+}
+
 fn size(quantities: Option<&std::collections::BTreeMap<String, k8s_openapi::apimachinery::pkg::api::resource::Quantity>>) -> Option<i64> {
     quantities?.get("storage").and_then(|q| quantity::bytes(&q.0))
 }

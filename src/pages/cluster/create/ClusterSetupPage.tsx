@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { IBackend, useService } from "@/di";
 import { ClusterService } from "@/services/cluster.service";
@@ -19,23 +19,45 @@ const STATES: Record<SetupNode["state"], { name: string; className: string }> = 
   failed: { name: "Failed", className: "bg-badbg text-badink" },
 };
 
-function title({ status, name }: ClusterSetup): string {
-  if (status === "done") return `${name} is ready`;
-  return status === "running" ? `Creating ${name}` : `Creating ${name} stopped`;
+/** The same page follows a new cluster, and servers that are added to a finished one or leave it. */
+function texts({ adds_to, leaving, name, nodes }: ClusterSetup) {
+  const changing = nodes.filter(({ member }) => !member).map((node) => node.name).join(", ");
+  if (!adds_to) {
+    return {
+      doing: `Creating ${name}`,
+      goOn: "Does what is left. A server that never became ready is emptied and installed again; one that was ready is not touched.",
+      back: "Take it back",
+      backNote: "Removes what this installation put on the servers, and nothing else. All data in the new cluster is lost.",
+      backWarning: `Removes k3s, its settings and the firewall rules that this installation put on ${changing}. All data in the new cluster is deleted, and that cannot be undone. Installed system packages (nftables, curl) stay.`,
+    };
+  }
+  if (leaving) {
+    return {
+      doing: `Removing ${changing} from ${name}`,
+      goOn: "Does what is left. The other servers are not touched.",
+      back: "Keep the server",
+      backNote: "Only as long as it is still a part of the cluster. It takes new pods again.",
+      backWarning: `${changing} stays in ${name} and takes new pods again. Pods that moved already stay where they are.`,
+    };
+  }
+  return {
+    doing: `Adding ${changing} to ${name}`,
+    goOn: "Does what is left. A server that never became ready is emptied and installed again. The servers of the cluster keep their data.",
+    back: "Take it back",
+    backNote: "Removes the new servers again. The cluster goes on as before.",
+    backWarning: `Takes ${changing} out of ${name}, and removes k3s and all data of the cluster from there. That cannot be undone. The other servers of the cluster are not touched.`,
+  };
 }
 
 function TakeBack({ setup, onTakeBack, onClose }: { setup: ClusterSetup; onTakeBack: (typed: string) => void; onClose: () => void }) {
   const [typed, setTyped] = useState("");
   return (
-    <Modal title={`Take ${setup.name} back?`} onClose={onClose}>
+    <Modal title={`${texts(setup).back}?`} onClose={onClose}>
       <Form className="flex flex-col gap-4 text-sm text-ink" onSubmit={() => onTakeBack(typed)}>
-        <p>
-          Removes k3s, its settings and the firewall rules that this installation put on {setup.nodes.map(({ name }) => name).join(", ")}. All data in the new
-          cluster is deleted, and that cannot be undone. Installed system packages (nftables, curl) stay.
-        </p>
+        <p>{texts(setup).backWarning}</p>
         <TextField label={`Type ${setup.name} to confirm`} value={typed} onChange={setTyped} placeholder={setup.name} />
-        <Button type="submit" variant="danger" className="self-end" disabled={typed.trim() !== setup.name}>
-          Take it back
+        <Button type="submit" variant={setup.leaving ? "primary" : "danger"} className="self-end" disabled={typed.trim() !== setup.name}>
+          {texts(setup).back}
         </Button>
       </Form>
     </Modal>
@@ -49,6 +71,9 @@ export function ClusterSetupPage() {
   const navigate = useNavigate();
   const { id = "" } = useParams<{ id: string }>();
   const [setup, setSetup] = useState<ClusterSetup | null>(null);
+  /** Where to go when there is nothing left to follow. */
+  const home = useRef("/clusters");
+  if (setup?.adds_to) home.current = `/clusters/${setup.adds_to}`;
   const [error, setError] = useState<string | null>(null);
   const [stopping, setStopping] = useState(false);
   const [asking, setAsking] = useState(false);
@@ -56,7 +81,7 @@ export function ClusterSetupPage() {
   const load = useCallback(() => {
     clusterService
       .clusterSetup(id)
-      .then((found) => (found ? setSetup(found) : navigate("/clusters", { replace: true })))
+      .then((found) => (found ? setSetup(found) : navigate(home.current, { replace: true })))
       .catch((e) => setError(String(e)));
   }, [id]);
 
@@ -85,12 +110,13 @@ export function ClusterSetupPage() {
 
   if (!setup) return error ? <Notice kind="error">{error}</Notice> : <Loading />;
 
-  const { status, nodes } = setup;
+  const { status, nodes, adds_to } = setup;
+  const text = texts(setup);
   const readyControls = nodes.filter(({ role, state }) => role === "control" && state === "ready").length;
   return (
     <div>
       <PageHeader
-        title={title(setup)}
+        title={status === "done" ? `${setup.name} is ready` : status === "running" ? text.doing : `${text.doing} stopped`}
         tags={<EnvironmentTag environment={setup.environment} />}
         note={
           status === "running" &&
@@ -109,15 +135,15 @@ export function ClusterSetupPage() {
             {stopping ? "Stops after this step" : "Stop after this step"}
           </Button>
         )}
-        {status === "done" && <Button onClick={() => navigate(`/clusters/${id}`)}>Open the cluster</Button>}
+        {status === "done" && <Button onClick={() => navigate(`/clusters/${adds_to ?? id}`)}>Open the cluster</Button>}
       </PageHeader>
-      <CreateSteps current={status === "done" ? 4 : 3} />
+      {!adds_to && <CreateSteps current={status === "done" ? 4 : 3} />}
       <div className="flex flex-col gap-8">
         {error && <Notice kind="error">{error}</Notice>}
         {status === "running" && setup.doing && <Notice>{setup.doing}…</Notice>}
         {status === "done" && <Notice>All servers are ready, and a test app on each of them reached all others.</Notice>}
         {status === "stopped" && setup.message && <Notice kind="error">{setup.message}</Notice>}
-        {status === "stopped" && readyControls === 2 && (
+        {status === "stopped" && !setup.leaving && readyControls === 2 && (
           <Notice kind="warning">With 2 control servers the cluster is weaker than with 1: it stops when either of them dies. Finish it before you use it.</Notice>
         )}
 
@@ -152,17 +178,17 @@ export function ClusterSetupPage() {
             <li className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line py-4">
               <div className="min-w-0 flex-[1_1_16rem]">
                 <p className="text-sm font-semibold text-ink">Go on</p>
-                <p className="text-sm text-muted">Does what is left. A server that never became ready is emptied and installed again; one that was ready is not touched.</p>
+                <p className="text-sm text-muted">{text.goOn}</p>
               </div>
               <Button onClick={() => run(clusterService.continueClusterSetup(id))}>Go on</Button>
             </li>
             <li className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line py-4">
               <div className="min-w-0 flex-[1_1_16rem]">
-                <p className="text-sm font-semibold text-ink">Take it back</p>
-                <p className="text-sm text-muted">Removes what this installation put on the servers, and nothing else. All data in the new cluster is lost.</p>
+                <p className="text-sm font-semibold text-ink">{text.back}</p>
+                <p className="text-sm text-muted">{text.backNote}</p>
               </div>
-              <Button variant="danger" onClick={() => setAsking(true)}>
-                Take it back
+              <Button variant={setup.leaving ? "secondary" : "danger"} onClick={() => setAsking(true)}>
+                {text.back}
               </Button>
             </li>
           </ul>

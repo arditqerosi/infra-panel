@@ -1,16 +1,41 @@
-import { Card, Pagination } from "@/components";
+import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { useService } from "@/di";
+import { ClusterService } from "@/services/cluster.service";
+import { Button, Card, Pagination } from "@/components";
+import { AddServersModal } from "@/pages/cluster/servers/AddServersModal";
+import { RemoveServerModal } from "@/pages/cluster/servers/RemoveServerModal";
 import { SearchInput } from "@/components/SearchInput";
-import { SectionTitle, StatusBadge } from "@/components/infra/bits";
+import { Notice, SectionTitle, StatusBadge } from "@/components/infra/bits";
 import { NodeCard } from "@/components/infra/NodeCard";
 import { WorkloadShapes } from "@/components/infra/WorkloadShapes";
 import { formatAge } from "@/lib/format";
 import { usePaged } from "@/lib/usePaged";
 import { useCluster } from "@/pages/cluster/ClusterLayout";
+import type { ClusterSetup, NodeInfo } from "@/types";
 
 export function OverviewTab() {
   const { cluster, live } = useCluster();
   const snapshot = live.snapshot!;
   const metrics = live.metrics;
+  const clusterService = useService(ClusterService);
+  const navigate = useNavigate();
+  /** Only when this app made the cluster. */
+  const [setup, setSetup] = useState<ClusterSetup | null>(null);
+  const [change, setChange] = useState<ClusterSetup | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [removing, setRemoving] = useState<NodeInfo | null>(null);
+
+  // Without it the servers can only be looked at, which needs no message.
+  useEffect(() => {
+    Promise.all([clusterService.clusterSetup(cluster.id), clusterService.unfinishedClusters()])
+      .then(([made, unfinished]) => {
+        setSetup(made);
+        setChange(unfinished.find(({ adds_to }) => adds_to === cluster.id) ?? null);
+      })
+      .catch(() => setSetup(null));
+  }, [cluster.id]);
+  const canChange = setup !== null && change === null && !cluster.read_only;
 
   const counts: Record<string, number> = {};
   for (const workload of snapshot.workloads) counts[workload.status] = (counts[workload.status] ?? 0) + 1;
@@ -44,7 +69,28 @@ export function OverviewTab() {
       </Card>
 
       <div>
-        <SectionTitle>Nodes</SectionTitle>
+        <SectionTitle
+          right={
+            canChange && (
+              <Button size="sm" onClick={() => setAdding(true)}>
+                Add a server
+              </Button>
+            )
+          }
+        >
+          Nodes
+        </SectionTitle>
+        {change && (
+          <div className="mb-6 flex flex-wrap items-center gap-3">
+            <Notice kind={change.status === "running" ? "info" : "warning"}>
+              {change.leaving ? "A server is being removed" : "Servers are being added"}
+              {change.status === "running" ? "." : ", and it is not finished."}
+            </Notice>
+            <Button size="sm" variant="secondary" onClick={() => navigate(`/clusters/setup/${change.id}`)}>
+              Open
+            </Button>
+          </div>
+        )}
         <div className="grid gap-x-10 gap-y-8 xl:grid-cols-2">
           {snapshot.nodes.map((node) => (
             <NodeCard
@@ -53,6 +99,7 @@ export function OverviewTab() {
               node={node}
               usage={metrics?.nodes.find((n) => n.name === node.name)}
               canWrite={!cluster.read_only}
+              onRemove={canChange ? () => setRemoving(node) : undefined}
             />
           ))}
         </div>
@@ -84,6 +131,8 @@ export function OverviewTab() {
         )}
         <Pagination {...warningPages.pager} />
       </Card>
+      {adding && setup && <AddServersModal setup={setup} onClose={() => setAdding(false)} />}
+      {removing && <RemoveServerModal clusterId={cluster.id} node={removing} nodes={snapshot.nodes} onClose={() => setRemoving(null)} />}
     </div>
   );
 }

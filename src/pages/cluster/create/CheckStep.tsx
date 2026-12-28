@@ -6,9 +6,10 @@ import { FindingList } from "@/components/FindingList";
 import { Loading } from "@/components/Loading";
 import { EnvironmentTag, Notice, SectionTitle, td, th } from "@/components/infra/bits";
 import { formatBytes } from "@/lib/format";
+import { CheckResult, CopyLines, count } from "@/components/infra/CheckResult";
 import { CreateSteps } from "@/pages/cluster/create/CreateSteps";
 import type { NewCluster } from "@/pages/cluster/create/CreateClusterPage";
-import type { CheckedServer, ChosenServer, ClusterCheck, SecurityFinding } from "@/types";
+import type { CheckedServer, ChosenServer, ClusterCheck } from "@/types";
 
 interface Props {
   cluster: NewCluster;
@@ -16,35 +17,6 @@ interface Props {
   onLeaveOut: (serverId: string) => void;
   onContinue: (check: ClusterCheck) => void;
   onBack: () => void;
-}
-
-const count = (findings: SecurityFinding[], level: SecurityFinding["level"]) => findings.filter((f) => f.level === level).length;
-
-function Result({ findings }: { findings: SecurityFinding[] }) {
-  const problems = count(findings, "bad");
-  const warnings = count(findings, "warning");
-  const [text, look] =
-    problems > 0
-      ? [`${problems} problem${problems === 1 ? "" : "s"}`, "bg-badbg text-badink"]
-      : warnings > 0
-        ? [`${warnings} warning${warnings === 1 ? "" : "s"}`, "bg-warnbg text-warnink"]
-        : ["Fine", "bg-finebg text-fineink"];
-  return <span className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ${look}`}>{text}</span>;
-}
-
-/** Commands to run on the server, all at once. */
-function CopyLines({ finding }: { finding: SecurityFinding }) {
-  const [copied, setCopied] = useState(false);
-  if (!finding.items.some((item) => item.startsWith("sudo "))) return null;
-  return (
-    <Button
-      size="sm"
-      variant="secondary"
-      onClick={() => navigator.clipboard.writeText(finding.items.join("\n")).then(() => setCopied(true)).catch(() => setCopied(false))}
-    >
-      {copied ? "Copied" : "Copy the lines"}
-    </Button>
-  );
 }
 
 function networkText({ network, servers, slowest_ms }: ClusterCheck): string {
@@ -131,7 +103,7 @@ export function CheckStep({ cluster, chosen, onLeaveOut, onContinue, onBack }: P
                       <td className={td}>{formatBytes(server.free_disk)}</td>
                       <td className={td}>{server.address ?? "–"}</td>
                       <td className={td}>
-                        <Result findings={server.findings} />
+                        <CheckResult findings={server.findings} />
                       </td>
                     </tr>
                   ))}

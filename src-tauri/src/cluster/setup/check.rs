@@ -2,6 +2,7 @@
 //! changed on them.
 
 use crate::cluster::setup::firewall::Firewall;
+use crate::cluster::setup::repository::ClusterSetup;
 use crate::cluster::setup::network::{self, Addresses, Kind, Net, Network, Port, Role, CLUSTER_PORTS, PODS, SERVICES};
 use crate::db::DbPool;
 use crate::error::CmdResult;
@@ -344,6 +345,12 @@ async fn look(server: &Server) -> Result<(SshSession, Facts), String> {
 }
 
 pub async fn check(chosen: Vec<(Server, Role)>) -> ClusterCheck {
+    check_with(chosen, None).await
+}
+
+/// `cluster`: the finished cluster that some of the chosen servers are a part of already.
+async fn check_with(chosen: Vec<(Server, Role)>, cluster: Option<&ClusterSetup>) -> ClusterCheck {
+    let member = |id: &str| cluster.and_then(|c| c.nodes.iter().find(|n| n.server_id == id));
     let looked = join_all(chosen.iter().map(|(server, _)| look(server))).await;
     let mut result: Vec<CheckedServer> = Vec::new();
     let (mut sessions, mut candidates, mut places) = (Vec::new(), Vec::new(), Vec::new());
@@ -362,7 +369,9 @@ pub async fn check(chosen: Vec<(Server, Role)>) -> ClusterCheck {
         match looked {
             Err(error) => checked.findings.push(finding(Level::Bad, "The app cannot look at it", error, vec![])),
             Ok((session, facts)) => {
-                checked.findings = judge_server(&facts, *role, &server.username);
+                if member(&server.id).is_none() {
+                    checked.findings = judge_server(&facts, *role, &server.username);
+                }
                 checked.system = Some(facts.system.clone());
                 checked.cores = Some(facts.cores);
                 checked.memory = Some(facts.memory);
@@ -377,7 +386,13 @@ pub async fn check(chosen: Vec<(Server, Role)>) -> ClusterCheck {
 
     let (mut kind, mut slowest_ms, mut findings) = (None, None, Vec::new());
     if candidates.len() > 1 {
-        let addresses = network::addresses(&candidates.iter().map(|c| c.facts.networks.clone()).collect::<Vec<_>>());
+        let mut addresses = network::addresses(&candidates.iter().map(|c| c.facts.networks.clone()).collect::<Vec<_>>());
+        for (its, place) in addresses.iter_mut().zip(&places) {
+            // The cluster has settled on these.
+            if let (Some(cluster), Some(node)) = (cluster, member(&chosen[*place].0.id)) {
+                its.settle(cluster.network, node.address.parse().ok());
+            }
+        }
         let targets = |me: usize| {
             let others = addresses.iter().zip(&places).enumerate().filter(move |(i, _)| *i != me);
             others.flat_map(|(_, (its, place))| its.all().map(|a| (a, chosen[*place].0.port as u16))).collect::<Vec<_>>()
@@ -395,7 +410,12 @@ pub async fn check(chosen: Vec<(Server, Role)>) -> ClusterCheck {
             }
         }
         let roles: Vec<Role> = candidates.iter().map(|c| c.role).collect();
-        let network = network::judge(&roles, &addresses, &probes);
+        let mut network = match cluster {
+            Some(cluster) => network::judge_kind(cluster.network, &roles, &addresses, &probes),
+            None => network::judge(&roles, &addresses, &probes),
+        };
+        // Their own firewall still keeps the new ones out. It is opened before those join.
+        network.blocked.retain(|blocked| member(&chosen[places[blocked.to]].0.id).is_none());
         let (each, all) = judge_together(&candidates, &addresses, &network);
         for ((place, more), its) in places.iter().zip(each).zip(&addresses) {
             result[*place].findings.extend(more);
@@ -425,6 +445,27 @@ pub async fn check_chosen(pool: &DbPool, chosen: &[ChosenServer]) -> Result<Clus
         servers.push((service::find(pool, &choice.server_id).await?, choice.role));
     }
     Ok(check(servers).await)
+}
+
+/// The cluster as it would be with these servers too. `chosen`: only the new ones.
+pub async fn check_addition(pool: &DbPool, cluster: &ClusterSetup, chosen: &[ChosenServer]) -> Result<ClusterCheck, String> {
+    let members: Vec<ChosenServer> = cluster.nodes.iter().map(|n| ChosenServer { server_id: n.server_id.clone(), role: n.role }).collect();
+    if chosen.is_empty() {
+        return Err("Choose a server to add.".to_string());
+    }
+    if let Some(twice) = cluster.nodes.iter().find(|n| chosen.iter().any(|c| c.server_id == n.server_id)) {
+        return Err(format!("{} already belongs to this cluster.", twice.name));
+    }
+    let all: Vec<ChosenServer> = members.iter().chain(chosen).cloned().collect();
+    // Workers never change how many control servers may die.
+    if chosen.iter().any(|c| c.role == Role::Control) {
+        check_choice(&all)?;
+    }
+    let mut servers = Vec::new();
+    for choice in &all {
+        servers.push((service::find(pool, &choice.server_id).await?, choice.role));
+    }
+    Ok(check_with(servers, Some(cluster)).await)
 }
 
 #[tauri::command]

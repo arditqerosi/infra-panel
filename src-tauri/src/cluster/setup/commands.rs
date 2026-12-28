@@ -1,11 +1,14 @@
 use crate::audit;
-use crate::cluster::setup::check::{self, ChosenServer};
+use crate::cluster::setup::check::{self, CheckedServer, ChosenServer, ClusterCheck};
 use crate::cluster::setup::config::{firewall_table, k3s_config, HIDDEN_TOKEN, K3S_VERSION};
 use crate::cluster::setup::install::Installation;
 use crate::cluster::setup::network::{Kind, Role};
 use crate::cluster::setup::repository::{self, ClusterSetup, NodeState, SetupNode, Status};
+use crate::cluster::service::{ClusterConn, SharedClusterManager};
 use crate::db::DbPool;
 use crate::error::CmdResult;
+use crate::k8s::nodes::DrainPlan;
+use crate::k8s::volumes::LocalVolume;
 use crate::notify;
 use crate::secrets;
 use crate::server::{service, upkeep};
@@ -127,6 +130,20 @@ async fn nothing_in_the_way(pool: &DbPool, servers: &[String]) -> Result<(), Str
     Ok(())
 }
 
+fn new_node(server: CheckedServer) -> Result<SetupNode, String> {
+    Ok(SetupNode {
+        address: server.address.ok_or_else(|| format!("{} has no usable address", server.name))?,
+        server_id: server.server_id,
+        name: server.name,
+        role: server.role,
+        state: NodeState::Waiting,
+        detail: String::new(),
+        started: false,
+        was_ready: false,
+        member: false,
+    })
+}
+
 /// Starts to create it, and returns its id. The servers are checked once more: what the screen
 /// showed can be old.
 #[tauri::command]
@@ -147,19 +164,7 @@ pub async fn create_cluster(app: AppHandle, pool: State<'_, DbPool>, data: NewCl
     if !checked.ready {
         return Err("A server changed since the check, and cannot be used now. Go back and check again.".to_string());
     }
-    let mut nodes = Vec::new();
-    for server in checked.servers {
-        nodes.push(SetupNode {
-            address: server.address.ok_or_else(|| format!("{} has no usable address", server.name))?,
-            server_id: server.server_id,
-            name: server.name,
-            role: server.role,
-            state: NodeState::Waiting,
-            detail: String::new(),
-            started: false,
-            was_ready: false,
-        });
-    }
+    let mut nodes = checked.servers.into_iter().map(new_node).collect::<Result<Vec<_>, _>>()?;
     nodes.sort_by_key(|node| node.role == Role::Worker);
     let setup = ClusterSetup {
         id: id.clone(),
@@ -171,6 +176,8 @@ pub async fn create_cluster(app: AppHandle, pool: State<'_, DbPool>, data: NewCl
         doing: String::new(),
         log: String::new(),
         created_at: chrono::Utc::now().to_rfc3339(),
+        adds_to: None,
+        leaving: false,
         nodes,
     };
     // Without a place for the token, the cluster could never grow or be restored from here.
@@ -184,17 +191,158 @@ pub async fn create_cluster(app: AppHandle, pool: State<'_, DbPool>, data: NewCl
     Ok(id)
 }
 
+/// The finished cluster, when the app made it and nothing else changes its servers now.
+async fn changeable(pool: &DbPool, id: &str) -> Result<ClusterSetup, String> {
+    crate::cluster::service::ensure_writable(&crate::cluster::repository::find(pool, id).await?)?;
+    let setup = repository::find(pool, id).await?.filter(|setup| setup.status == Status::Done);
+    let setup = setup.ok_or("This app did not create this cluster, so it cannot add or remove its servers.")?;
+    if repository::change_of(pool, id).await?.is_some() {
+        return Err("The servers of this cluster are being changed already. Finish that first.".to_string());
+    }
+    Ok(setup)
+}
+
+/// A change of the servers of a finished cluster, with a record of its own.
+fn change_record(cluster: ClusterSetup, nodes: Vec<SetupNode>, leaving: bool) -> ClusterSetup {
+    ClusterSetup {
+        id: uuid::Uuid::new_v4().to_string(),
+        adds_to: Some(cluster.id),
+        leaving,
+        status: Status::Running,
+        message: None,
+        doing: String::new(),
+        log: String::new(),
+        created_at: chrono::Utc::now().to_rfc3339(),
+        nodes,
+        name: cluster.name,
+        environment: cluster.environment,
+        network: cluster.network,
+    }
+}
+
+async fn start_change(app: AppHandle, pool: &DbPool, setup: ClusterSetup) -> Result<String, String> {
+    let servers: Vec<String> = setup.nodes.iter().map(|n| n.server_id.clone()).collect();
+    nothing_in_the_way(pool, &servers).await?;
+    let claim = Claim::new(&setup.id, servers)?;
+    repository::save(pool, &setup).await?;
+    let id = setup.id.clone();
+    work(app, pool.clone(), setup, claim, false);
+    Ok(id)
+}
+
+/// `chosen`: only the new servers. The answer lists those of the cluster too.
+#[tauri::command]
+pub async fn check_added_servers(pool: State<'_, DbPool>, cluster_id: String, chosen: Vec<ChosenServer>) -> CmdResult<ClusterCheck> {
+    let cluster = changeable(pool.inner(), &cluster_id).await?;
+    check::check_addition(pool.inner(), &cluster, &chosen).await
+}
+
+/// Returns the id of the change; it is followed like the making of a cluster.
+#[tauri::command]
+pub async fn add_cluster_servers(app: AppHandle, pool: State<'_, DbPool>, cluster_id: String, chosen: Vec<ChosenServer>) -> CmdResult<String> {
+    let pool = pool.inner();
+    let cluster = changeable(pool, &cluster_id).await?;
+    let checked = check::check_addition(pool, &cluster, &chosen).await?;
+    if !checked.ready {
+        return Err("A server changed since the check, and cannot be used now. Check again.".to_string());
+    }
+    let mut nodes = cluster.nodes.clone();
+    nodes.iter_mut().for_each(|node| node.member = true);
+    for server in checked.servers.into_iter().filter(|s| chosen.iter().any(|c| c.server_id == s.server_id)) {
+        nodes.push(new_node(server)?);
+    }
+    start_change(app, pool, change_record(cluster, nodes, false)).await
+}
+
+#[derive(Debug, Serialize)]
+pub struct RemovalPlan {
+    pub server: String,
+    pub role: Role,
+    /// Why it cannot leave.
+    pub refused: Option<String>,
+    pub warning: Option<String>,
+    pub drain: DrainPlan,
+    /// Volumes that are only on this server. They are deleted with it.
+    pub volumes: Vec<LocalVolume>,
+}
+
+/// `ready`: how many of the control servers that stay answer now.
+fn refusal(node: &SetupNode, first: bool, staying: usize, ready: usize, other_nodes: usize) -> Option<String> {
+    if first {
+        return Some(format!("{} is the first control server: the others and this app reach the cluster through it. The app cannot move that to another server yet.", node.name));
+    }
+    if node.role == Role::Control && ready <= staying / 2 {
+        return Some(format!("Only {ready} of the other {staying} control servers answer. Without {} the cluster would lose its majority and stop.", node.name));
+    }
+    (other_nodes == 0).then(|| "No other server takes apps, so everything here would stop.".to_string())
+}
+
+fn weaker(node: &SetupNode, staying: usize) -> Option<String> {
+    if node.role == Role::Worker {
+        return None;
+    }
+    match staying {
+        1 => Some("One control server stays. When it dies, the cluster can no longer be managed.".to_string()),
+        n if n > 0 && n % 2 == 0 => Some(format!("{n} control servers stay. That survives no more than {} would, so add a replacement soon.", n - 1)),
+        _ => None,
+    }
+}
+
+pub(super) async fn removal(conn: &ClusterConn, cluster: &ClusterSetup, node: &str) -> Result<(usize, RemovalPlan), String> {
+    let nodes = crate::k8s::nodes::list(&conn.client).await?;
+    let address = nodes.iter().find(|n| n.name == node).map(|n| n.address.clone()).ok_or("This node is no longer in the cluster")?;
+    let i = cluster.nodes.iter().position(|n| n.address == address).ok_or("This node was not added by the app, so the app cannot remove it.")?;
+    let leaving = &cluster.nodes[i];
+    let staying: Vec<&SetupNode> = cluster.nodes.iter().enumerate().filter(|(j, n)| *j != i && n.role == Role::Control).map(|(_, n)| n).collect();
+    let ready = staying.iter().filter(|s| nodes.iter().any(|n| n.address == s.address && n.ready)).count();
+    let drain = crate::k8s::nodes::plan(&conn.client_once, node).await?;
+    let plan = RemovalPlan {
+        server: leaving.name.clone(),
+        role: leaving.role,
+        refused: refusal(leaving, i == 0, staying.len(), ready, drain.other_nodes),
+        warning: weaker(leaving, staying.len()),
+        drain,
+        volumes: crate::k8s::volumes::only_on(&conn.client, node).await?,
+    };
+    Ok((i, plan))
+}
+
+/// What removing this node means. It changes nothing.
+#[tauri::command]
+pub async fn plan_server_removal(pool: State<'_, DbPool>, clusters: State<'_, SharedClusterManager>, cluster_id: String, node: String) -> CmdResult<RemovalPlan> {
+    let cluster = changeable(pool.inner(), &cluster_id).await?;
+    removal(&*clusters.get(pool.inner(), &cluster_id).await?, &cluster, &node).await.map(|(_, plan)| plan)
+}
+
+/// `typed`: the name of the server, as the person typed it. Returns the id of the change.
+#[tauri::command]
+pub async fn remove_cluster_server(app: AppHandle, pool: State<'_, DbPool>, clusters: State<'_, SharedClusterManager>, cluster_id: String, node: String, typed: String) -> CmdResult<String> {
+    let pool = pool.inner();
+    let cluster = changeable(pool, &cluster_id).await?;
+    let (i, plan) = removal(&*clusters.get(pool, &cluster_id).await?, &cluster, &node).await?;
+    if let Some(why) = plan.refused {
+        return Err(why);
+    }
+    if typed.trim() != plan.server {
+        return Err("Type the name of the server to confirm".to_string());
+    }
+    let mut nodes = cluster.nodes.clone();
+    nodes.iter_mut().enumerate().for_each(|(j, node)| node.member = j != i);
+    start_change(app, pool, change_record(cluster, nodes, true)).await
+}
+
 /// Creates it, or takes it back, in the background.
 fn work(app: AppHandle, pool: DbPool, setup: ClusterSetup, claim: Claim, take_back: bool) {
     tauri::async_runtime::spawn(async move {
         let (id, name) = (setup.id.clone(), setup.name.clone());
+        let (cluster_id, changes, leaving) = (setup.cluster_id().to_string(), setup.adds_to.is_some(), setup.leaving);
         let teller = app.clone();
         let tell = Box::new(move |setup: &ClusterSetup| {
             let _ = teller.emit("cluster-setup", setup);
         });
         let result = async {
-            let token = secrets::get_string(&token_account(&id))?.ok_or("The key to join this cluster is no longer in the keychain. It can only be taken back.");
-            let token = if take_back { token.unwrap_or_else(|_| new_token()) } else { token? };
+            let token = secrets::get_string(&token_account(&cluster_id))?.ok_or("The key to join this cluster is no longer in the keychain. It can only be taken back.");
+            let token = if take_back || leaving { token.unwrap_or_else(|_| new_token()) } else { token? };
             let installation = Installation::open(pool.clone(), setup.clone(), token, claim.stop.clone(), tell).await?;
             if take_back { installation.take_back().await } else { installation.run().await }
         }
@@ -210,15 +358,18 @@ fn work(app: AppHandle, pool: DbPool, setup: ClusterSetup, claim: Claim, take_ba
                 }
             }
         }
-        if take_back && result.is_ok() {
+        if take_back && !changes && result.is_ok() {
             let _ = secrets::delete(&token_account(&id));
         }
-        let (action, done, failed) = if take_back {
-            ("take-back-cluster", "The servers are as before.", "could not be taken back completely")
-        } else {
-            ("create-cluster", "The cluster is ready.", "stopped before it was ready")
+        let (action, done, failed) = match (changes, leaving, take_back) {
+            (false, _, true) => ("take-back-cluster", "The cluster was removed from its servers.", "could not be taken back completely"),
+            (false, _, false) => ("create-cluster", "The cluster is ready.", "stopped before it was ready"),
+            (true, false, false) => ("add-servers", "The new servers are ready.", "did not get all new servers"),
+            (true, false, true) => ("take-back-servers", "The new servers were removed again.", "could not remove the new servers completely"),
+            (true, true, false) => ("remove-server", "The server was removed.", "still has the server that should leave"),
+            (true, true, true) => ("keep-server", "The server stays.", "could not keep the server"),
         };
-        audit::record(&pool, "cluster", &id, action, &name, None, &result).await;
+        audit::record(&pool, "cluster", &cluster_id, action, &name, None, &result).await;
         drop(claim);
         match &result {
             Ok(()) => notify::send(&app, &name, done),

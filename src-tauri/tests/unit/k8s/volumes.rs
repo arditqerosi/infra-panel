@@ -75,3 +75,24 @@ async fn the_forecast_uses_what_was_recorded() {
     let kept: Vec<(String, f64)> = sqlx::query_as("SELECT claim, used FROM volume_metrics WHERE claim <> 'data'").fetch_all(&pool).await.unwrap();
     assert_eq!(kept, vec![("new".to_string(), 75.0)]);
 }
+
+#[test]
+fn finds_the_volumes_that_only_one_node_has() {
+    let volume = |hosts: &[&str]| -> PersistentVolume {
+        serde_json::from_value(serde_json::json!({
+            "metadata": { "name": "pvc-1" },
+            "spec": {
+                "capacity": { "storage": "1Gi" },
+                "claimRef": { "namespace": "data", "name": "kafka-1" },
+                "local": { "path": "/x" },
+                "nodeAffinity": { "required": { "nodeSelectorTerms": [{ "matchExpressions": [{ "key": "kubernetes.io/hostname", "operator": "In", "values": hosts }] }] } }
+            }
+        }))
+        .unwrap()
+    };
+    assert!(bound_to(&volume(&["a"]), "a"));
+    assert!(!bound_to(&volume(&["b"]), "a"));
+    assert!(!bound_to(&volume(&["a", "b"]), "a"), "another node has it too");
+    assert!(!bound_to(&PersistentVolume::default(), "a"));
+    assert_eq!(local(&volume(&["a"])), LocalVolume { claim: "data/kafka-1".into(), size: Some(1 << 30) });
+}
