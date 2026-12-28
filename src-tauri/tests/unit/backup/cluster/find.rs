@@ -30,7 +30,27 @@ fn a_volume_that_nothing_speaks_for_is_named() {
         (claim("pg"), BTreeSet::from([source("db", "exporter"), source("db", "postgres")])),
     ]);
     let told = BTreeSet::from([source("db", "postgres")]);
-    assert_eq!(left_out(&mounts, &told), ["shop.store: volume files has no database that this app knows"]);
+    assert_eq!(left_out(&mounts, &told), ["shop.store: volume files has no database or file store that this app knows"]);
+}
+
+#[test]
+fn a_workload_that_is_down_is_named() {
+    let one = |name: &str, namespace: &str, claim: bool, phase: &str, ready: bool| {
+        let volume = if claim { json!({ "name": "data", "persistentVolumeClaim": { "claimName": name } }) } else { json!({ "name": "data", "emptyDir": {} }) };
+        pod(json!({ "metadata": { "name": format!("{name}-{ready}"), "namespace": namespace, "ownerReferences": [{ "apiVersion": "v1", "kind": "StatefulSet", "name": name, "uid": "u" }] },
+            "spec": { "volumes": [volume], "containers": [{ "name": "main", "volumeMounts": [{ "name": "data", "mountPath": "/data" }] }] },
+            "status": { "phase": phase, "containerStatuses": [{ "name": "main", "ready": ready, "restartCount": 0, "image": "", "imageID": "" }] } }))
+    };
+    let pods = [
+        one("down", "shop", true, "Running", false),
+        one("starting", "shop", true, "Pending", false),
+        one("half", "shop", true, "Running", false),
+        one("half", "shop", true, "Running", true),
+        one("web", "shop", false, "Running", false),
+        one("job", "shop", true, "Succeeded", false),
+        one("own", SYSTEM[0], true, "Running", false),
+    ];
+    assert_eq!(not_ready(&pods), ["down", "starting"].map(|name| format!("shop.{name}: it is not ready, so this app could not look into it")));
 }
 
 #[test]

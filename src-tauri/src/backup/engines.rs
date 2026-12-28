@@ -16,6 +16,8 @@ pub enum Kind {
     Sqlite,
     Mssql,
     Oracle,
+    /// Files, not a database. Read and written by `cluster::files`, not by a script.
+    Seaweedfs,
 }
 
 pub struct Engine {
@@ -48,11 +50,12 @@ impl Kind {
             Kind::Sqlite => &SQLITE,
             Kind::Mssql => &MSSQL,
             Kind::Oracle => &ORACLE,
+            Kind::Seaweedfs => &SEAWEEDFS,
         }
     }
 }
 
-pub const ALL: [Kind; 7] = [Kind::Postgres, Kind::Mysql, Kind::Mongo, Kind::Redis, Kind::Sqlite, Kind::Mssql, Kind::Oracle];
+pub const ALL: [Kind; 8] = [Kind::Postgres, Kind::Mysql, Kind::Mongo, Kind::Redis, Kind::Sqlite, Kind::Mssql, Kind::Oracle, Kind::Seaweedfs];
 
 /// By the names of the variables in a container. SQLite is a file and has no such mark.
 pub fn of_variables<'a>(names: impl Iterator<Item = &'a str>) -> Option<Kind> {
@@ -370,6 +373,19 @@ pump impdp "schemas=\"$owner\"" || exit 1
 [ ! -s "$work/grants" ] || sql "$(cat "$work/grants")" >/dev/null"#,
     all_or_nothing: false,
 };
+
+/// No marks and no scripts: only `cluster::files` finds and handles it.
+const SEAWEEDFS: Engine = Engine {
+    extension: "tar.gz",
+    marks: &[],
+    login: "",
+    list: NOT_BY_SCRIPT,
+    dump: NOT_BY_SCRIPT,
+    check: NOT_BY_SCRIPT,
+    restore: NOT_BY_SCRIPT,
+    all_or_nothing: false,
+};
+const NOT_BY_SCRIPT: &str = "echo 'File stores are only backed up in a cluster' >&2; exit 1";
 
 #[cfg(test)]
 #[path = "../../tests/unit/backup/engines.rs"]

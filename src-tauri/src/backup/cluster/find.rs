@@ -1,6 +1,7 @@
-//! Finds the databases in the running pods, and names what is not covered.
+//! Finds the databases and file stores in the running pods, and names what is not covered.
 
 use super::exec::ask;
+use super::files;
 use crate::backup::engines::{self, Kind};
 use crate::backup::service::{self, checked, Database, Found};
 use crate::error::map_err;
@@ -84,14 +85,37 @@ fn claims<'a>(pod: &'a Pod, container: &'a Container) -> impl Iterator<Item = &'
 fn left_out(mounts: &BTreeMap<(String, String), BTreeSet<Source>>, told: &BTreeSet<Source>) -> Vec<String> {
     let silent = mounts.iter().filter(|(_, sources)| sources.is_disjoint(told));
     silent
-        .filter_map(|((_, claim), sources)| Some(format!("{}: volume {claim} has no database that this app knows", sources.first()?.0)))
+        .filter_map(|((_, claim), sources)| Some(format!("{}: volume {claim} has no database or file store that this app knows", sources.first()?.0)))
         .collect()
+}
+
+/// Workloads with a volume of which no pod is ready. They cannot be read now, and without this a
+/// database that is down would be missing from a backup that says it worked.
+fn not_ready(pods: &[Pod]) -> Vec<String> {
+    let service = |pod: &Pod| format!("{}.{}", pod.metadata.namespace.clone().unwrap_or_default(), workload(pod));
+    let ready: BTreeSet<String> = pods.iter().filter(|pod| pod_status(pod).1).map(service).collect();
+    let over = |pod: &Pod| pod.status.as_ref().and_then(|s| s.phase.as_deref()).is_some_and(|phase| matches!(phase, "Succeeded" | "Failed"));
+    let system = |pod: &Pod| pod.metadata.namespace.as_deref().is_some_and(|name| SYSTEM.contains(&name));
+    let keeps = |pod: &Pod| pod.spec.iter().flat_map(|spec| &spec.containers).any(|container| claims(pod, container).next().is_some());
+    let waiting = pods.iter().filter(|pod| !over(pod) && !system(pod) && keeps(pod)).map(service);
+    waiting.filter(|name| !ready.contains(name)).map(|name| format!("{name}: it is not ready, so this app could not look into it")).collect()
 }
 
 /// Which of the variables that tell the engine are set in the container. Never their values.
 fn marks_script() -> String {
     let names: Vec<&str> = engines::ALL.iter().flat_map(|kind| kind.engine().marks()).copied().collect();
-    format!("for v in {}; do eval \"[ -n \\\"\\${{$v+x}}\\\" ]\" && echo $v; done; true", names.join(" "))
+    format!("for v in {1}; do eval \"[ -n \\\"\\${{$v+x}}\\\" ]\" && echo $v; done; command -v {0} >/dev/null && echo {0}; true", files::PROGRAM, names.join(" "))
+}
+
+/// Each bucket is one target. A part of the store that has no filer is named by its volume.
+async fn look_into_files(client: &Client, first: &Target) -> Look {
+    let service = &first.database.service;
+    let (buckets, not_covered) = match files::look(client, first).await {
+        Ok(found) => found.unwrap_or_default(),
+        Err(e) => return Look { failed: vec![format!("{service}: {e}")], ..Look::default() },
+    };
+    let target = |name: String| Target { database: Database { name, kind: Kind::Seaweedfs, ..first.database.clone() }, ..first.clone() };
+    Look { targets: buckets.into_iter().map(target).collect(), not_covered, ..Look::default() }
 }
 
 /// The copies of one container of a workload. One of them is enough, best the one that can be
@@ -111,6 +135,9 @@ async fn look_into(client: &Client, copies: Vec<(Target, String)>) -> Look {
             return look;
         }
     };
+    if marks.split_whitespace().any(|mark| mark == files::PROGRAM) {
+        return look_into_files(client, first).await;
+    }
     let known = engines::of_variables(marks.split_whitespace());
     let kind = known.unwrap_or(Kind::Sqlite);
     let mut error = None;
@@ -207,6 +234,7 @@ pub async fn find(client: &Client, namespaces: Option<&[String]>) -> Result<Look
         }
     }
     look.not_covered.extend(left_out(&mounts, &told));
+    look.not_covered.extend(not_ready(&pods));
     look.not_covered.sort();
     look.not_covered.dedup();
     Ok(look)

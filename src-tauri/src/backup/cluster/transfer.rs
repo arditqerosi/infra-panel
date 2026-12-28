@@ -1,8 +1,10 @@
 //! Makes backups and puts them back.
 
 use super::exec::{TRANSFER, exec};
+use super::files;
 use super::find::{Look, Target, find};
 use crate::backup::copies::{part, private_file, too_many, Place};
+use crate::backup::engines::Kind;
 use crate::backup::service::{self, relative, Database, Reason, KEEP};
 use crate::cluster::model::Cluster;
 use crate::error::map_err;
@@ -23,6 +25,10 @@ pub async fn dump(client: &Client, root: &Path, cluster_id: &str, target: &Targe
     let half = part(&path);
     let made = async {
         let mut file = private_file(&half).await.map_err(map_err)?;
+        if database.kind == Kind::Seaweedfs {
+            files::dump(client, target, file.into_std().await).await?;
+            return tokio::fs::rename(&half, &path).await.map_err(map_err);
+        }
         let script = format!("sh -c {} sh \"$1\" && printf '%s' {}", shell_quote(&database.kind.engine().dump()), shell_quote(&String::from_utf8_lossy(END)));
         exec(client, target, &script, None, &mut file, TRANSFER).await?;
         file.flush().await.map_err(map_err)?;
@@ -108,7 +114,7 @@ fn volume_backup(claim: &str, results: &[(Vec<String>, Result<String, String>)])
     let problem = if !failed.is_empty() {
         Some(failed.join("\n"))
     } else {
-        databases.is_empty().then(|| "No database on it that this app backs up from here. Copy what you need yourself.".to_string())
+        databases.is_empty().then(|| "No database or file store on it that this app backs up from here. Copy what you need yourself.".to_string())
     };
     VolumeBackup { claim: claim.to_string(), databases, problem }
 }
@@ -117,6 +123,21 @@ async fn feed(client: &Client, path: &Path, target: &Target, script: &str) -> Re
     let mut file = tokio::fs::File::open(path).await.map_err(|e| format!("{}: {e}", path.display()))?;
     let length = file.metadata().await.map_err(map_err)?.len();
     exec(client, target, script, Some((length, &mut file)), &mut tokio::io::sink(), TRANSFER).await
+}
+
+/// Whether the backup is whole, and can go into this database.
+async fn check(client: &Client, path: &Path, target: &Target) -> Result<(), String> {
+    match target.database.kind {
+        Kind::Seaweedfs => files::check(path.to_path_buf()).await,
+        kind => feed(client, path, target, &kind.engine().check()).await,
+    }
+}
+
+async fn load(client: &Client, path: &Path, target: &Target) -> Result<(), String> {
+    match target.database.kind {
+        Kind::Seaweedfs => files::restore(client, target, path.to_path_buf()).await,
+        kind => feed(client, path, target, &kind.engine().restore()).await,
+    }
 }
 
 /// Puts a database back to a backup. What it holds now is backed up first; returns that file.
@@ -132,9 +153,9 @@ pub async fn restore(client: &Client, root: &Path, cluster: &Cluster, service: &
     if !file.ends_with(&format!(".{}", engine.extension)) {
         return Err("The backup is of another kind of database".to_string());
     }
-    feed(client, &path, target, &engine.check()).await.map_err(service::nothing_changed)?;
+    check(client, &path, target).await.map_err(service::nothing_changed)?;
     let before = dump(client, root, &cluster.id, target, Reason::BeforeRestore).await?;
-    let Err(error) = feed(client, &path, target, &engine.restore()).await else {
+    let Err(error) = load(client, &path, target).await else {
         // Not earlier: the backup being restored may be one of the oldest.
         thin_out(&Place::Local(root.to_path_buf()), &cluster.id).await;
         return Ok(before);
@@ -143,7 +164,7 @@ pub async fn restore(client: &Client, root: &Path, cluster: &Cluster, service: &
         return Err(service::nothing_changed(error));
     }
     let path = root.join(relative(&cluster.id, service, name, &before)?);
-    Err(service::put_back(name, &before, error, feed(client, &path, target, &engine.restore()).await))
+    Err(service::put_back(name, &before, error, load(client, &path, target).await))
 }
 
 #[cfg(test)]

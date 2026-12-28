@@ -42,7 +42,7 @@ export function BackUpVolumes({ clusterId, claims, onBusy }: Props) {
   return (
     <>
       <div className="flex items-center justify-between gap-4">
-        <p className="text-sm text-muted">Saves the databases on it to this computer. What the apps write after that is not in the backup.</p>
+        <p className="text-sm text-muted">Saves the databases and stored files on it to this computer. What the apps write after that is not in the backup.</p>
         <Button size="sm" variant="secondary" className="shrink-0" loading={busy} onClick={backUp}>
           {backups ? "Back up again" : "Back up first"}
         </Button>

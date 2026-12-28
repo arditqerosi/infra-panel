@@ -48,7 +48,7 @@ export function BackupTable({ backups, busy, kept, readOnly, onDownload, onResto
       <table className="w-full">
         <thead>
           <tr>
-            <th className={th}>Database</th>
+            <th className={th}>Name</th>
             <th className={th}>Made</th>
             <th className={th}>Size</th>
             <th className={th}>Kept</th>
@@ -118,7 +118,7 @@ export function BackupTable({ backups, busy, kept, readOnly, onDownload, onResto
           >
             <Notice kind="warning">
               Everything written to {restoring.database} ({restoring.service}) after {formatTime(restoring.at)} goes away.
-              The database is backed up first, so this can be undone. The app may show errors while it runs.
+              What it holds now is backed up first, so this can be undone. The app may show errors while it runs.
             </Notice>
             <TextField label={`Type ${restoring.database} to continue`} value={typed} onChange={setTyped} mono />
             <Button type="submit" variant="danger" disabled={typed !== restoring.database} className="self-end">

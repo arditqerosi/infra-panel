@@ -85,7 +85,7 @@ export interface PlannedDeploy {
 export interface ProjectDatabase {
   service: string;
   name: string;
-  kind: "postgres" | "mysql" | "mongo" | "redis" | "sqlite" | "mssql" | "oracle";
+  kind: "postgres" | "mysql" | "mongo" | "redis" | "sqlite" | "mssql" | "oracle" | "seaweedfs";
 }
 
 export interface Backup {

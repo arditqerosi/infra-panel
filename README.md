@@ -77,7 +77,7 @@ Also: terminals, a file browser, cron jobs, jump servers, DNS records at GoDaddy
 - Nodes: used and reserved CPU and memory, waiting system updates, close a node for new pods, and empty it for maintenance with a preview of what moves; disruption budgets are respected
 - See the commits and files a version changes before it is deployed, or plan the deploy for later
 - Security view: containers with too much power, missing limits and network policies, open services, who has which rights, the Kubernetes version, and known vulnerabilities in the running images (scanned with Trivy on a server of yours, not in the cluster)
-- Backups of the databases in the cluster (the same kinds): by hand, before each deploy, or on a schedule, with restore. They are kept on this computer, not in the cluster, and can be copied to a server. A volume without a database the app knows (files, Kafka) is not backed up, and the screen names it
+- Backups of the databases in the cluster (the same kinds) and of the files in SeaweedFS: by hand, before each deploy, or on a schedule, with restore. They are kept on this computer, not in the cluster, and can be copied to a server. A volume without a database or file store the app knows (plain files, Kafka) is not backed up, and the screen names it
 - Search the logs of all pods at once, take one Deployment back to an earlier version, pause and resume a CronJob
 - Volumes: how full each one is and when it will be full, who uses it, why a claim is stuck, and volumes that nothing uses
 - Alerts from Alertmanager (with silencing) and application errors from a Sentry-compatible tracker

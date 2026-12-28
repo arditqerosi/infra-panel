@@ -8,7 +8,7 @@ The app never rents or buys a server.
 
 | | Created by the app | Any other cluster |
 | --- | --- | --- |
-| Workloads, logs, deploys, volumes, database backups | Yes | Yes |
+| Workloads, logs, deploys, volumes, backups of databases and files | Yes | Yes |
 | **If a server dies**: what stops, and what helps against it | Yes | Yes |
 | Let the apps of a dead server start on the others | Yes | Yes |
 | Go through another server when the first does not answer | By itself | After you chose the other servers in the settings |
@@ -100,6 +100,16 @@ On the **Data** page, only for clusters the app created. The app makes a copy ev
 - A copy contains all settings and secrets of the cluster, encrypted. **It does not contain databases or files.** They need their own backups.
 - The key for it is in the keychain of this computer. Export your setup in the **Settings** and keep the file elsewhere: without the key, no copy can be read.
 - A restore undoes every change since the copy, and stops the cluster for some minutes. The app gives you the commands in order, but does not run them. It also works when all control servers are lost.
+
+## Backups of uploaded files
+
+The **Data** page also backs up the files in [SeaweedFS](https://github.com/seaweedfs/seaweedfs), one backup for each bucket, with the same schedule, copies and restore as the databases. The store keeps running.
+
+- A backup is a normal `.tar.gz`: any program can open it. Names, content types and cache settings are kept, but not the store's own labels on files (`x-amz-meta-…`, tags).
+- Each backup holds all files of the bucket. The app keeps several, so plan the disk space on this computer.
+- A bucket whose files delete themselves within a week is left out. A bucket that keeps old versions is not supported, and the screen names it.
+- A restore first puts every file of the backup back, then deletes the files that came later. The bucket must exist.
+- Databases and files are not saved at the same moment. A file added in between can be missing from one of them.
 
 ## Databases that survive
 

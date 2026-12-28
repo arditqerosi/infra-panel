@@ -91,9 +91,9 @@ export function KeepAliveModal({ clusterId, item, onClose }: Props) {
               </Way>
             </ul>
             {guide.kind && !postgres && (
-              <Notice>Programs that copy this kind of database exist, but this app has no tested steps for them. Keep a schedule for its backups.</Notice>
+              <Notice>It can be set up to keep copies on other servers, but this app has no tested steps for that. Keep a schedule for its backups.</Notice>
             )}
-            {!guide.kind && <Notice>This app found no database in it that it can back up. Copy its files yourself.</Notice>}
+            {!guide.kind && <Notice>This app found no database or file store in it that it can back up. Copy its files yourself.</Notice>}
             {guide.postgres_error && <Notice kind="error">{`The database could not be read, so there are no steps:\n${guide.postgres_error}`}</Notice>}
             {guide.postgres && <PostgresGuide clusterId={clusterId} claims={guide.claims} steps={guide.postgres} />}
           </>

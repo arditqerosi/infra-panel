@@ -73,7 +73,7 @@ async fn live_42_backs_up_and_restores_the_databases_of_a_cluster() {
     let mut cases: Vec<(&str, &str, String, String, String)> = vec![
         ("pg", "shop", format!("{PG} \"CREATE TABLE t AS SELECT i, md5(i::text) || md5((i + 1)::text) AS s FROM generate_series(1, 400000) i\""), format!("{PG} 'DELETE FROM t WHERE i > 5; CREATE TABLE added (n int)'"), format!("{PG} \"SELECT count(*), md5(string_agg(s, '' ORDER BY i)), to_regclass('added') FROM t\"")),
         ("maria", "shop", "mariadb -h 127.0.0.1 -u root \"-pa'b\" shop -e 'CREATE TABLE t (n int); INSERT INTO t VALUES (1), (2)'".into(), "mariadb -u root \"-pa'b\" shop -e 'DROP TABLE t'".into(), "mariadb -u root \"-pa'b\" shop -N -e 'SHOW TABLES; SELECT SUM(n) FROM t' 2>&1 || true".into()),
-        ("mongo", "shop", "mongosh --quiet -u root -p pw --authenticationDatabase admin shop --eval 'db.t.insertOne({ n: 1 })'".into(), "mongosh --quiet -u root -p pw --authenticationDatabase admin shop --eval 'db.t.drop(); db.added.insertOne({})'".into(), "mongosh --quiet -u root -p pw --authenticationDatabase admin shop --eval 'print(db.getCollectionNames(), db.t.countDocuments())'".into()),
+        ("mongo", "shop", "[ \"$(cat /proc/1/comm)\" = mongod ] && mongosh --quiet -u root -p pw --authenticationDatabase admin shop --eval 'db.t.insertOne({ n: 1 })'".into(), "mongosh --quiet -u root -p pw --authenticationDatabase admin shop --eval 'db.t.drop(); db.added.insertOne({})'".into(), "mongosh --quiet -u root -p pw --authenticationDatabase admin shop --eval 'print(db.getCollectionNames(), db.t.countDocuments())'".into()),
         ("cache", "redis", "[ \"$(redis-cli -a s3cret set k one)\" = OK ]".into(), "redis-cli -a s3cret set k two".into(), "redis-cli -a s3cret get k".into()),
         ("notes", "data.n.db", "python3 -c \"import sqlite3; c = sqlite3.connect('/data/n.db'); c.execute('CREATE TABLE t AS SELECT 1 AS n'); c.commit()\"".into(), "python3 -c \"import sqlite3; c = sqlite3.connect('/data/n.db'); c.execute('DELETE FROM t'); c.commit()\"".into(), "python3 -c \"import sqlite3; print(sqlite3.connect('/data/n.db').execute('SELECT * FROM t').fetchall())\"".into()),
     ];
@@ -95,13 +95,23 @@ async fn live_42_backs_up_and_restores_the_databases_of_a_cluster() {
         }
         assert!(last.is_empty(), "{name}: {last}");
     }
+    // A container answers a moment before its pod is marked ready, and only ready pods are looked at.
+    let start = std::time::Instant::now();
+    loop {
+        let pods = Api::<Pod>::namespaced(client.clone(), "panel-dbs").list(&ListParams::default()).await.unwrap().items;
+        let waiting: Vec<_> = pods.iter().filter(|p| !crate::k8s::snapshot::pod_status(p).1).filter_map(|p| p.metadata.name.clone()).collect();
+        if waiting.is_empty() { break }
+        println!("not ready after {:?}: {waiting:?}", start.elapsed());
+        assert!(start.elapsed() < Duration::from_secs(60), "{waiting:?}");
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
     let root = std::env::temp_dir().join(format!("live-cluster-{}", uuid::Uuid::new_v4()));
     let look = dump_all(client, &root, &panel.cluster, Reason::Manual, |_| true).await.unwrap();
     let names: Vec<_> = look.targets.iter().map(|t| (t.database.service.clone(), t.database.name.clone())).collect();
     let mut expected: Vec<_> = cases.iter().map(|(name, database, ..)| (format!("panel-dbs.{name}"), database.to_string())).collect();
     expected.sort();
     assert_eq!(names, expected);
-    assert_eq!(look.not_covered, ["panel-dbs.files: volume files has no database that this app knows"]);
+    assert_eq!(look.not_covered, ["panel-dbs.files: volume files has no database or file store that this app knows"]);
     let here = Place::Local(root.clone());
     let made = here.list("live-b").await.unwrap();
     assert_eq!(made.len(), cases.len());
@@ -167,4 +177,99 @@ async fn live_43_copies_backups_from_here_to_a_server_and_back() {
     place.delete("live-43", "shop.pg", "shop", &copies[0].file).await.unwrap();
     assert!(place.list("live-43").await.unwrap().is_empty());
     std::fs::remove_dir_all(&root).unwrap();
+}
+
+/// PANEL_TEST_KUBECONFIG is a throwaway cluster with the image PANEL_TEST_SEAWEEDFS in it.
+#[tokio::test]
+#[ignore]
+async fn live_57_backs_up_and_restores_the_files_of_a_store() {
+    use crate::live_tests;
+    use k8s_openapi::api::apps::v1::StatefulSet;
+    use k8s_openapi::api::core::v1::Namespace;
+    use kube::api::{DeleteParams, PostParams};
+    let Ok(image) = std::env::var("PANEL_TEST_SEAWEEDFS") else { return };
+    let conn = live_tests::conn().await;
+    let (client, post) = (&conn.client, PostParams::default());
+    let all = Api::<Namespace>::all(client.clone());
+    all.create(&post, &serde_json::from_value(json!({ "metadata": { "name": "panel-files" } })).unwrap()).await.unwrap();
+    // Reads and writes need a pass, as in production.
+    const START: &str = r#"set -eu; umask 077; cd /tmp
+echo '{"identities":[{"name":"t","credentials":[{"accessKey":"k","secretKey":"s"}],"actions":["Admin"]}]}' > s3.json
+printf '[jwt.filer_signing]\nkey = "write-key"\n[jwt.filer_signing.read]\nkey = "read-key"\n' > security.toml
+weed server -dir=/data -ip=127.0.0.1 -ip.bind=0.0.0.0 -master.volumeSizeLimitMB=1024 -volume.max=100 -filer -s3 -s3.port=9000 -s3.config=/tmp/s3.json & wait"#;
+    let store = json!({ "metadata": { "name": "store" }, "spec": { "serviceName": "store", "selector": { "matchLabels": { "app": "store" } },
+        "template": { "metadata": { "labels": { "app": "store" } }, "spec": { "terminationGracePeriodSeconds": 1, "securityContext": { "runAsUser": 1000, "runAsGroup": 1000, "fsGroup": 1000 },
+            "containers": [{ "name": "main", "image": image, "imagePullPolicy": "Never", "command": ["/bin/sh", "-c"], "args": [START], "volumeMounts": [{ "name": "data", "mountPath": "/data" }],
+                "readinessProbe": { "exec": { "command": ["wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9000/healthz"] }, "periodSeconds": 1 } }] } },
+        "volumeClaimTemplates": [{ "metadata": { "name": "data" }, "spec": { "accessModes": ["ReadWriteOnce"], "resources": { "requests": { "storage": "1Gi" } } } }] } });
+    Api::<StatefulSet>::namespaced(client.clone(), "panel-files").create(&post, &serde_json::from_value(store).unwrap()).await.unwrap();
+    let database = Database { service: String::new(), name: String::new(), kind: Kind::Sqlite, container: "main".into() };
+    let pod = Target { database, namespace: "panel-files".into(), pod: "store-0".into(), password: String::new(), claims: Vec::new() };
+    let by_hand = async |script: &str| {
+        let s3 = "set -e; cd /tmp; s3() { curl -sSf --aws-sigv4 aws:amz:us-east-1:s3 -u k:s \"$@\"; }; u=http://127.0.0.1:9000\n";
+        ask(client, &pod, &format!("{s3}{script}")).await
+    };
+    let mut started = Err(String::new());
+    for _ in 0..90 {
+        started = by_hand("s3 $u/ >/dev/null").await;
+        if started.is_ok() { break }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+    started.unwrap();
+    by_hand(r#"{ for b in public private temp versions; do echo "s3.bucket.create -name $b"; done
+echo 'fs.configure -locationPrefix=/buckets/temp/ -ttl=1d -apply'; echo 's3.bucket.versioning -name versions -enable'; } | weed shell >/dev/null 2>&1
+mkdir -p many; for i in $(seq 1 1100); do echo "file $i" > many/f$i; done
+s3 -T 'many/f[1-1100]' $u/public/many/ >/dev/null
+printf 'q"&' > odd; head -c 9000000 /dev/urandom > big; seq 1 200000 > text; : > empty
+s3 -T odd -H 'Content-Type: image/webp' -H 'Cache-Control: max-age=60' "$u/public/b1/logo%20%26%20%22x%22%20%C3%AB%2B%25"
+s3 -T big -H 'Content-Type: image/png' $u/public/b1/big; s3 -T text -H 'Content-Type: text/plain' $u/public/b1/notes.txt; s3 -T empty $u/public/empty
+s3 -X POST "$u/public/b1/half?uploads=" >/dev/null
+for b in private temp versions; do s3 -T odd $u/$b/one; done"#).await.unwrap();
+    // Names, sizes and sums of all files, and what a browser gets for some.
+    let state = async || {
+        by_hand(r#"for part in '' b1/ many/; do s3 "$u/public?list-type=2&max-keys=1000&prefix=$part"; s3 "$u/public?list-type=2&max-keys=1000&prefix=$part&start-after=many/f98"; done | sed 's/></>\n</g' | grep -E '^<(Key|Size|ETag)>' | sort | sha256sum
+for f in 'b1/logo%20%26%20%22x%22%20%C3%AB%2B%25' b1/big b1/notes.txt empty many/f7; do s3 -D head "$u/public/$f" | sha256sum; grep -iE '^(content-type|cache-control|content-length|content-encoding)' head; done
+s3 $u/private/one"#).await
+    };
+    let first = state().await.unwrap();
+
+    let root = std::env::temp_dir().join(format!("live-files-{}", uuid::Uuid::new_v4()));
+    let look = dump_all(client, &root, &conn.cluster, Reason::Manual, |_| true).await.unwrap();
+    let names: Vec<_> = look.targets.iter().map(|t| format!("{}/{}", t.database.service, t.database.name)).collect();
+    assert_eq!(names, ["panel-files.store/private", "panel-files.store/public"]);
+    assert_eq!(look.not_covered, ["panel-files.store: bucket versions keeps old versions of its files, which is not supported"]);
+    let here = Place::Local(root.clone());
+    let made = here.list(&conn.cluster.id).await.unwrap();
+    println!("{:?}", made.iter().map(|b| (&b.database, b.bytes)).collect::<Vec<_>>());
+    let backup = made.iter().find(|b| b.database == "public").unwrap();
+
+    by_hand(r#"s3 -X DELETE $u/public/b1/big; s3 -X DELETE $u/public/many/f7; s3 -T text $u/public/empty; s3 -T odd $u/public/new/added"#).await.unwrap();
+    let changed = state().await.unwrap_or_default();
+    assert_ne!(changed, first);
+    let service = "panel-files.store";
+    let whole = std::fs::read(&backup.path).unwrap();
+    std::fs::write(&backup.path, &whole[..whole.len() - 1]).unwrap();
+    let refused = restore(client, &root, &conn.cluster, service, "public", &backup.file).await.unwrap_err();
+    assert!(refused.starts_with("Nothing was changed."), "{refused}");
+    std::fs::write(&backup.path, &whole).unwrap();
+
+    let start = std::time::Instant::now();
+    let before = restore(client, &root, &conn.cluster, service, "public", &backup.file).await.unwrap();
+    println!("restored in {:?}", start.elapsed());
+    assert_eq!(state().await.unwrap(), first);
+    assert!(by_hand("s3 $u/public/new/added").await.is_err());
+    // Back to the moment before the restore.
+    restore(client, &root, &conn.cluster, service, "public", &before).await.unwrap();
+    assert_eq!(state().await.unwrap_or_default(), changed);
+    assert_eq!(by_hand("s3 $u/public/new/added").await.unwrap(), "q\"&");
+
+    // A store that is lost and starts empty gets everything back.
+    by_hand("{ echo 's3.bucket.delete -name public'; echo 's3.bucket.create -name public'; } | weed shell >/dev/null 2>&1").await.unwrap();
+    restore(client, &root, &conn.cluster, service, "public", &backup.file).await.unwrap();
+    assert_eq!(state().await.unwrap(), first);
+
+    let halves = std::process::Command::new("find").args([root.to_str().unwrap(), "-name", "*.part"]).output().unwrap();
+    assert!(halves.stdout.is_empty());
+    std::fs::remove_dir_all(root).unwrap();
+    all.delete("panel-files", &DeleteParams::default()).await.unwrap();
 }

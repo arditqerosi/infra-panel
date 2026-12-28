@@ -74,7 +74,7 @@ export function ClusterBackupsCard({ cluster }: { cluster: Cluster }) {
               onClick={() =>
                 run("backup", async () => {
                   const count = await backupService.backupClusterNow(cluster.id);
-                  return count === 1 ? "1 database backed up." : `${count} databases backed up.`;
+                  return count === 1 ? "1 backup made." : `${count} backups made.`;
                 })
               }
             >
@@ -83,7 +83,7 @@ export function ClusterBackupsCard({ cluster }: { cluster: Cluster }) {
           </div>
         }
       >
-        Database backups
+        Backups of databases and files
       </SectionTitle>
       {error && <Notice kind="error">{error}</Notice>}
       {done && <Notice>{done}</Notice>}
@@ -92,13 +92,13 @@ export function ClusterBackupsCard({ cluster }: { cluster: Cluster }) {
         <>
           <p className="text-sm text-muted">
             {list.databases.length > 0
-              ? `Databases: ${list.databases.map((d) => `${d.name} (${d.service})`).join(", ")}.`
-              : "PostgreSQL, MySQL, MariaDB, MongoDB, Redis, SQLite, SQL Server and Oracle in the pods of this cluster."}{" "}
+              ? `Backed up: ${list.databases.map((d) => `${d.name} (${d.service})`).join(", ")}.`
+              : "PostgreSQL, MySQL, MariaDB, MongoDB, Redis, SQLite, SQL Server, Oracle and the files in SeaweedFS, in the pods of this cluster."}{" "}
             Backups are kept on this computer, not in the cluster: they would be lost with it.
           </p>
           {list.databases_error && <Notice kind="warning">{list.databases_error}</Notice>}
           {!list.databases_error && list.databases.length === 0 && (
-            <Notice kind="warning">No database that can be backed up is running in this cluster.</Notice>
+            <Notice kind="warning">No database or file store that can be backed up is running in this cluster.</Notice>
           )}
           {list.not_covered.length > 0 && <Notice kind="warning">Not backed up:{"\n"}{list.not_covered.join("\n")}</Notice>}
           {list.copies_error && <Notice kind="warning">The copies cannot be listed: {list.copies_error}</Notice>}
