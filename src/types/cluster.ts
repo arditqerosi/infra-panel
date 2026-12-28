@@ -133,7 +133,22 @@ export interface RemovalPlan {
   warning: string | null;
   drain: DrainPlan;
   /** Only on this server, so deleted with it. */
-  volumes: { claim: string; size: number | null }[];
+  volumes: LostVolume[];
+}
+
+export interface LostVolume {
+  /** `namespace/name` */
+  claim: string;
+  size: number | null;
+  /** What made the claim. Only that can replace it. */
+  managed_by: string | null;
+}
+
+export interface VolumeBackup {
+  claim: string;
+  databases: string[];
+  /** Why what is on it is not, or not all, backed up. */
+  problem: string | null;
 }
 
 export interface KubeContext {

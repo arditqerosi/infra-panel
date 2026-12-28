@@ -67,7 +67,7 @@ async fn live_42_backs_up_and_restores_the_databases_of_a_cluster() {
         let pods = Api::<Pod>::namespaced(client.clone(), "panel-dbs").list(&ListParams::default().labels(&format!("app={name}"))).await.map_err(map_err)?;
         let pod = pods.items.first().and_then(|p| p.metadata.name.clone()).ok_or("no pod")?;
         let database = Database { service: String::new(), name: String::new(), kind: Kind::Sqlite, container: "main".into() };
-        ask(client, &Target { database, namespace: "panel-dbs".into(), pod, password: String::new() }, script).await
+        ask(client, &Target { database, namespace: "panel-dbs".into(), pod, password: String::new(), claims: Vec::new() }, script).await
     };
     const PG: &str = "psql -h 127.0.0.1 -U postgres shop -At -v ON_ERROR_STOP=1 -c";
     let mut cases: Vec<(&str, &str, String, String, String)> = vec![

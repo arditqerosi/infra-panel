@@ -9,9 +9,9 @@ use crate::server::history::days_until_full;
 use chrono::Utc;
 use k8s_openapi::api::core::v1::{PersistentVolume, PersistentVolumeClaim};
 use k8s_openapi::api::storage::v1::StorageClass;
-use kube::api::ListParams;
+use kube::api::{DeleteParams, ListParams, PostParams, Preconditions};
 use kube::{Api, Client};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap};
 use std::time::Duration;
 
@@ -72,6 +72,19 @@ pub struct LocalVolume {
     /// `namespace/name` of its claim, or the name of the volume itself.
     pub claim: String,
     pub size: Option<i64>,
+    /// What made the claim, other than a StatefulSet: only that can replace it.
+    pub managed_by: Option<String>,
+}
+
+/// A claim whose volume goes with its node, and what replaces it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LostClaim {
+    /// Of the claim that is lost. One made later is never deleted.
+    uid: String,
+    volume: String,
+    /// The volume was made for the claim, so it goes with it.
+    delete_volume: bool,
+    replacement: PersistentVolumeClaim,
 }
 
 /// The nodes that may use a volume, by the names that `kubernetes.io/hostname` allows.
@@ -84,18 +97,115 @@ fn bound_to(volume: &PersistentVolume, host: &str) -> bool {
     })
 }
 
-pub async fn only_on(client: &Client, node: &str) -> Result<Vec<LocalVolume>, String> {
-    let told = |e: kube::Error| format!("The volumes could not be read: {e}");
+fn told(e: kube::Error) -> String {
+    format!("The volumes could not be read: {e}")
+}
+
+async fn volumes_of(client: &Client, node: &str) -> Result<Vec<PersistentVolume>, String> {
     let labels = Api::<k8s_openapi::api::core::v1::Node>::all(client.clone()).get(node).await.map_err(told)?.metadata.labels;
     let host = labels.and_then(|l| l.get("kubernetes.io/hostname").cloned()).unwrap_or_else(|| node.to_string());
     let volumes = Api::<PersistentVolume>::all(client.clone()).list(&ListParams::default()).await.map_err(told)?.items;
-    Ok(volumes.iter().filter(|v| bound_to(v, &host)).map(local).collect())
+    Ok(volumes.into_iter().filter(|v| bound_to(v, &host)).collect())
+}
+
+/// The claim that holds a volume, when it is still the same one.
+async fn claim_of(client: &Client, volume: &PersistentVolume) -> Result<Option<PersistentVolumeClaim>, String> {
+    let Some(held) = volume.spec.as_ref().and_then(|s| s.claim_ref.as_ref()) else { return Ok(None) };
+    let (Some(namespace), Some(name)) = (&held.namespace, &held.name) else { return Ok(None) };
+    let claim = Api::<PersistentVolumeClaim>::namespaced(client.clone(), namespace).get_opt(name).await.map_err(told)?;
+    Ok(claim.filter(|c| c.metadata.uid == held.uid))
+}
+
+fn managed_by(claim: &PersistentVolumeClaim) -> Option<String> {
+    let owner = claim.metadata.owner_references.iter().flatten().find(|o| o.controller == Some(true) && o.kind != "StatefulSet")?;
+    Some(format!("{} {}", owner.kind, owner.name))
+}
+
+pub async fn only_on(client: &Client, node: &str) -> Result<Vec<LocalVolume>, String> {
+    let mut found = Vec::new();
+    for volume in volumes_of(client, node).await? {
+        let managed_by = claim_of(client, &volume).await?.as_ref().and_then(managed_by);
+        found.push(LocalVolume { managed_by, ..local(&volume) });
+    }
+    Ok(found)
+}
+
+/// What has to be known before the node goes, so that its apps can start again without it.
+pub async fn lost_claims(client: &Client, node: &str) -> Result<Vec<LostClaim>, String> {
+    let mut lost = Vec::new();
+    for volume in volumes_of(client, node).await? {
+        lost.extend(claim_of(client, &volume).await?.and_then(|claim| lost_claim(&volume, claim)));
+    }
+    Ok(lost)
+}
+
+/// The same claim without what ties it to the lost volume and its node.
+fn lost_claim(volume: &PersistentVolume, mut claim: PersistentVolumeClaim) -> Option<LostClaim> {
+    if managed_by(&claim).is_some() {
+        return None;
+    }
+    let old = std::mem::take(&mut claim.metadata);
+    let mut annotations = old.annotations.unwrap_or_default();
+    annotations.retain(|key, _| !key.starts_with("pv.kubernetes.io/") && !key.starts_with("volume.kubernetes.io/") && !key.starts_with("volume.beta.kubernetes.io/"));
+    claim.metadata.name = old.name;
+    claim.metadata.namespace = old.namespace;
+    claim.metadata.labels = old.labels;
+    claim.metadata.owner_references = old.owner_references;
+    claim.metadata.annotations = Some(annotations);
+    claim.status = None;
+    claim.spec.as_mut()?.volume_name = None;
+    let delete_volume = volume.spec.as_ref().and_then(|s| s.persistent_volume_reclaim_policy.as_deref()) == Some("Delete");
+    Some(LostClaim { uid: old.uid?, volume: volume.metadata.name.clone()?, delete_volume, replacement: claim })
+}
+
+impl LostClaim {
+    pub fn name(&self) -> String {
+        format!("{}/{}", self.replacement.metadata.namespace.as_deref().unwrap_or_default(), self.replacement.metadata.name.as_deref().unwrap_or_default())
+    }
+
+    /// Puts an empty claim in its place. Can be done again after it broke off anywhere.
+    pub async fn replace(&self, client: &Client) -> Result<(), String> {
+        let told = |e: kube::Error| format!("The storage of {} could not be replaced: {e}", self.name());
+        let claims = Api::<PersistentVolumeClaim>::namespaced(client.clone(), self.replacement.metadata.namespace.as_deref().unwrap_or_default());
+        let name = self.replacement.metadata.name.as_deref().unwrap_or_default();
+        let only_this = |uid: &str| DeleteParams { preconditions: Some(Preconditions { uid: Some(uid.to_string()), resource_version: None }), ..Default::default() };
+        let started = std::time::Instant::now();
+        while let Some(now) = claims.get_opt(name).await.map_err(told)? {
+            if now.metadata.uid.as_deref() != Some(&self.uid) {
+                break;
+            }
+            if now.metadata.deletion_timestamp.is_none() {
+                claims.delete(name, &only_this(&self.uid)).await.map_err(told)?;
+            }
+            if started.elapsed() > Duration::from_secs(120) {
+                return Err(format!("The storage of {} is still in use, so it could not be replaced.", self.name()));
+            }
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+        match claims.create(&PostParams::default(), &self.replacement).await {
+            Ok(_) => {}
+            // Its StatefulSet was faster.
+            Err(kube::Error::Api(status)) if status.code == 409 => {}
+            Err(e) => return Err(told(e)),
+        }
+        // Nobody can clean a folder on a server that is gone, so the volume would stay for ever.
+        let volumes = Api::<PersistentVolume>::all(client.clone());
+        let old = volumes.get_opt(&self.volume).await.map_err(told)?;
+        let still_its = |v: &PersistentVolume| v.spec.as_ref().and_then(|s| s.claim_ref.as_ref()).and_then(|c| c.uid.as_deref()) == Some(&self.uid);
+        if self.delete_volume && old.as_ref().is_some_and(still_its) {
+            match volumes.delete(&self.volume, &DeleteParams::default()).await {
+                Err(kube::Error::Api(status)) if status.code == 404 => {}
+                result => result.map(|_| ()).map_err(told)?,
+            }
+        }
+        Ok(())
+    }
 }
 
 fn local(volume: &PersistentVolume) -> LocalVolume {
     let spec = volume.spec.as_ref();
     let claim = spec.and_then(|s| s.claim_ref.as_ref()).map(|c| format!("{}/{}", c.namespace.as_deref().unwrap_or_default(), c.name.as_deref().unwrap_or_default()));
-    LocalVolume { claim: claim.unwrap_or_else(|| volume.metadata.name.clone().unwrap_or_default()), size: size(spec.and_then(|s| s.capacity.as_ref())) }
+    LocalVolume { claim: claim.unwrap_or_else(|| volume.metadata.name.clone().unwrap_or_default()), size: size(spec.and_then(|s| s.capacity.as_ref())), managed_by: None }
 }
 
 fn size(quantities: Option<&std::collections::BTreeMap<String, k8s_openapi::apimachinery::pkg::api::resource::Quantity>>) -> Option<i64> {

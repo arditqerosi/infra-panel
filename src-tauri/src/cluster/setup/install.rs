@@ -10,6 +10,7 @@ use crate::cluster::setup::remote::{Machine, Node};
 use crate::cluster::setup::repository::{self, ClusterSetup, NodeState, SetupNode, Status};
 use crate::db::DbPool;
 use crate::error::map_err;
+use crate::k8s::volumes::LostClaim;
 use crate::server::service;
 use futures::future::join_all;
 use std::net::Ipv4Addr;
@@ -537,7 +538,25 @@ impl Installation {
         }
         self.go_on()?;
         self.doing("Taking it out of the cluster").await;
-        self.take_added_back(&members).await
+        self.take_added_back(&members).await?;
+        self.start_empty().await
+    }
+
+    /// The apps whose data went with the server start again on another one.
+    async fn start_empty(&self) -> Result<(), String> {
+        let claims = self.setup.lock().await.lost_claims.clone();
+        if claims.is_empty() {
+            return Ok(());
+        }
+        let claims: Vec<LostClaim> = serde_json::from_str(&claims).map_err(map_err)?;
+        self.doing("Giving its apps an empty disk").await;
+        let cluster = clusters::find(&self.pool, &self.id().await).await?;
+        let connection = connections::connect_once(&self.pool, cluster).await?;
+        for claim in &claims {
+            claim.replace(&connection.client).await?;
+            self.log("cluster", &format!("{} starts again with an empty disk", claim.name())).await;
+        }
+        Ok(())
     }
 
     async fn empty(&self, i: usize) -> Result<(), String> {

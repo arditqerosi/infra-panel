@@ -23,6 +23,8 @@ pub struct Target {
     pub(super) pod: String,
     /// Redis: what its start command gives as the password.
     pub(super) password: String,
+    /// `namespace/name` of the volume claims that its container mounts.
+    pub(super) claims: Vec<String>,
 }
 
 #[derive(Debug, Default)]
@@ -171,6 +173,7 @@ pub async fn find(client: &Client, namespaces: Option<&[String]>) -> Result<Look
                 namespace: namespace.clone(),
                 pod: pod.metadata.name.clone().unwrap_or_default(),
                 password: password_of(container),
+                claims: claims(pod, container).map(|claim| format!("{namespace}/{claim}")).collect(),
             };
             groups.entry(source).or_default().push((target, image));
         }

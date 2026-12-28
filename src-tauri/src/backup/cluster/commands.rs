@@ -3,7 +3,7 @@
 use super::automatic::copy;
 use super::find::{Look, find};
 use super::settings::{Settings, save, settings, state};
-use super::transfer::{dump_all, restore};
+use super::transfer::{dump_all, dump_volumes, restore, VolumeBackup};
 use crate::backup::commands::copies_folder;
 use crate::backup::copies::{merge, Place};
 use crate::backup::schedule::ScheduleState;
@@ -85,6 +85,22 @@ pub async fn backup_cluster_now(app: AppHandle, pool: State<'_, DbPool>, cluster
     }
     .await;
     audit::record(pool.inner(), "cluster", &cluster_id, "backup", &conn.cluster.name, None, &result).await;
+    result
+}
+
+/// Before a server leaves the cluster. `claims`: the volumes that are only on it, `namespace/name`.
+#[tauri::command]
+pub async fn backup_volumes(app: AppHandle, pool: State<'_, DbPool>, clusters: State<'_, SharedClusterManager>, cluster_id: String, claims: Vec<String>) -> CmdResult<Vec<VolumeBackup>> {
+    let _busy = Busy::start(&cluster_id)?;
+    let conn = clusters.get(pool.inner(), &cluster_id).await?;
+    let root = copies_folder(&app);
+    let result = async {
+        let made = dump_volumes(&conn.client, &root, &conn.cluster, &claims).await?;
+        copy(pool.inner(), &root, &cluster_id).await?;
+        Ok(made)
+    }
+    .await;
+    audit::record(pool.inner(), "cluster", &cluster_id, "backup-volumes", &claims.join(", "), None, &result).await;
     result
 }
 

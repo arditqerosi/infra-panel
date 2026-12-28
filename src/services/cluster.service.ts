@@ -26,9 +26,12 @@ export class ClusterService {
   /** Returns the id of the change. It is followed like the creation of a cluster. */
   readonly addClusterServers = (clusterId: string, chosen: ChosenServer[]) => this.backend.call<string>("add_cluster_servers", { clusterId, chosen });
   readonly planServerRemoval = (clusterId: string, node: string) => this.backend.call<RemovalPlan>("plan_server_removal", { clusterId, node });
-  /** `typed`: the name of the server, as the person typed it. Returns the id of the change. */
-  readonly removeClusterServer = (clusterId: string, node: string, typed: string) =>
-    this.backend.call<string>("remove_cluster_server", { clusterId, node, typed });
+  /**
+   * `typed`: the name of the server, as the person typed it. `startEmpty`: the apps whose data goes
+   * with it get an empty volume elsewhere. Returns the id of the change.
+   */
+  readonly removeClusterServer = (clusterId: string, node: string, typed: string, startEmpty: boolean) =>
+    this.backend.call<string>("remove_cluster_server", { clusterId, node, typed, startEmpty });
   readonly continueClusterSetup = (id: string) => this.backend.call<void>("continue_cluster_setup", { id });
   /** After the step that runs now. */
   readonly stopClusterSetup = (id: string) => this.backend.call<void>("stop_cluster_setup", { id });

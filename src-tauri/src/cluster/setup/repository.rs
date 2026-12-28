@@ -45,6 +45,9 @@ pub struct ClusterSetup {
     /// The other way round: the servers of `adds_to` that are not `member` leave it.
     #[serde(default)]
     pub leaving: bool,
+    /// JSON of the claims that get an empty volume once the server is gone.
+    #[serde(skip)]
+    pub lost_claims: String,
     #[sqlx(skip)]
     pub nodes: Vec<SetupNode>,
 }
@@ -108,6 +111,7 @@ pub async fn migrate(pool: &DbPool) -> anyhow::Result<()> {
     .await?;
     sqlx::query("ALTER TABLE cluster_setups ADD COLUMN adds_to TEXT").execute(pool).await.ok();
     sqlx::query("ALTER TABLE cluster_setups ADD COLUMN leaving INTEGER NOT NULL DEFAULT 0").execute(pool).await.ok();
+    sqlx::query("ALTER TABLE cluster_setups ADD COLUMN lost_claims TEXT NOT NULL DEFAULT ''").execute(pool).await.ok();
     sqlx::query("ALTER TABLE cluster_nodes ADD COLUMN member INTEGER NOT NULL DEFAULT 0").execute(pool).await.ok();
     // At the start of the app nothing runs yet.
     sqlx::query("UPDATE cluster_setups SET status = 'stopped', message = 'The app was closed in the middle of it. Nothing is broken: go on where it stopped.' WHERE status = 'running'")
@@ -119,7 +123,7 @@ pub async fn migrate(pool: &DbPool) -> anyhow::Result<()> {
 pub async fn save(pool: &DbPool, setup: &ClusterSetup) -> Result<(), String> {
     let mut change = pool.begin().await.map_err(map_err)?;
     sqlx::query(
-        "INSERT INTO cluster_setups (id, name, environment, network, status, message, doing, log, created_at, adds_to, leaving) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        "INSERT INTO cluster_setups (id, name, environment, network, status, message, doing, log, created_at, adds_to, leaving, lost_claims) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET status = excluded.status, message = excluded.message, doing = excluded.doing, log = excluded.log",
     )
     .bind(&setup.id)
@@ -133,6 +137,7 @@ pub async fn save(pool: &DbPool, setup: &ClusterSetup) -> Result<(), String> {
     .bind(&setup.created_at)
     .bind(&setup.adds_to)
     .bind(setup.leaving)
+    .bind(&setup.lost_claims)
     .execute(&mut *change)
     .await
     .map_err(map_err)?;

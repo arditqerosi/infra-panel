@@ -178,6 +178,7 @@ pub async fn create_cluster(app: AppHandle, pool: State<'_, DbPool>, data: NewCl
         created_at: chrono::Utc::now().to_rfc3339(),
         adds_to: None,
         leaving: false,
+        lost_claims: String::new(),
         nodes,
     };
     // Without a place for the token, the cluster could never grow or be restored from here.
@@ -208,6 +209,7 @@ fn change_record(cluster: ClusterSetup, nodes: Vec<SetupNode>, leaving: bool) ->
         id: uuid::Uuid::new_v4().to_string(),
         adds_to: Some(cluster.id),
         leaving,
+        lost_claims: String::new(),
         status: Status::Running,
         message: None,
         doing: String::new(),
@@ -314,12 +316,14 @@ pub async fn plan_server_removal(pool: State<'_, DbPool>, clusters: State<'_, Sh
     removal(&*clusters.get(pool.inner(), &cluster_id).await?, &cluster, &node).await.map(|(_, plan)| plan)
 }
 
-/// `typed`: the name of the server, as the person typed it. Returns the id of the change.
+/// `typed`: the name of the server, as the person typed it. `start_empty`: the apps whose data
+/// goes with it get an empty volume elsewhere. Returns the id of the change.
 #[tauri::command]
-pub async fn remove_cluster_server(app: AppHandle, pool: State<'_, DbPool>, clusters: State<'_, SharedClusterManager>, cluster_id: String, node: String, typed: String) -> CmdResult<String> {
+pub async fn remove_cluster_server(app: AppHandle, pool: State<'_, DbPool>, clusters: State<'_, SharedClusterManager>, cluster_id: String, node: String, typed: String, start_empty: bool) -> CmdResult<String> {
     let pool = pool.inner();
     let cluster = changeable(pool, &cluster_id).await?;
-    let (i, plan) = removal(&*clusters.get(pool, &cluster_id).await?, &cluster, &node).await?;
+    let conn = clusters.get(pool, &cluster_id).await?;
+    let (i, plan) = removal(&conn, &cluster, &node).await?;
     if let Some(why) = plan.refused {
         return Err(why);
     }
@@ -328,7 +332,11 @@ pub async fn remove_cluster_server(app: AppHandle, pool: State<'_, DbPool>, clus
     }
     let mut nodes = cluster.nodes.clone();
     nodes.iter_mut().enumerate().for_each(|(j, node)| node.member = j != i);
-    start_change(app, pool, change_record(cluster, nodes, true)).await
+    let mut change = change_record(cluster, nodes, true);
+    if start_empty {
+        change.lost_claims = serde_json::to_string(&crate::k8s::volumes::lost_claims(&conn.client, &node).await?).map_err(crate::error::map_err)?;
+    }
+    start_change(app, pool, change).await
 }
 
 /// Creates it, or takes it back, in the background.

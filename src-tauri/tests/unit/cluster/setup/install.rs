@@ -91,6 +91,7 @@ async fn live_53_creates_a_cluster_on_throwaway_machines() {
             created_at: String::new(),
             adds_to: None,
             leaving: false,
+            lost_claims: String::new(),
             nodes: nodes.collect(),
         };
         repository::save(&pool, &setup).await.unwrap();
@@ -133,7 +134,16 @@ async fn live_53_creates_a_cluster_on_throwaway_machines() {
             }
             let mut nodes = cluster.nodes.clone();
             nodes.iter_mut().for_each(|node| node.member = node.name != env("SETUP_ADD"));
-            let setup = ClusterSetup { id: "live-add".into(), adds_to: Some("live-53".into()), leaving: true, log: String::new(), nodes, ..cluster };
+            let mut setup = ClusterSetup { id: "live-add".into(), adds_to: Some("live-53".into()), leaving: true, log: String::new(), nodes, ..cluster };
+            if !env("SETUP_START_EMPTY").is_empty() {
+                let node = env("SETUP_START_EMPTY");
+                let claims: Vec<String> = crate::k8s::volumes::only_on(&connection.client, &node).await.unwrap().into_iter().map(|v| v.claim).collect();
+                let folder = std::path::PathBuf::from(env("SETUP_DB")).with_extension("backups");
+                for made in crate::backup::cluster::dump_volumes(&connection.client, &folder, &connection.cluster, &claims).await.unwrap() {
+                    println!("BACKUP {made:?}");
+                }
+                setup.lost_claims = serde_json::to_string(&crate::k8s::volumes::lost_claims(&connection.client, &node).await.unwrap()).unwrap();
+            }
             repository::save(&pool, &setup).await.unwrap();
         }
         let id = if action == "remove" || action.starts_with("add-") { "live-add" } else { "live-53" };

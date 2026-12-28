@@ -143,6 +143,7 @@ fn commands() -> Commands {
         backup::open_backup_folder,
         backup::cluster::list_cluster_backups,
         backup::cluster::backup_cluster_now,
+        backup::cluster::backup_volumes,
         backup::cluster::restore_cluster_backup,
         backup::cluster::delete_cluster_backup,
         backup::cluster::set_cluster_backup_settings,

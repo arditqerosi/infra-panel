@@ -80,6 +80,39 @@ pub async fn dump_all(client: &Client, root: &Path, cluster: &Cluster, reason: R
     }
 }
 
+#[derive(Debug, PartialEq, serde::Serialize)]
+pub struct VolumeBackup {
+    /// `namespace/name`
+    pub claim: String,
+    pub databases: Vec<String>,
+    /// Why what is on it is not, or not all, backed up.
+    pub problem: Option<String>,
+}
+
+/// Backs up the databases on these volumes. A backup is made from one pod, so it only counts for
+/// the volumes of that pod: another copy of the workload can hold something else.
+pub async fn dump_volumes(client: &Client, root: &Path, cluster: &Cluster, claims: &[String]) -> Result<Vec<VolumeBackup>, String> {
+    let look = find(client, cluster.namespace_list().as_deref()).await?;
+    let mut results = Vec::new();
+    for target in look.targets.iter().filter(|t| t.claims.iter().any(|c| claims.contains(c))) {
+        let name = format!("{} ({})", target.database.name, target.database.service);
+        results.push((target.claims.clone(), dump(client, root, &cluster.id, target, Reason::Manual).await.map(|_| name)));
+    }
+    Ok(claims.iter().map(|claim| volume_backup(claim, &results)).collect())
+}
+
+fn volume_backup(claim: &str, results: &[(Vec<String>, Result<String, String>)]) -> VolumeBackup {
+    let here = || results.iter().filter(|(claims, _)| claims.iter().any(|c| c == claim)).map(|(_, result)| result);
+    let databases: Vec<String> = here().filter_map(|r| r.as_ref().ok().cloned()).collect();
+    let failed: Vec<&str> = here().filter_map(|r| r.as_ref().err().map(String::as_str)).collect();
+    let problem = if !failed.is_empty() {
+        Some(failed.join("\n"))
+    } else {
+        databases.is_empty().then(|| "No database on it that this app backs up from here. Copy what you need yourself.".to_string())
+    };
+    VolumeBackup { claim: claim.to_string(), databases, problem }
+}
+
 async fn feed(client: &Client, path: &Path, target: &Target, script: &str) -> Result<(), String> {
     let mut file = tokio::fs::File::open(path).await.map_err(|e| format!("{}: {e}", path.display()))?;
     let length = file.metadata().await.map_err(map_err)?.len();

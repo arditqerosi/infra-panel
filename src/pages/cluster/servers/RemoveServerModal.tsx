@@ -8,6 +8,7 @@ import { Spinner } from "@/components/Spinner";
 import { TextField } from "@/components/TextField";
 import { Modal } from "@/components/infra/Modal";
 import { Notice } from "@/components/infra/bits";
+import { LostVolumes } from "./LostVolumes";
 import { formatBytes } from "@/lib/format";
 import type { NodeInfo, RemovalPlan } from "@/types";
 
@@ -31,6 +32,8 @@ export function RemoveServerModal({ clusterId, node, nodes, onClose }: Props) {
   const navigate = useNavigate();
   const [plan, setPlan] = useState<RemovalPlan | null>(null);
   const [typed, setTyped] = useState("");
+  const [startEmpty, setStartEmpty] = useState(false);
+  const [backingUp, setBackingUp] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -42,7 +45,7 @@ export function RemoveServerModal({ clusterId, node, nodes, onClose }: Props) {
     setBusy(true);
     setError(null);
     clusterService
-      .removeClusterServer(clusterId, node.name, typed)
+      .removeClusterServer(clusterId, node.name, typed, startEmpty)
       .then((id) => navigate(`/clusters/setup/${id}`))
       .catch((e) => {
         setError(String(e));
@@ -61,11 +64,7 @@ export function RemoveServerModal({ clusterId, node, nodes, onClose }: Props) {
           <Form className="flex flex-col gap-5" onSubmit={remove}>
             <p className="text-sm text-muted">Its pods move to the other servers, then k3s is removed from it. The server itself stays, and stays in your list.</p>
             {plan.volumes.length > 0 && (
-              <Notice kind="error">
-                {`This data is only on ${plan.server} and is deleted. Save what you need first. The apps that use it stay stopped until their claims are deleted too:\n${plan.volumes
-                  .map(({ claim, size }) => `${claim}, up to ${formatBytes(size)}`)
-                  .join("\n")}`}
-              </Notice>
+              <LostVolumes clusterId={clusterId} server={plan.server} volumes={plan.volumes} startEmpty={startEmpty} onStartEmpty={setStartEmpty} onBusy={setBackingUp} />
             )}
             {plan.warning && <Notice kind="warning">{plan.warning}</Notice>}
             {room && <Notice kind="warning">{room}</Notice>}
@@ -79,7 +78,7 @@ export function RemoveServerModal({ clusterId, node, nodes, onClose }: Props) {
               <Notice kind="warning">{`A disruption budget does not let these go now. The removal stops when that lasts longer than 5 minutes:\n${plan.drain.blocked.join("\n")}`}</Notice>
             )}
             <TextField label={`Type ${plan.server} to confirm`} value={typed} onChange={setTyped} placeholder={plan.server} />
-            <Button type="submit" variant="danger" className="self-end" loading={busy} disabled={typed.trim() !== plan.server}>
+            <Button type="submit" variant="danger" className="self-end" loading={busy} disabled={backingUp || typed.trim() !== plan.server}>
               {plan.volumes.length > 0 ? "Delete the data and remove" : "Remove the server"}
             </Button>
           </Form>

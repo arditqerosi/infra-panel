@@ -61,7 +61,7 @@ Also: terminals, a file browser, cron jobs, jump servers, DNS records at GoDaddy
 
 - Connect with a local kubeconfig, or reach the API through one of your SSH servers
 - Create a cluster (k3s) from your saved Debian or Ubuntu servers, with 1, 3 or 5 control servers: the servers are checked first, everything that will happen is shown, a stopped installation can go on or be taken back, and a test app proves at the end that all servers reach each other
-- Add servers to a cluster the app created, or remove one: its apps move first, and data that exists only there is named before it is deleted
+- Add servers to a cluster the app created, or remove one: its apps move first, and data that exists only there is named and can be backed up before it is deleted
 - Workloads: live status, logs, shell into a container, restart, scale, delete a pod, rerun a job, pause or resume an autoscaler
 - Logs of all pods of a workload in one view, with download
 - View a workload as YAML and edit it: the change is checked by the cluster and shown as a diff before it is applied

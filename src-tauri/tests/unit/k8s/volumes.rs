@@ -94,5 +94,32 @@ fn finds_the_volumes_that_only_one_node_has() {
     assert!(!bound_to(&volume(&["b"]), "a"));
     assert!(!bound_to(&volume(&["a", "b"]), "a"), "another node has it too");
     assert!(!bound_to(&PersistentVolume::default(), "a"));
-    assert_eq!(local(&volume(&["a"])), LocalVolume { claim: "data/kafka-1".into(), size: Some(1 << 30) });
+    assert_eq!(local(&volume(&["a"])), LocalVolume { claim: "data/kafka-1".into(), size: Some(1 << 30), managed_by: None });
+}
+
+#[test]
+fn a_lost_claim_is_replaced_by_the_same_one_without_its_volume() {
+    let volume: PersistentVolume = serde_json::from_value(serde_json::json!({ "metadata": { "name": "pvc-1" }, "spec": { "persistentVolumeReclaimPolicy": "Delete" } })).unwrap();
+    let claim = |owner: &str| -> PersistentVolumeClaim {
+        serde_json::from_value(serde_json::json!({
+            "metadata": {
+                "name": "d-db-0", "namespace": "data", "uid": "old", "resourceVersion": "7", "labels": { "app": "db" }, "finalizers": ["kubernetes.io/pvc-protection"],
+                "annotations": { "pv.kubernetes.io/bind-completed": "yes", "volume.kubernetes.io/selected-node": "c5", "team": "a" },
+                "ownerReferences": [{ "apiVersion": "x/v1", "kind": owner, "name": "db", "uid": "o", "controller": true }]
+            },
+            "spec": { "accessModes": ["ReadWriteOnce"], "volumeName": "pvc-1", "storageClassName": "local-path", "resources": { "requests": { "storage": "1Gi" } } },
+            "status": { "phase": "Bound" }
+        }))
+        .unwrap()
+    };
+    let lost = lost_claim(&volume, claim("StatefulSet")).unwrap();
+    assert_eq!((lost.uid.as_str(), lost.volume.as_str(), lost.delete_volume, lost.name().as_str()), ("old", "pvc-1", true, "data/d-db-0"));
+    let new = serde_json::to_value(&lost.replacement).unwrap();
+    assert_eq!(new["metadata"]["annotations"], serde_json::json!({ "team": "a" }));
+    assert_eq!(new["metadata"]["labels"]["app"], "db");
+    assert_eq!(new["spec"]["storageClassName"], "local-path");
+    for gone in [&new["metadata"]["uid"], &new["metadata"]["resourceVersion"], &new["metadata"]["finalizers"], &new["spec"]["volumeName"], &new["status"]] {
+        assert!(gone.is_null());
+    }
+    assert!(lost_claim(&volume, claim("Cluster")).is_none(), "an operator replaces its claims itself");
 }
