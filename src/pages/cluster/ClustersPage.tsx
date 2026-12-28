@@ -5,9 +5,9 @@ import { ClusterService } from "@/services/cluster.service";
 import { Loading } from "@/components/Loading";
 import { IconTile } from "@/components/Icon";
 import { Button, Card, PageHeader } from "@/components";
-import { EnvironmentTag, Notice, ReadOnlyTag } from "@/components/infra/bits";
+import { EnvironmentTag, Notice, ReadOnlyTag, StatusBadge } from "@/components/infra/bits";
 import { ClusterHealthSummary, isDegraded } from "@/pages/cluster/ClusterHealthSummary";
-import type { Cluster, ClusterHealth, ClusterStatus } from "@/types";
+import type { Cluster, ClusterHealth, ClusterSetup, ClusterStatus } from "@/types";
 
 type Test = { state: "testing" } | { state: "ok"; status: ClusterStatus } | { state: "failed"; error: string };
 
@@ -17,6 +17,8 @@ export function ClustersPage() {
   const clusterService = useService(ClusterService);
   const navigate = useNavigate();
   const [clusters, setClusters] = useState<Cluster[] | null>(null);
+  /** Clusters that are being created, or stopped on the way. */
+  const [unfinished, setUnfinished] = useState<ClusterSetup[]>([]);
   const [tests, setTests] = useState<Record<string, Test>>({});
   const [health, setHealth] = useState<Record<string, ClusterHealth | string>>({});
   const [checking, setChecking] = useState(false);
@@ -51,6 +53,7 @@ export function ClustersPage() {
         checkAll(list);
       })
       .catch((e) => setError(String(e)));
+    clusterService.unfinishedClusters().then(setUnfinished).catch((e) => setError(String(e)));
   }, []);
 
   // No watch runs for a cluster that was not opened, so the cards ask on a timer.
@@ -93,7 +96,7 @@ export function ClustersPage() {
         </Button>
         <Button onClick={() => navigate("/clusters/add")}>Add cluster</Button>
       </PageHeader>
-      {clusters.length === 0 && (
+      {clusters.length === 0 && unfinished.length === 0 && (
         <Card className="p-10 text-center">
           <p className="text-muted">
             No clusters yet. Add one from a kubeconfig on this machine, reach one through a server over SSH, or create one from your servers.
@@ -101,6 +104,17 @@ export function ClustersPage() {
         </Card>
       )}
       <div>
+        {unfinished.map((setup) => (
+          <section key={setup.id} className="flex flex-wrap items-center gap-x-4 gap-y-3 border-t border-line py-7">
+            <h2 className="text-xl font-semibold tracking-tight text-ink break-words">{setup.name}</h2>
+            <EnvironmentTag environment={setup.environment} />
+            <StatusBadge status={setup.status === "running" ? "running" : "failed"} />
+            <p className="text-sm text-muted">{setup.status === "running" ? `Is being created. ${setup.doing}` : "Not finished: go on, or take it back."}</p>
+            <Button size="sm" className="ml-auto" onClick={() => navigate(`/clusters/setup/${setup.id}`)}>
+              Open
+            </Button>
+          </section>
+        ))}
         {clusters.map((cluster) => {
           const result = tests[cluster.id];
           const state = health[cluster.id];

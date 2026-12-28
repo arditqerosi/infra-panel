@@ -1,5 +1,5 @@
 import { IBackend, Injectable } from "@/di";
-import type { ActionOutput, ChosenServer, Cluster, ClusterCheck, ClusterHealth, ClusterHistory, ClusterStatus, ImageScan, KubeContext, LoadedProfile, LogHits, MetricsSnapshot, SaveCluster, SecurityFinding, Snapshot } from "@/types";
+import type { ActionOutput, ChosenServer, Cluster, ClusterCheck, ClusterHealth, ClusterHistory, ClusterPreview, ClusterSetup, ClusterStatus, ImageScan, KubeContext, LoadedProfile, LogHits, MetricsSnapshot, NewClusterRequest, SaveCluster, SecurityFinding, Snapshot } from "@/types";
 
 /** Saved clusters, what they report and how safe they are. */
 @Injectable([IBackend])
@@ -14,6 +14,18 @@ export class ClusterService {
   readonly testCluster = (id: string) => this.backend.call<ClusterStatus>("test_cluster", { id });
   /** Only looks at the servers a new cluster would be made of. */
   readonly checkClusterServers = (chosen: ChosenServer[]) => this.backend.call<ClusterCheck>("check_cluster_servers", { chosen });
+  readonly previewCluster = ({ servers, network }: ClusterCheck) =>
+    this.backend.call<ClusterPreview>("preview_cluster", { servers: servers.map(({ name, role, address }) => ({ name, role, address })), network });
+  /** Returns the id. Each change arrives as `cluster-setup`, and `cluster-setup-ended` with the id at the end. */
+  readonly createCluster = (data: NewClusterRequest) => this.backend.call<string>("create_cluster", { data });
+  /** null once it was taken back. */
+  readonly clusterSetup = (id: string) => this.backend.call<ClusterSetup | null>("cluster_setup", { id });
+  readonly unfinishedClusters = () => this.backend.call<ClusterSetup[]>("unfinished_clusters");
+  readonly continueClusterSetup = (id: string) => this.backend.call<void>("continue_cluster_setup", { id });
+  /** After the step that runs now. */
+  readonly stopClusterSetup = (id: string) => this.backend.call<void>("stop_cluster_setup", { id });
+  /** `typed`: the name of the cluster, as the person typed it. */
+  readonly takeBackClusterSetup = (id: string, typed: string) => this.backend.call<void>("take_back_cluster_setup", { id, typed });
   readonly listKubeContexts = (path?: string) => this.backend.call<KubeContext[]>("list_kube_contexts", { path });
   readonly secretStoreAvailable = () => this.backend.call<boolean>("secret_store_available");
   readonly watchCluster = (clusterId: string) => this.backend.call<Snapshot>("watch_cluster", { clusterId });

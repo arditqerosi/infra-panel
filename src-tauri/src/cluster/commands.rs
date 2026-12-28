@@ -3,6 +3,7 @@ use crate::cluster::model::{
 };
 use crate::cluster::repository;
 use crate::cluster::service::{self, kubeconfig_account, SharedClusterManager};
+use crate::cluster::setup;
 use crate::db::DbPool;
 use crate::error::{map_err, CmdResult};
 use crate::secrets;
@@ -123,7 +124,9 @@ pub async fn delete_cluster(
         .execute(pool.inner())
         .await
         .map_err(map_err)?;
+    setup::repository::delete(pool.inner(), &id).await?;
     let _ = secrets::delete(&kubeconfig_account(&id));
+    let _ = secrets::delete(&setup::token_account(&id));
     for suffix in ["registry", "errors-token"] {
         let _ = secrets::delete(&format!("cluster:{id}:{suffix}"));
     }

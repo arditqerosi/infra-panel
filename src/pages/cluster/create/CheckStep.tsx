@@ -14,6 +14,7 @@ interface Props {
   cluster: NewCluster;
   chosen: ChosenServer[];
   onLeaveOut: (serverId: string) => void;
+  onContinue: (check: ClusterCheck) => void;
   onBack: () => void;
 }
 
@@ -54,7 +55,7 @@ function networkText({ network, servers, slowest_ms }: ClusterCheck): string {
 }
 
 /** Looks at the chosen servers, and says what has to be solved before the installation. */
-export function CheckStep({ cluster, chosen, onLeaveOut, onBack }: Props) {
+export function CheckStep({ cluster, chosen, onLeaveOut, onContinue, onBack }: Props) {
   const clusterService = useService(ClusterService);
   const [check, setCheck] = useState<ClusterCheck | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -107,7 +108,7 @@ export function CheckStep({ cluster, chosen, onLeaveOut, onBack }: Props) {
                 {stopped.map(({ name }) => name).join(", ")} cannot be used yet. Solve the problems below, or leave {stopped.length === 1 ? "it" : "them"} out.
               </Notice>
             )}
-            {check.ready && <Notice>All servers can be used. Creating the cluster from here is not built yet.</Notice>}
+            {check.ready && <Notice>All servers can be used.</Notice>}
 
             <div className="overflow-x-auto">
               <table className="w-full">
@@ -170,7 +171,10 @@ export function CheckStep({ cluster, chosen, onLeaveOut, onBack }: Props) {
             )}
           </>
         )}
-        <div>
+        <div className="flex flex-wrap gap-3">
+          <Button disabled={busy || !check?.ready} onClick={() => check && onContinue(check)}>
+            Continue
+          </Button>
           <Button variant="secondary" onClick={onBack}>
             Back
           </Button>

@@ -418,14 +418,18 @@ pub async fn check(chosen: Vec<(Server, Role)>) -> ClusterCheck {
     ClusterCheck { servers: result, network: kind, slowest_ms, findings, ready }
 }
 
-#[tauri::command]
-pub async fn check_cluster_servers(pool: State<'_, DbPool>, chosen: Vec<ChosenServer>) -> CmdResult<ClusterCheck> {
-    check_choice(&chosen)?;
+pub async fn check_chosen(pool: &DbPool, chosen: &[ChosenServer]) -> Result<ClusterCheck, String> {
+    check_choice(chosen)?;
     let mut servers = Vec::new();
-    for choice in &chosen {
-        servers.push((service::find(pool.inner(), &choice.server_id).await?, choice.role));
+    for choice in chosen {
+        servers.push((service::find(pool, &choice.server_id).await?, choice.role));
     }
     Ok(check(servers).await)
+}
+
+#[tauri::command]
+pub async fn check_cluster_servers(pool: State<'_, DbPool>, chosen: Vec<ChosenServer>) -> CmdResult<ClusterCheck> {
+    check_chosen(pool.inner(), &chosen).await
 }
 
 #[cfg(test)]

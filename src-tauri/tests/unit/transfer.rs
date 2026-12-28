@@ -15,6 +15,8 @@ async fn everything_arrives_once_and_nothing_is_replaced() {
         "INSERT INTO server_limits (server_id, cpu, disk) VALUES ('s1', 70, 80)",
         "INSERT INTO cluster_limits (cluster_id, memory) VALUES ('c', 60)",
         "INSERT INTO cluster_backups (cluster_id, schedule, hour, copy_to, before_deploy, since) VALUES ('c', 'weekly', 4, 's1', 1, 'x')",
+        "INSERT INTO cluster_setups (id, name, environment, network, status, created_at) VALUES ('c', 'prod', 'production', 'private', 'done', 'x'), ('d', 'half', 'local', 'private', 'stopped', 'x')",
+        "INSERT INTO cluster_nodes (cluster_id, server_id, position, name, role, address, state, was_ready) VALUES ('c', 's2', 0, 'inner', 'control', '10.0.0.2', 'ready', 1), ('d', 's1', 0, 'bastion', 'control', '10.0.0.1', 'failed', 0)",
     ] {
         sqlx::query(statement).execute(&old).await.unwrap();
     }
@@ -30,6 +32,9 @@ async fn everything_arrives_once_and_nothing_is_replaced() {
     let backups = crate::backup::cluster::settings(&new, "c").await.unwrap();
     assert_eq!((backups.schedule.as_deref(), backups.hour, backups.copy_to.as_deref(), backups.before_deploy), (Some("weekly"), 4, Some("s1"), true));
     assert!(all::<Cluster>(&new, "clusters").await.unwrap()[0].monitored);
+    let nodes = setups::find(&new, "c").await.unwrap().unwrap().nodes;
+    assert_eq!((nodes.len(), nodes[0].server_id.as_str(), nodes[0].was_ready), (1, "s2", true));
+    assert!(setups::find(&new, "d").await.unwrap().is_none(), "a cluster that is not finished stays behind");
     assert_eq!(limits::of(&new, Owner::Server, "s1").await, Limits { cpu: Some(70.0), memory: None, disk: Some(80.0) });
     assert_eq!(sqlx::query_scalar::<_, String>("SELECT path FROM watched_sites").fetch_one(&new).await.unwrap(), "/health");
     assert_eq!(all::<GitAccount>(&new, "git_accounts").await.unwrap()[0].address, "https://git.example.com");

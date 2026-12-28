@@ -14,6 +14,7 @@ import {
   ClustersPage,
   ClusterFormPage,
   CreateClusterPage,
+  ClusterSetupPage,
   ClusterLayout,
   OverviewTab,
   WorkloadsTab,
@@ -41,6 +42,7 @@ export function Routers() {
       <Route path="/clusters" element={<ClustersPage />} />
       <Route path="/clusters/add" element={<ClusterFormPage />} />
       <Route path="/clusters/create" element={<CreateClusterPage />} />
+      <Route path="/clusters/setup/:id" element={<ClusterSetupPage />} />
       <Route path="/clusters/:id/edit" element={<ClusterFormPage />} />
       <Route path="/clusters/:id" element={<ClusterLayout />}>
         <Route index element={<OverviewTab />} />

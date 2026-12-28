@@ -62,11 +62,14 @@ pub fn doing(server_id: &str) -> Option<&'static str> {
     if restart::is_running(server_id) {
         return Some("This server is being restarted");
     }
+    if crate::cluster::setup::is_busy(server_id) {
+        return Some("A cluster is being created on this server");
+    }
     install_updates::is_running(server_id).then_some("Updates are being installed on this server")
 }
 
 /// What runs on the server, or through it, and would be cut off.
-pub(super) async fn in_the_way(pool: &DbPool, server_id: &str) -> Result<Option<String>, String> {
+pub(crate) async fn in_the_way(pool: &DbPool, server_id: &str) -> Result<Option<String>, String> {
     let deploying: Option<String> = sqlx::query_scalar(
         "SELECT p.name FROM deployments d JOIN projects p ON p.id = d.project_id WHERE d.status = 'running' AND p.server_id = ?1
          UNION ALL

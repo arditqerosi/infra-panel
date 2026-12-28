@@ -82,6 +82,42 @@ export interface ClusterCheck {
   ready: boolean;
 }
 
+/** What will be written on the servers, without the key to join. */
+export interface ClusterPreview {
+  version: string;
+  configs: { server: string; text: string }[];
+  firewall: string;
+}
+
+export interface NewClusterRequest {
+  name: string;
+  environment: Environment;
+  chosen: ChosenServer[];
+  /** The name again, as the person typed it. */
+  typed: string;
+}
+
+export interface SetupNode extends ChosenServer {
+  name: string;
+  address: string;
+  state: "waiting" | "working" | "ready" | "failed";
+  detail: string;
+}
+
+/** A cluster that is being created. The finished cluster has the same id. */
+export interface ClusterSetup {
+  id: string;
+  name: string;
+  environment: Environment;
+  /** `stopped`: failed, or stopped by the person. It can go on or be taken back. */
+  status: "running" | "stopped" | "done";
+  /** Why it stopped. */
+  message: string | null;
+  doing: string;
+  log: string;
+  nodes: SetupNode[];
+}
+
 export interface KubeContext {
   name: string;
   cluster: string;

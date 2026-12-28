@@ -60,6 +60,7 @@ Also: terminals, a file browser, cron jobs, jump servers, DNS records at GoDaddy
 **Clusters**
 
 - Connect with a local kubeconfig, or reach the API through one of your SSH servers
+- Create a cluster (k3s) from your saved Debian or Ubuntu servers, with 1, 3 or 5 control servers: the servers are checked first, everything that will happen is shown, a stopped installation can go on or be taken back, and a test app proves at the end that all servers reach each other
 - Workloads: live status, logs, shell into a container, restart, scale, delete a pod, rerun a job, pause or resume an autoscaler
 - Logs of all pods of a workload in one view, with download
 - View a workload as YAML and edit it: the change is checked by the cluster and shown as a diff before it is applied
@@ -200,6 +201,7 @@ An installed app offers a release as an update when its version is higher and it
 | ------ | ------- |
 | Servers, projects, clusters, deployments, pipeline runs, measurements, audit log | SQLite, `deployment.db` in the app data directory |
 | SSH keys, passwords, tokens, kubeconfigs | OS keychain (macOS Keychain, Windows Credential Manager, Linux Secret Service). A pasted kubeconfig is also on the cluster's server, in a file only the SSH user and root can read, while a deploy step, data action or terminal runs |
+| The key with which servers join a cluster the app created | OS keychain, and on its servers in files only root can read |
 | Copies of backups on this computer | `backups` in the app data directory |
 | SSH host keys | `known_hosts` in the app data directory |
 

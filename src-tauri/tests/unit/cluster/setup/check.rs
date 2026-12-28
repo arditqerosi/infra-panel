@@ -160,7 +160,8 @@ fn only_an_odd_number_of_control_servers_is_accepted() {
 #[tokio::test]
 #[ignore = "needs throwaway machines: CHECK_KEY is a private key file, CHECK_SERVERS name=host:port,…"]
 async fn live_52_checks_throwaway_machines() {
-    let key = std::fs::read_to_string(std::env::var("CHECK_KEY").unwrap()).unwrap();
+    let Ok(key) = std::env::var("CHECK_KEY") else { return println!("skipped: CHECK_KEY is not set") };
+    let key = std::fs::read_to_string(key).unwrap();
     let encoded = service::encode_ssh_key(&key, None).unwrap();
     let mut chosen = Vec::new();
     for (i, entry) in std::env::var("CHECK_SERVERS").unwrap().split(',').enumerate() {

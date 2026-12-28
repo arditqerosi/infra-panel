@@ -14,8 +14,9 @@ const KUBELET: u16 = 10250;
 /// Must be free on every server.
 pub const CLUSTER_PORTS: [u16; 4] = [API, ETCD[0], ETCD[1], KUBELET];
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type)]
 #[serde(rename_all = "lowercase")]
+#[sqlx(rename_all = "lowercase")]
 pub enum Role {
     Control,
     Worker,
@@ -50,8 +51,9 @@ impl std::fmt::Display for Net {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, sqlx::Type, Deserialize)]
 #[serde(rename_all = "lowercase")]
+#[sqlx(rename_all = "lowercase")]
 pub enum Kind {
     Private,
     /// Over the internet: k3s encrypts what the pods send with WireGuard.
