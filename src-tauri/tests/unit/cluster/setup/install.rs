@@ -11,6 +11,15 @@ fn tells_the_newest_problem_of_each_server() {
     assert_eq!(last_problems(""), "");
 }
 
+#[test]
+fn the_first_server_stands_alone_only_when_no_other_one_ever_was_ready() {
+    let node = |role, started, was_ready| SetupNode { server_id: String::new(), name: String::new(), role, address: String::new(), state: NodeState::Failed, detail: String::new(), started, was_ready };
+    let first = || node(Role::Control, true, true);
+    assert_eq!(only_half_joined(&[first(), node(Role::Control, true, false), node(Role::Control, false, false)]), [1]);
+    assert!(only_half_joined(&[first(), node(Role::Control, true, true), node(Role::Control, true, false)]).is_empty());
+    assert!(only_half_joined(&[first(), node(Role::Control, false, false), node(Role::Worker, true, false)]).is_empty());
+}
+
 /// SETUP_DB keeps the state between runs, so that a run can be killed and gone on with.
 /// SETUP_SERVERS: name=host[@address],… ; the first SETUP_CONTROLS are control servers.
 /// SETUP_ACTION: check, create, go-on or back.

@@ -191,6 +191,9 @@ impl Installation {
                 return self.ready(i).await;
             }
             if node.was_ready {
+                if i == 0 && self.free_first().await? {
+                    return self.ready(i).await;
+                }
                 return Err(self.explain(i, "It was a part of the cluster, but it does not answer now. Nothing on it was changed. Start it, then go on.").await);
             }
             self.at(i, NodeState::Working, "Never became ready: takes away what is there, and starts again").await;
@@ -211,6 +214,27 @@ impl Installation {
             return self.ready(i).await;
         }
         Err(self.explain(i, &format!("It did not become ready within {} minutes.", START_WITHIN.as_secs() / 60)).await)
+    }
+
+    /// A second control server that breaks for good while it joins takes the majority with it, and
+    /// the first one stops answering. Returns whether that was the case and is solved.
+    async fn free_first(&self) -> Result<bool, String> {
+        let half_joined = only_half_joined(&self.setup.lock().await.nodes);
+        if half_joined.is_empty() {
+            return Ok(false);
+        }
+        let id = self.id().await;
+        for i in half_joined {
+            self.at(i, NodeState::Working, "Broke off while it joined, and holds up the cluster: takes away what is there").await;
+            self.machines[i].clean(&id).await.map_err(|why| format!("{}: {why}", self.machines[i].server.name))?;
+        }
+        self.at(0, NodeState::Working, "Goes on without the server that broke off. Its data stays").await;
+        self.machines[0].stand_alone(&id).await?;
+        let works = self.wait(0, START_WITHIN).await?;
+        if works {
+            self.machines[0].forget_copy().await;
+        }
+        Ok(works)
     }
 
     async fn ready(&self, i: usize) -> Result<(), String> {
@@ -434,6 +458,16 @@ impl Installation {
             }
         }
     }
+}
+
+/// The control servers that started to join and never were ready. None when another one than the
+/// first was ready once: then the state is not only on the first.
+fn only_half_joined(nodes: &[SetupNode]) -> Vec<usize> {
+    let others = || nodes.iter().enumerate().skip(1).filter(|(_, node)| node.role == Role::Control);
+    if others().any(|(_, node)| node.was_ready) {
+        return Vec::new();
+    }
+    others().filter(|(_, node)| node.started).map(|(i, _)| i).collect()
 }
 
 /// The newest of each server. The names of pods and containers differ in each, the end does not.

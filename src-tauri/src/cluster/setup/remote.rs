@@ -158,6 +158,13 @@ exit $code"#
         self.step(&format!("{}\ncp /usr/local/bin/k3s {FOLDER}/k3s 2>/dev/null\n{UNINSTALL}", owned(id))).await
     }
 
+    /// Makes the first control server the only member of the state database again, and keeps the
+    /// data. Only when no other one ever was ready, and what is left of those is gone: two
+    /// servers that both think they are the cluster would drift apart.
+    pub async fn stand_alone(&self, id: &str) -> Result<(), String> {
+        self.step(&stand_alone_script(id)).await
+    }
+
     /// Removes everything this installation put on the server.
     pub async fn take_back(&self, id: &str) -> Result<(), String> {
         let script = format!(
@@ -176,6 +183,11 @@ exit 0"#,
             owned(id)
         );
         self.step(&script).await
+    }
+
+    /// The copy that `stand_alone` made, once the cluster works again.
+    pub async fn forget_copy(&self) {
+        let _ = self.root(&format!("rm -rf {FOLDER}/state-before"), &[], SHORT).await;
     }
 
     pub async fn api_ready(&self) -> Result<bool, String> {
@@ -230,6 +242,27 @@ pub fn unit(role: Role) -> &'static str {
         Role::Control => "k3s",
         Role::Worker => "k3s-agent",
     }
+}
+
+fn stand_alone_script(id: &str) -> String {
+    format!(
+        r#"[ "$(cat {FOLDER}/owner 2>/dev/null)" = {} ] || fail 'This server does not belong to the cluster.'
+db=/var/lib/rancher/k3s/server/db
+systemctl stop k3s
+if [ ! -d {FOLDER}/state-before ]; then
+  rm -rf {FOLDER}/state-copy
+  cp -a $db {FOLDER}/state-copy && mv {FOLDER}/state-copy {FOLDER}/state-before || fail 'The state of the cluster could not be copied. Nothing was changed.'
+fi
+rm -f $db/reset-flag
+timeout 180 /usr/local/bin/k3s server --cluster-reset > {FOLDER}/reset.log 2>&1
+if ! grep -q 'membership has been reset' {FOLDER}/reset.log; then
+  grep -E 'level=(fatal|error)' {FOLDER}/reset.log | tail -n 4 | cut -c1-400
+  fail 'The state database could not be reset. A copy of it is in {FOLDER}/state-before.'
+fi
+rm -f {FOLDER}/reset.log
+systemctl start --no-block k3s"#,
+        shell_quote(id)
+    )
 }
 
 fn owned(id: &str) -> String {
