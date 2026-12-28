@@ -94,7 +94,7 @@ export interface Backup {
   file: string;
   path: string;
   at: string;
-  reason: "manual" | "schedule" | "deploy" | "restore";
+  reason: "manual" | "schedule" | "deploy" | "restore" | "change";
   bytes: number;
   /** false = only left as a copy */
   on_server: boolean;

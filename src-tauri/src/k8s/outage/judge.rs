@@ -353,6 +353,16 @@ pub fn judge(facts: &Facts, aside: &HashMap<String, String>, now: DateTime<Utc>)
         None,
     );
 
+    if let Some(copy) = facts.own_state.filter(|copy| copy.is_none_or(|at| now - at > Duration::days(8))) {
+        say(
+            Danger::Weaker,
+            "No fresh copy of the cluster itself",
+            "When all control servers die, its settings and secrets are gone. The copies that k3s makes are on those servers too.",
+            "A schedule for the cluster state, under Data.",
+            whole("own-state", "Cluster state".to_string(), Some(copy.map_or("no copy yet".to_string(), |at| format!("last copy {}", ago(at, now)))), None),
+            Some(Help::Backups),
+        );
+    }
     // With one control server there is no second way: that is told above.
     if let Some(node) = facts.way_in.as_ref().filter(|_| control.len() != 1) {
         say(
@@ -412,6 +422,9 @@ pub fn judge(facts: &Facts, aside: &HashMap<String, String>, now: DateTime<Utc>)
     }
     if let Some(number) = may_die(&facts.machines).filter(|n| *n > 0) {
         report.fine.push(format!("The cluster itself goes on when {number} of its {} control servers {}.", control.len(), if number == 1 { "dies" } else { "die" }));
+    }
+    if let Some(at) = facts.own_state.flatten().filter(|at| now - *at <= Duration::days(8)) {
+        report.fine.push(format!("The cluster itself can be restored from a copy: its state was copied {}.", ago(at, now)));
     }
     if enough {
         report.fine.push("The other servers have room for what the apps of any one server reserve. Apps that reserve nothing are not counted.".to_string());

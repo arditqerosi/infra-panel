@@ -260,7 +260,7 @@ export function ClusterFormPage() {
         open={confirmDelete}
         danger
         title="Remove this cluster from the panel?"
-        message="Only the panel's entry, its saved kubeconfig and its run history are removed. Nothing in the cluster is touched, and its servers go on running. If the app created it, the key for adding servers is removed here too; the control servers keep it."
+        message="Only the panel's entry, its saved kubeconfig and its run history are removed. Nothing in the cluster is touched, and its servers go on running. If the app created it, the key for adding servers is removed here too; the control servers keep it. Copies of its state on this computer can then no longer be opened."
         confirmText="Remove"
         onConfirm={remove}
         onCancel={() => setConfirmDelete(false)}

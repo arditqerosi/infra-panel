@@ -188,7 +188,7 @@ async fn live_53_creates_a_cluster_on_throwaway_machines() {
         print!("{}", &setup.log[*shown..]);
         *shown = setup.log.len();
     });
-    let installation = Installation::open(pool.clone(), setup, env("SETUP_TOKEN"), Default::default(), tell).await.unwrap();
+    let installation = Installation::open(pool.clone(), setup, env("SETUP_TOKEN"), Default::default(), std::path::PathBuf::from(env("SETUP_DB")).with_extension("backups"), tell).await.unwrap();
     let started = Instant::now();
     let result = if action.ends_with("back") { installation.take_back().await } else { installation.run().await };
     println!("RESULT {} after {} s", result.as_ref().map(|_| "ok").unwrap_or_else(|e| e), started.elapsed().as_secs());

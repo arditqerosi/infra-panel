@@ -10,11 +10,12 @@ import { formatAge, formatBytes, formatTime } from "@/lib/format";
 import { usePaged } from "@/lib/usePaged";
 import type { Backup } from "@/types";
 
-const REASONS: Record<Backup["reason"], string> = {
+export const REASONS: Record<Backup["reason"], string> = {
   manual: "by hand",
   schedule: "on schedule",
   deploy: "before a deploy",
   restore: "before a restore",
+  change: "before servers changed",
 };
 
 interface Props {

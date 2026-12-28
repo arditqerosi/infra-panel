@@ -147,6 +147,14 @@ fn commands() -> Commands {
         backup::cluster::restore_cluster_backup,
         backup::cluster::delete_cluster_backup,
         backup::cluster::set_cluster_backup_settings,
+        backup::state::list_state_copies,
+        backup::state::set_state_settings,
+        backup::state::copy_state_now,
+        backup::state::delete_state_copy,
+        backup::state::plan_state_restore,
+        backup::state::put_state_copy,
+        backup::state::prepare_state_server,
+        backup::state::use_state_server,
         saved_commands::list_saved_commands,
         saved_commands::save_command,
         saved_commands::delete_saved_command,
@@ -323,6 +331,7 @@ pub fn run() {
                 server::service::init(pool.clone());
                 tauri::async_runtime::spawn(backup::schedule::watch(app_handle.clone(), pool.clone()));
                 tauri::async_runtime::spawn(backup::cluster::watch(app_handle.clone(), pool.clone()));
+                tauri::async_runtime::spawn(backup::state::watch(app_handle.clone(), pool.clone()));
                 tauri::async_runtime::spawn(deployment::auto::watch(app_handle.clone(), pool.clone()));
                 tauri::async_runtime::spawn(deployment::planned::watch(app_handle.clone(), pool.clone()));
                 tauri::async_runtime::spawn(ci::watch::watch(app_handle.clone(), pool.clone()));

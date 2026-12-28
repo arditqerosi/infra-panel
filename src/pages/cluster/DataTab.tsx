@@ -6,6 +6,7 @@ import { ClusterBackupsCard } from "@/components/ClusterBackupsCard";
 import { codeColors } from "@/components/CodeArea";
 import { Notice } from "@/components/infra/bits";
 import { useCluster } from "@/pages/cluster/ClusterLayout";
+import { StateCard } from "@/pages/cluster/state/StateCard";
 import type { ActionOutput, DataAction } from "@/types";
 
 export function DataTab() {
@@ -13,6 +14,7 @@ export function DataTab() {
   return (
     <div className="flex flex-col gap-10">
       <ClusterBackupsCard cluster={cluster} />
+      <StateCard cluster={cluster} />
       <DataActions />
     </div>
   );

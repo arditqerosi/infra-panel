@@ -18,7 +18,7 @@ pub(super) const END: &[u8] = b"\npanel-backup-is-complete\n";
 /// Writes one backup and returns its file name. It only gets its name once it is complete.
 pub async fn dump(client: &Client, root: &Path, cluster_id: &str, target: &Target, reason: Reason) -> Result<String, String> {
     let database = &target.database;
-    let name = service::file_name(database.kind, reason);
+    let name = service::file_name(database.kind.engine().extension, reason);
     let path = root.join(relative(cluster_id, &database.service, &database.name, &name)?);
     let half = part(&path);
     let made = async {

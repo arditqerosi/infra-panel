@@ -1,6 +1,8 @@
 //! Creates a cluster: the order, and what happens when it stops in the middle. Every step can be
 //! done again, and a server that was ready once is never emptied to try again.
 
+use crate::backup::service::Reason;
+use crate::backup::state;
 use crate::cluster::model::{Cluster, ACCESS_SSH_TUNNEL};
 use crate::cluster::repository as clusters;
 use crate::cluster::service as connections;
@@ -14,6 +16,7 @@ use crate::k8s::volumes::LostClaim;
 use crate::server::service;
 use futures::future::join_all;
 use std::net::Ipv4Addr;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use tokio::sync::Mutex;
@@ -36,18 +39,20 @@ pub struct Installation {
     addresses: Vec<Ipv4Addr>,
     setup: Mutex<ClusterSetup>,
     stop: std::sync::Arc<AtomicBool>,
+    /// The folder on this computer for copies of the cluster's state.
+    copies: PathBuf,
     tell: Tell,
 }
 
 impl Installation {
-    pub async fn open(pool: DbPool, setup: ClusterSetup, token: String, stop: std::sync::Arc<AtomicBool>, tell: Tell) -> Result<Self, String> {
+    pub async fn open(pool: DbPool, setup: ClusterSetup, token: String, stop: std::sync::Arc<AtomicBool>, copies: PathBuf, tell: Tell) -> Result<Self, String> {
         let mut machines = Vec::new();
         for node in &setup.nodes {
             let address = node.address.parse().map_err(|_| format!("{} has no usable address", node.name))?;
             machines.push(Machine::new(service::find(&pool, &node.server_id).await?, node.role, address));
         }
         let addresses = machines.iter().map(|m| m.address).collect();
-        Ok(Self { pool, token, machines, addresses, setup: Mutex::new(setup), stop, tell })
+        Ok(Self { pool, token, machines, addresses, setup: Mutex::new(setup), stop, copies, tell })
     }
 
     /// Changes what is known, saves it and tells the screen.
@@ -137,6 +142,7 @@ impl Installation {
                 self.go_on()?;
                 self.each(&[*i], |i| self.join(i)).await?;
             }
+            self.copy_state().await?;
             self.doing("Letting the new servers through the firewall").await;
             self.let_through(&members, &self.addresses).await?;
         }
@@ -166,6 +172,21 @@ impl Installation {
         }
         self.doing("Connecting the app to the cluster").await;
         self.connect().await
+    }
+
+    /// Before the servers of a cluster change. One copy for each change, also when it goes on later.
+    async fn copy_state(&self) -> Result<(), String> {
+        let setup = self.setup.lock().await.clone();
+        if state::has_copy_since(&self.copies, setup.cluster_id(), &setup.created_at).await {
+            return Ok(());
+        }
+        self.go_on()?;
+        self.doing("Copying the state of the cluster to this computer").await;
+        state::make(&self.copies, setup.cluster_id(), &setup.name, &self.machines[0], Reason::BeforeChange)
+            .await
+            .map_err(|why| format!("Nothing was changed, because the state of the cluster could not be copied first: {why}"))?;
+        self.log("cluster", "its state was copied to this computer").await;
+        Ok(())
     }
 
     async fn let_through(&self, which: &[usize], addresses: &[Ipv4Addr]) -> Result<(), String> {
@@ -534,6 +555,7 @@ impl Installation {
     /// Moves the apps of the servers that leave to the others, then takes those servers out.
     async fn remove(&self) -> Result<(), String> {
         let members = self.members().await;
+        self.copy_state().await?;
         self.doing("Moving its apps to the other servers").await;
         for i in (0..self.machines.len()).filter(|i| !members.contains(i)) {
             self.each(&[i], |i| self.empty(i)).await?;

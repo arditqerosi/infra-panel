@@ -226,6 +226,24 @@ pub async fn finish_change(pool: &DbPool, adding: &ClusterSetup) -> Result<(), S
     change.commit().await.map_err(map_err)
 }
 
+/// All control servers were lost, and this one took their place. The app goes through it now.
+pub async fn replace_controls(pool: &DbPool, cluster_id: &str, new: &SetupNode) -> Result<(), String> {
+    let mut change = pool.begin().await.map_err(map_err)?;
+    sqlx::query("DELETE FROM cluster_nodes WHERE cluster_id = ? AND role = ?").bind(cluster_id).bind(Role::Control).execute(&mut *change).await.map_err(map_err)?;
+    sqlx::query("INSERT INTO cluster_nodes (cluster_id, server_id, position, name, role, address, state, detail, started, was_ready) VALUES (?, ?, 0, ?, ?, ?, ?, '', 1, 1)")
+        .bind(cluster_id)
+        .bind(&new.server_id)
+        .bind(&new.name)
+        .bind(Role::Control)
+        .bind(&new.address)
+        .bind(NodeState::Ready)
+        .execute(&mut *change)
+        .await
+        .map_err(map_err)?;
+    sqlx::query("UPDATE clusters SET server_id = ? WHERE id = ?").bind(&new.server_id).bind(cluster_id).execute(&mut *change).await.map_err(map_err)?;
+    change.commit().await.map_err(map_err)
+}
+
 pub async fn delete(pool: &DbPool, id: &str) -> Result<(), String> {
     sqlx::query("DELETE FROM cluster_setups WHERE id = ?").bind(id).execute(pool).await.map(|_| ()).map_err(map_err)
 }

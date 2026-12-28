@@ -105,3 +105,18 @@ async fn added_servers_join_the_cluster_only_at_the_end() {
     assert_eq!(nodes.iter().map(|n| n.server_id.as_str()).collect::<Vec<_>>(), ["s2", "s3"]);
     assert_eq!(change_of(&pool, "c").await.unwrap(), None);
 }
+
+#[tokio::test]
+async fn a_new_control_server_replaces_all_that_were_lost() {
+    let pool = database().await;
+    for id in ["s1", "s2", "s3"] {
+        add_server(&pool, id).await;
+    }
+    save(&pool, &setup()).await.unwrap();
+    crate::cluster::repository::save(&pool, &crate::cluster::model::Cluster { id: "c".into(), server_id: Some("s2".into()), ..crate::live_tests::cluster() }).await.unwrap();
+    let new = SetupNode { server_id: "s3".into(), name: "s3".into(), address: "10.0.0.3".into(), ..setup().nodes.remove(0) };
+    replace_controls(&pool, "c", &new).await.unwrap();
+    let nodes: Vec<_> = find(&pool, "c").await.unwrap().unwrap().nodes.into_iter().map(|n| (n.server_id, n.role, n.address)).collect();
+    assert_eq!(nodes, [("s3".to_string(), Role::Control, "10.0.0.3".to_string()), ("s1".to_string(), Role::Worker, "10.0.0.1".to_string())]);
+    assert_eq!(crate::cluster::repository::find(&pool, "c").await.unwrap().server_id.as_deref(), Some("s3"));
+}

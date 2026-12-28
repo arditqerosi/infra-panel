@@ -56,6 +56,18 @@ fn one_server_gets_one_sentence() {
 }
 
 #[test]
+fn a_copy_of_the_cluster_itself_must_be_fresh() {
+    let of = |own_state| look(&Facts { machines: machines(3, 3), own_state, ..Default::default() });
+    let days = |n| Some(Some(Utc::now() - Duration::days(n)));
+    for state in [Some(None), days(9)] {
+        assert_eq!(weakness(&of(state), "copy of the cluster itself").unwrap().danger, Danger::Weaker);
+    }
+    assert!(of(None).weaknesses.is_empty(), "this app cannot copy it");
+    let fresh = of(days(1));
+    assert!(fresh.weaknesses.is_empty() && fresh.fine.iter().any(|f| f.contains("24 hours ago")));
+}
+
+#[test]
 fn control_servers_need_a_majority() {
     let of = |machines: Vec<Machine>| look(&Facts { machines, ..Default::default() });
     for (control, title) in [(1, "Too few"), (2, "Too few"), (4, "An even number")] {

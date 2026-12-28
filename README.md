@@ -63,6 +63,7 @@ Also: terminals, a file browser, cron jobs, jump servers, DNS records at GoDaddy
 - Create a cluster (k3s) from your saved Debian or Ubuntu servers, with 1, 3 or 5 control servers: the servers are checked first, everything that will happen is shown, a stopped installation can go on or be taken back, and a test app proves at the end that all servers reach each other
 - Add servers to a cluster the app created, or remove one: its apps move first, and data that exists only there is named and can be backed up before it is deleted
 - When the server that leads to a cluster does not answer, the app goes through another one by itself
+- Copy the state of a cluster the app created, encrypted, every day and before its servers change, and restore it with ready-made commands, also when all control servers are lost
 - See what stops when a server dies, for each server of a cluster, with the lines for your manifests that help against it
 - Workloads: live status, logs, shell into a container, restart, scale, delete a pod, rerun a job, pause or resume an autoscaler
 - Logs of all pods of a workload in one view, with download

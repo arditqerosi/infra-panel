@@ -5,13 +5,11 @@ import { ServerService } from "@/services/server.service";
 import { BackupTable } from "@/components/BackupTable";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
-import { Select } from "@/components/Select";
+import { ScheduleFields } from "@/components/ScheduleFields";
 import { Spinner } from "@/components/Spinner";
 import { Notice, SectionTitle } from "@/components/infra/bits";
 import { formatTime } from "@/lib/format";
-import type { Backup, BackupSchedule, Cluster, ClusterBackups, ClusterBackupSettings, Server } from "@/types";
-
-const HOURS = Array.from({ length: 24 }, (_, hour) => ({ value: String(hour), label: `${String(hour).padStart(2, "0")}:00` }));
+import type { Backup, Cluster, ClusterBackups, ClusterBackupSettings, Server } from "@/types";
 
 export function ClusterBackupsCard({ cluster }: { cluster: Cluster }) {
   const backupService = useService(BackupService);
@@ -111,25 +109,7 @@ export function ClusterBackupsCard({ cluster }: { cluster: Cluster }) {
           )}
 
           <div className="grid items-end gap-4 sm:grid-cols-4">
-            <Select
-              label="Scheduled backup"
-              value={settings.schedule ?? ""}
-              onChange={(value) => change({ schedule: (value || null) as BackupSchedule | null })}
-              options={[
-                { value: "", label: "Off" },
-                { value: "daily", label: "Every day" },
-                { value: "weekly", label: "Every Monday" },
-              ]}
-            />
-            {settings.schedule && (
-              <Select label="At" value={String(settings.hour)} onChange={(hour) => change({ hour: Number(hour) })} options={HOURS} />
-            )}
-            <Select
-              label="Copy backups to"
-              value={settings.copy_to ?? ""}
-              onChange={(value) => change({ copy_to: value || null })}
-              options={[{ value: "", label: "Nowhere" }, ...servers.map((server) => ({ value: server.id, label: server.name }))]}
-            />
+            <ScheduleFields value={settings} servers={servers} onChange={change} />
             <Button
               variant="secondary"
               active={settings.before_deploy}

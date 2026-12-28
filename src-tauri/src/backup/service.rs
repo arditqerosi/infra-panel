@@ -64,6 +64,8 @@ pub enum Reason {
     Manual,
     BeforeDeploy,
     BeforeRestore,
+    /// Before a server is added to a cluster, or removed.
+    BeforeChange,
     Schedule,
 }
 
@@ -73,6 +75,7 @@ impl Reason {
             Reason::Manual => "manual",
             Reason::BeforeDeploy => "deploy",
             Reason::BeforeRestore => "restore",
+            Reason::BeforeChange => "change",
             Reason::Schedule => "schedule",
         }
     }
@@ -86,7 +89,7 @@ pub struct Backup {
     /// On the server, for a download.
     pub path: String,
     pub at: String,
-    /// `manual`, `schedule`, `deploy` (before one) or `restore` (before one)
+    /// `manual`, `schedule`, or before a `deploy`, a `restore`, a `change` of a cluster's servers
     pub reason: String,
     pub bytes: u64,
     /// False for one that is only left as a copy.
@@ -115,17 +118,20 @@ pub(super) fn checked<'a>(what: &str, name: &'a str) -> Result<&'a str, String> 
     }
 }
 
+/// Of a copy of a cluster's own state.
+pub(super) const STATE: &str = "state.age";
+
 /// Milliseconds: the backup made before a restore must never replace the one being restored.
-pub(super) fn file_name(kind: Kind, reason: Reason) -> String {
-    format!("{}-{}.{}", chrono::Utc::now().format("%Y%m%dT%H%M%S%3fZ"), reason.as_str(), kind.engine().extension)
+pub(super) fn file_name(extension: &str, reason: Reason) -> String {
+    format!("{}-{}.{extension}", chrono::Utc::now().format("%Y%m%dT%H%M%S%3fZ"), reason.as_str())
 }
 
 /// `20261226T101530123Z-manual.dump` → time and reason.
 fn parse_file(file: &str) -> Option<(String, String)> {
-    let stem = engines::ALL.iter().find_map(|kind| file.strip_suffix(kind.engine().extension)?.strip_suffix('.'))?;
+    let stem = engines::ALL.iter().map(|kind| kind.engine().extension).chain([STATE]).find_map(|extension| file.strip_suffix(extension)?.strip_suffix('.'))?;
     let (at, reason) = stem.split_once('-')?;
     let at = chrono::NaiveDateTime::parse_from_str(at, "%Y%m%dT%H%M%S%3fZ").ok()?.and_utc();
-    matches!(reason, "manual" | "schedule" | "deploy" | "restore").then(|| (at.to_rfc3339(), reason.to_string()))
+    matches!(reason, "manual" | "schedule" | "deploy" | "restore" | "change").then(|| (at.to_rfc3339(), reason.to_string()))
 }
 
 /// Projects and clusters with a backup or a restore going on, in this app.
@@ -265,7 +271,7 @@ pub(super) fn folder(project_id: &str, service: &str, database: &str) -> String 
 /// Writes one backup and returns its file name. It only gets its name once it is complete.
 pub async fn dump(session: &SshSession, project_id: &str, database: &Database, reason: Reason) -> Result<String, String> {
     let project_id = checked("project", project_id)?;
-    let file = file_name(database.kind, reason);
+    let file = file_name(database.kind.engine().extension, reason);
     let engine = database.kind.engine();
     let make = format!(
         "{} > {file}.part && {} < {file}.part > /dev/null",

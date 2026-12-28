@@ -47,6 +47,8 @@ pub struct Facts {
     /// Budgets that let no pod go although all are fine: `namespace/name`.
     pub stiff_budgets: Vec<(String, String)>,
     pub backups: Backups,
+    /// The newest copy of the cluster's own state, when this app can make them.
+    pub own_state: Option<Option<chrono::DateTime<chrono::Utc>>>,
     /// The node that this app reaches the cluster through, when there is no other way.
     pub way_in: Option<String>,
     pub not_known: Vec<String>,

@@ -20,6 +20,9 @@ const NO_ROOT: &str = "77";
 const SHORT: Duration = Duration::from_secs(40);
 /// Downloads about 75 MB, and may wait for the automatic updates of the server.
 const PREPARE_WITHIN: Duration = Duration::from_secs(20 * 60);
+/// Where k3s puts the copies of its state.
+const SNAPSHOTS: &str = "/var/lib/rancher/k3s/server/db/snapshots";
+const STATE_WITHIN: Duration = Duration::from_secs(180);
 const RECONNECT_FOR: Duration = Duration::from_secs(120);
 
 pub struct Machine {
@@ -216,6 +219,52 @@ exit 0"#,
         let _ = self.root(&format!("rm -rf {FOLDER}/state-before"), &[], SHORT).await;
     }
 
+    /// A new copy of the state database, and the join key without which it cannot be restored.
+    pub async fn state(&self) -> Result<(String, Vec<u8>), String> {
+        let name = format!("deployment-app-{}", uuid::Uuid::new_v4().simple());
+        let output = self.root(&state_script(&name), &[], STATE_WITHIN).await?;
+        let made = output.text.lines().last().and_then(|line| line.split_once(' ')).filter(|_| output.status == "0");
+        let result = match made {
+            None => Err(format!("k3s could not copy its state: {}", without_progress(&output.text))),
+            Some((bytes, token)) => self.read_state(&name).await.and_then(|state| {
+                if state.len().to_string() == bytes { Ok((token.to_string(), state)) } else { Err("The copy of the state is not complete".to_string()) }
+            }),
+        };
+        // Left behind it would only take up room there.
+        let _ = self.root(&format!("cd {SNAPSHOTS} && for f in {name}-*; do k3s etcd-snapshot delete \"$f\"; done >/dev/null 2>&1"), &[], STATE_WITHIN).await;
+        result
+    }
+
+    async fn read_state(&self, name: &str) -> Result<Vec<u8>, String> {
+        let script = format!("{AS_ROOT}\nroot sh -c 'exec cat {SNAPSHOTS}/{name}-*'");
+        let (session, mut state) = (self.session().await?, Vec::new());
+        let command = format!("sh -c {}", shell_quote(&script));
+        let read = session.execute_to(&command, &mut state);
+        tokio::time::timeout(PREPARE_WITHIN, read).await.map_err(|_| "The server did not answer in time".to_string())?.map_err(|e| e.to_string())?;
+        Ok(state)
+    }
+
+    /// Puts a copy of the state where only root can read it, and only under its name once all of
+    /// it is there.
+    pub async fn put_state(&self, path: &str, state: &[u8]) -> Result<(), String> {
+        let script = format!("umask 077; cat > {path}.part && [ \"$(wc -c < {path}.part)\" -eq {} ] && mv {path}.part {path}", state.len());
+        let output = self.root(&script, state, PREPARE_WITHIN).await?;
+        if output.status == "0" { Ok(()) } else { Err(format!("The copy could not be put on {}: {}", self.server.name, output.text)) }
+    }
+
+    /// Notes that this server is to take the place of the control servers of a cluster. The owner
+    /// alone does not tell: the old control servers have the same.
+    pub async fn note_as_replacement(&self, id: &str) -> Result<(), String> {
+        let output = self.root(&format!("mkdir -p {FOLDER} && printf '%s %s' {} {} > {FOLDER}/replacement", shell_quote(id), self.address), &[], SHORT).await?;
+        if output.status == "0" { Ok(()) } else { Err(format!("Nothing can be written on {}: {}", self.server.name, output.text)) }
+    }
+
+    /// The address with which this server was prepared to replace the control servers of the cluster.
+    pub async fn replacement_for(&self, id: &str) -> Result<Option<String>, String> {
+        let noted = self.root(&format!("cat {FOLDER}/replacement 2>/dev/null"), &[], SHORT).await?.text;
+        Ok(noted.split_once(' ').filter(|(cluster, _)| *cluster == id).map(|(_, address)| address.to_string()))
+    }
+
     pub async fn api_ready(&self) -> Result<bool, String> {
         let output = self.root("k3s kubectl --request-timeout=5s get --raw /readyz 2>/dev/null", &[], SHORT).await?;
         Ok(output.text == "ok")
@@ -300,6 +349,17 @@ nft -c -f /etc/deployment-app/cluster.nft.new || fail 'The new firewall rules ar
 mv /etc/deployment-app/cluster.nft.new /etc/deployment-app/cluster.nft
 systemctl restart deployment-cluster-firewall || fail 'The firewall rules could not be loaded.'"#,
         shell_quote(id)
+    )
+}
+
+/// Prints the size of the copy and the join key. The key of the server's file has the checksum of
+/// the cluster in front, which a new server cannot check.
+fn state_script(name: &str) -> String {
+    format!(
+        r#"out=$(k3s etcd-snapshot save --name {name} 2>&1) || {{ echo "$out" | grep -v level=warning | tail -n 4; exit 1; }}
+bytes=$(cat {SNAPSHOTS}/{name}-* | wc -c)
+[ "$bytes" -gt 0 ] || {{ echo 'It made no file.'; exit 1; }}
+echo "$bytes $(sed 's/^K10.*::server://' /var/lib/rancher/k3s/server/token)""#
     )
 }
 

@@ -2,6 +2,7 @@
 //! in one file that is encrypted with a passphrase (the `age` format). What only tells what
 //! happened (deploys, audit log, measurements) stays behind.
 
+use crate::backup::state;
 use crate::cluster::model::Cluster;
 use crate::cluster::setup::{repository as setups, token_account};
 use crate::cluster::{repository as clusters, service::kubeconfig_account};
@@ -63,6 +64,8 @@ struct Contents {
     cluster_limits: BTreeMap<String, Limits>,
     /// By cluster.
     cluster_backups: BTreeMap<String, crate::backup::cluster::Settings>,
+    /// How the state of a cluster is copied, by cluster.
+    cluster_states: BTreeMap<String, state::Settings>,
     /// Which servers the clusters made by the app consist of. One that is not finished stays behind.
     cluster_setups: Vec<setups::ClusterSetup>,
     known_hosts: Vec<String>,
@@ -87,7 +90,7 @@ fn project_accounts(id: &str) -> Vec<String> {
 }
 
 fn cluster_accounts(id: &str) -> Vec<String> {
-    vec![kubeconfig_account(id), token_account(id), format!("cluster:{id}:registry"), format!("cluster:{id}:errors-token")]
+    vec![kubeconfig_account(id), token_account(id), state::key_account(id), format!("cluster:{id}:registry"), format!("cluster:{id}:errors-token")]
 }
 
 fn git_accounts(id: &str) -> Vec<String> {
@@ -167,6 +170,10 @@ async fn collect(pool: &DbPool, keychain: bool) -> Result<Contents, String> {
         let backups = crate::backup::cluster::settings(pool, &row.id).await?;
         if backups != Default::default() {
             contents.cluster_backups.insert(row.id.clone(), backups);
+        }
+        let states = state::settings(pool, &row.id).await?;
+        if states != Default::default() {
+            contents.cluster_states.insert(row.id.clone(), states);
         }
         contents.cluster_setups.extend(setups::find(pool, &row.id).await?.filter(|setup| setup.status == setups::Status::Done));
     }
@@ -327,6 +334,11 @@ async fn add(pool: &DbPool, contents: Contents) -> Result<Imported, String> {
             if let Err(e) = crate::backup::cluster::save(pool, id, backups).await {
                 import.result.errors.push(format!("Backups of a cluster: {e}"));
             }
+        }
+    }
+    for (id, states) in contents.cluster_states.iter().filter(|(id, _)| new_clusters.contains(id)) {
+        if let Err(e) = state::save(pool, id, states).await {
+            import.result.errors.push(format!("Copies of a cluster's state: {e}"));
         }
     }
     for setup in contents.cluster_setups.iter().filter(|setup| new_clusters.contains(&setup.id)) {

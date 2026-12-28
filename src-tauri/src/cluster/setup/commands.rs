@@ -42,13 +42,13 @@ pub fn is_busy(server_id: &str) -> bool {
 }
 
 /// Holds the servers of a cluster until it is dropped.
-struct Claim {
+pub(crate) struct Claim {
     id: String,
     stop: Arc<AtomicBool>,
 }
 
 impl Claim {
-    fn new(id: &str, servers: Vec<String>) -> Result<Self, String> {
+    pub(crate) fn new(id: &str, servers: Vec<String>) -> Result<Self, String> {
         let mut all = busy().lock().map_err(|e| e.to_string())?;
         if all.contains_key(id) || all.values().any(|b| b.servers.iter().any(|s| servers.contains(s))) {
             return Err("A cluster is already being created on one of these servers".to_string());
@@ -119,7 +119,7 @@ pub struct NewCluster {
 }
 
 /// What the app does on these servers that must not be cut off.
-async fn nothing_in_the_way(pool: &DbPool, servers: &[String]) -> Result<(), String> {
+pub(crate) async fn nothing_in_the_way(pool: &DbPool, servers: &[String]) -> Result<(), String> {
     for id in servers {
         let why = match upkeep::doing(id) {
             Some(what) => Some(format!("{what}.")),
@@ -132,7 +132,7 @@ async fn nothing_in_the_way(pool: &DbPool, servers: &[String]) -> Result<(), Str
     Ok(())
 }
 
-fn new_node(server: CheckedServer) -> Result<SetupNode, String> {
+pub(crate) fn new_node(server: CheckedServer) -> Result<SetupNode, String> {
     Ok(SetupNode {
         address: server.address.ok_or_else(|| format!("{} has no usable address", server.name))?,
         server_id: server.server_id,
@@ -195,7 +195,7 @@ pub async fn create_cluster(app: AppHandle, pool: State<'_, DbPool>, data: NewCl
 }
 
 /// The finished cluster, when the app made it and nothing else changes its servers now.
-async fn changeable(pool: &DbPool, id: &str) -> Result<ClusterSetup, String> {
+pub(crate) async fn changeable(pool: &DbPool, id: &str) -> Result<ClusterSetup, String> {
     crate::cluster::service::ensure_writable(&crate::cluster::repository::find(pool, id).await?)?;
     let setup = repository::find(pool, id).await?.filter(|setup| setup.status == Status::Done);
     let setup = setup.ok_or("This app did not create this cluster, so it cannot add or remove its servers.")?;
@@ -373,7 +373,7 @@ fn work(app: AppHandle, pool: DbPool, setup: ClusterSetup, claim: Claim, take_ba
         let result = async {
             let token = secrets::get_string(&token_account(&cluster_id))?.ok_or("The key to join this cluster is no longer in the keychain. It can only be taken back.");
             let token = if take_back || leaving { token.unwrap_or_else(|_| new_token()) } else { token? };
-            let installation = Installation::open(pool.clone(), setup.clone(), token, claim.stop.clone(), tell).await?;
+            let installation = Installation::open(pool.clone(), setup.clone(), token, claim.stop.clone(), crate::backup::copies_folder(&app), tell).await?;
             if take_back { installation.take_back().await } else { installation.run().await }
         }
         .await;

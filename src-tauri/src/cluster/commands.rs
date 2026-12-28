@@ -131,6 +131,7 @@ pub async fn delete_cluster(
     setup::repository::delete(pool.inner(), &id).await?;
     let _ = secrets::delete(&kubeconfig_account(&id));
     let _ = secrets::delete(&setup::token_account(&id));
+    let _ = secrets::delete(&crate::backup::state::key_account(&id));
     for suffix in ["registry", "errors-token"] {
         let _ = secrets::delete(&format!("cluster:{id}:{suffix}"));
     }

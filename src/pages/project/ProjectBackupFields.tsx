@@ -1,6 +1,7 @@
-import { Button, Select } from "@/components";
+import { Button } from "@/components";
+import { ScheduleFields } from "@/components/ScheduleFields";
 import type { ProjectForm } from "@/pages/project/projectForm";
-import type { BackupSchedule, Server } from "@/types";
+import type { Server } from "@/types";
 
 interface ProjectBackupFieldsProps {
   form: ProjectForm;
@@ -28,33 +29,18 @@ export function ProjectBackupFields({ form, otherServers, onChange }: ProjectBac
       </div>
 
       <div className="grid gap-4 sm:grid-cols-3">
-        <Select
-          label="Scheduled backup"
-          value={form.backup_schedule}
-          onChange={(value) => onChange({ ...form, backup_schedule: value as BackupSchedule | "" })}
-          options={[
-            { value: "", label: "Off" },
-            { value: "daily", label: "Every day" },
-            { value: "weekly", label: "Every Monday" },
-          ]}
-        />
-        {form.backup_schedule && (
-          <Select
-            label="At"
-            value={String(form.backup_hour)}
-            onChange={(value) => onChange({ ...form, backup_hour: Number(value) })}
-            options={Array.from({ length: 24 }, (_, hour) => ({ value: String(hour), label: `${String(hour).padStart(2, "0")}:00` }))}
-          />
-        )}
-        <Select
-          label="Copy backups to"
-          value={form.backup_copy_to}
-          onChange={(backup_copy_to) => onChange({ ...form, backup_copy_to })}
-          options={[
-            { value: "", label: "Nowhere" },
-            { value: "local", label: "This computer" },
-            ...otherServers.map((server) => ({ value: server.id, label: server.name })),
-          ]}
+        <ScheduleFields
+          value={{ schedule: form.backup_schedule || null, hour: form.backup_hour, copy_to: form.backup_copy_to || null }}
+          servers={otherServers}
+          thisComputer
+          onChange={(change) =>
+            onChange({
+              ...form,
+              ...(change.schedule !== undefined && { backup_schedule: change.schedule ?? "" }),
+              ...(change.hour !== undefined && { backup_hour: change.hour }),
+              ...(change.copy_to !== undefined && { backup_copy_to: change.copy_to ?? "" }),
+            })
+          }
         />
       </div>
       <p className="text-sm text-muted">
