@@ -98,7 +98,7 @@ pub(super) async fn exec<W: AsyncWrite + Unpin>(
     tokio::time::timeout(limit, run).await.map_err(|_| "The pod did not answer in time".to_string())?
 }
 
-pub(super) async fn ask(client: &Client, target: &Target, script: &str) -> Result<String, String> {
+pub(crate) async fn ask(client: &Client, target: &Target, script: &str) -> Result<String, String> {
     let mut output = Vec::new();
     exec(client, target, script, None, &mut output, LOOK).await?;
     Ok(String::from_utf8_lossy(&output).into_owned())

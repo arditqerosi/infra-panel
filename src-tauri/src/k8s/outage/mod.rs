@@ -12,6 +12,7 @@ mod lines;
 pub use aside::migrate;
 pub use commands::*;
 
+pub(crate) use apps::App;
 pub(crate) use commands::{look, points_to};
 
 #[cfg(test)]

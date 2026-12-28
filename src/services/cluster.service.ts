@@ -1,5 +1,5 @@
 import { IBackend, Injectable } from "@/di";
-import type { ActionOutput, ChosenServer, Cluster, ClusterCheck, ClusterHealth, ClusterHistory, ClusterPreview, ClusterSetup, ClusterStatus, ImageScan, KubeContext, LoadedProfile, LogHits, MetricsSnapshot, NewClusterRequest, OutageReport, RemovalPlan, SaveCluster, SecurityFinding, Snapshot, WayIn } from "@/types";
+import type { ActionOutput, ChosenServer, Cluster, ClusterCheck, ClusterHealth, ClusterHistory, ClusterPreview, ClusterSetup, ClusterStatus, ImageScan, KeepAlive, KubeContext, LoadedProfile, LogHits, MetricsSnapshot, NewClusterRequest, OutageReport, RemovalPlan, SaveCluster, SecurityFinding, Snapshot, WayIn } from "@/types";
 
 /** Saved clusters, what they report and how safe they are. */
 @Injectable([IBackend])
@@ -60,6 +60,8 @@ export class ClusterService {
   readonly clusterSecurity = (clusterId: string) => this.backend.call<SecurityFinding[]>("cluster_security", { clusterId });
   /** What stops when one server dies. */
   readonly clusterOutage = (clusterId: string) => this.backend.call<OutageReport>("cluster_outage", { clusterId });
+  /** `key`: of the finding about the data. It only reads. */
+  readonly keepAliveGuide = (clusterId: string, key: string) => this.backend.call<KeepAlive>("keep_alive_guide", { clusterId, key });
   /** Without a reason it counts again. */
   readonly putOutageAside = (clusterId: string, key: string, reason: string | null) =>
     this.backend.call<void>("put_outage_aside", { clusterId, key, reason });

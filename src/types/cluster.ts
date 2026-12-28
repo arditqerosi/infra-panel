@@ -140,6 +140,8 @@ export interface RemovalPlan {
   drain: DrainPlan;
   /** Only on this server, so deleted with it. */
   volumes: LostVolume[];
+  /** Claims of databases that have complete copies on other servers, and get a new one. */
+  copied: string[];
   /** Set when the app and its deploys go through this server: the one that takes over. */
   next: { server: string; deploys: SecurityFinding[] } | null;
 }
@@ -161,6 +163,8 @@ export interface LostVolume {
 
 /** What is known about a server of a cluster that does not answer. */
 export interface GonePlan {
+  /** Claims of databases that go on with their other copies, and get a new one. */
+  copied: string[];
   since: string | null;
   /** Why nothing can be done now. */
   refused: string | null;

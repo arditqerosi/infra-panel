@@ -270,6 +270,8 @@ pub struct RemovalPlan {
     pub drain: DrainPlan,
     /// Volumes that are only on this server. They are deleted with it.
     pub volumes: Vec<LocalVolume>,
+    /// Claims of databases that have complete copies on other servers. They get a new copy.
+    pub copied: Vec<String>,
     pub next: Option<Next>,
 }
 
@@ -359,13 +361,16 @@ pub(super) async fn removal(conn: &ClusterConn, cluster: &ClusterSetup, node: &s
     let leaving = &cluster.nodes[i];
     let (staying, ready) = controls_without(cluster, &nodes, i);
     let drain = crate::k8s::nodes::plan(&conn.client_once, node).await?;
+    let volumes = crate::k8s::volumes::only_on(&conn.client, node).await?;
+    let copied = crate::cluster::new_copies::copied_elsewhere(&conn.client, node, &volumes).await?;
     let plan = RemovalPlan {
         server: leaving.name.clone(),
         role: leaving.role,
         refused: refusal(leaving, staying, ready, drain.other_nodes),
         warning: weaker(leaving, staying),
         drain,
-        volumes: crate::k8s::volumes::only_on(&conn.client, node).await?,
+        volumes: volumes.into_iter().filter(|v| !copied.contains(&v.claim)).collect(),
+        copied,
         next: None,
     };
     Ok((i, plan))

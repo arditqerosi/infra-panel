@@ -2,6 +2,7 @@
 
 use super::apps::{apps, App, SYSTEM};
 use super::domains::Domain;
+use crate::k8s::copying::{made_by_postgres, Copied};
 use crate::k8s::snapshot::Inputs;
 use k8s_openapi::api::core::v1::{Node, PersistentVolume, Service};
 use k8s_openapi::api::policy::v1::PodDisruptionBudget;
@@ -51,6 +52,8 @@ pub struct Facts {
     pub own_state: Option<Option<chrono::DateTime<chrono::Utc>>>,
     /// The node that this app reaches the cluster through, when there is no other way.
     pub way_in: Option<String>,
+    /// Data that is on several servers, or meant to be.
+    pub copied: Vec<Copied>,
     pub not_known: Vec<String>,
 }
 
@@ -105,6 +108,7 @@ pub fn read(
     volumes: Result<Vec<PersistentVolume>, String>,
     services: Result<Vec<Service>, String>,
     budgets: Result<Vec<PodDisruptionBudget>, String>,
+    copied: Vec<Copied>,
 ) -> Facts {
     let wanted = |namespace: &str| !SYSTEM.contains(&namespace) && namespaces.is_none_or(|list| list.iter().any(|n| n == namespace));
     let mut not_known = Vec::new();
@@ -122,7 +126,7 @@ pub fn read(
         Vec::new()
     });
 
-    let all = apps(inputs, &volumes);
+    let all = apps(inputs, &volumes, &copied);
     let tied: BTreeSet<(&str, &str)> = all.iter().flat_map(|a| &a.local).filter_map(|(claim, _)| claim.split_once('/')).collect();
     let names = all.iter().find(|a| a.namespace == "kube-system" && a.labels.get("k8s-app").is_some_and(|l| l == "kube-dns")).cloned();
     let mut doors: Vec<App> = Vec::new();
@@ -145,12 +149,14 @@ pub fn read(
         apps: all.iter().filter(|a| wanted(&a.namespace) && !is_door(a)).cloned().collect(),
         stiff_budgets: budgets
             .iter()
-            .filter(|b| stiff(b))
+            // This operator moves the main copy away by itself when a server is emptied.
+            .filter(|b| stiff(b) && !made_by_postgres(b.metadata.owner_references.as_deref()))
             .filter_map(|b| Some((b.metadata.namespace.clone()?, b.metadata.name.clone()?)))
             .filter(|(namespace, _)| wanted(namespace))
             .collect(),
         names,
         doors,
+        copied: copied.into_iter().filter(|c| wanted(&c.namespace)).collect(),
         not_known,
         ..Default::default()
     }

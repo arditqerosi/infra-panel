@@ -6,11 +6,11 @@
 #
 # A read-only panel: delete the `infra-panel-operate` ClusterRole and its binding below.
 #
-# What it can never do, because no rule here grants it: delete a namespace, a volume or a
-# claim; create workloads from manifests; change RBAC, network policies, services, quotas or
+# What it can never do, because no rule here grants it: delete a namespace; create workloads from manifests; change RBAC, network policies, services, quotas or
 # secrets.
-# Six optional roles below are created but not granted: reading secrets, reading Helm releases,
-# reading who has which rights, emptying nodes, editing workload YAML, and changing config maps.
+# Seven optional roles below are created but not granted: reading secrets, reading Helm releases,
+# reading who has which rights, emptying nodes, giving up a dead server (which may delete volumes
+# and claims), editing workload YAML, and changing config maps.
 # Until you bind them, the panel cannot do any of that either.
 #
 # One thing to know about `infra-panel-operate`: Kubernetes cannot allow "restart" alone. The
@@ -67,6 +67,13 @@ rules:
   - apiGroups: [networking.k8s.io]
     resources: [networkpolicies, ingresses]
     verbs: [get, list, watch]
+  # Databases and volumes that are on several servers at once.
+  - apiGroups: [postgresql.cnpg.io]
+    resources: [clusters]
+    verbs: [get, list]
+  - apiGroups: [longhorn.io]
+    resources: [volumes, replicas]
+    verbs: [get, list]
   # "If a server dies": budgets that let no pod go.
   - apiGroups: [policy]
     resources: [poddisruptionbudgets]

@@ -59,3 +59,7 @@ pub fn traefik() -> String {
 pub fn budget(namespace: &str, name: &str) -> String {
     format!("# PodDisruptionBudget {namespace}/{name}, instead of minAvailable\nspec:\n  maxUnavailable: 1\n")
 }
+
+pub fn waits(title: &str) -> String {
+    format!("# Cluster {title}\nspec:\n  postgresql:\n    synchronous:\n      method: any\n      number: 1\n")
+}

@@ -27,6 +27,12 @@ pub struct Target {
     pub(super) claims: Vec<String>,
 }
 
+impl Target {
+    pub fn pod(&self) -> &str {
+        &self.pod
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct Look {
     pub targets: Vec<Target>,

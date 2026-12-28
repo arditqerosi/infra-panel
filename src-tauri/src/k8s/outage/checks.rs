@@ -5,6 +5,7 @@ use super::apps::App;
 use super::facts::Facts;
 use super::judge::{ago, count, may_die, Danger, Help, Item, Weakness};
 use super::lines;
+use crate::k8s::copying::{Copied, Way};
 use crate::runtime::model::workload_id;
 use chrono::{DateTime, Duration, Utc};
 use std::collections::BTreeSet;
@@ -18,6 +19,7 @@ pub(super) const CHECKS: &[Check] = &[
     doors,
     data_on_one_server,
     data_without_backup,
+    who_switches_databases,
     one_copy,
     copies_together,
     bare_pods,
@@ -26,6 +28,8 @@ pub(super) const CHECKS: &[Check] = &[
     domains,
     too_small,
     data_on_several_servers,
+    missing_copies,
+    copies_that_lag,
     stiff_budgets,
 ];
 
@@ -144,8 +148,8 @@ fn data_on_one_server(facts: &Facts, now: DateTime<Utc>) -> Option<Weakness> {
         "Data that is on one server only",
         "When that server dies for good, the data is gone, and its app stays stopped.",
         "A database that copies itself to other servers. Until then, backups.",
-        with_data(facts).filter(|a| data_nodes(a).len() == 1).map(|a| data_item("data", a, facts, now)).collect(),
-        None,
+        with_data(facts).filter(|a| !a.copies_itself && data_nodes(a).len() == 1).map(|a| data_item("data", a, facts, now)).collect(),
+        Some(Help::KeepAlive),
     )
 }
 
@@ -158,16 +162,33 @@ fn data_without_backup(facts: &Facts, now: DateTime<Utc>) -> Option<Weakness> {
     weakness(
         Danger::Data,
         "Data without a fresh backup",
-        "It is the only thing left when the server with the data dies.",
+        "It is the only thing left when the data is deleted by mistake, or when the last server with it dies.",
         if facts.backups.copied { "A schedule under Data." } else { "A schedule under Data, and a second place for the copies: today they are only on this computer." },
         unsaved.map(|a| app_item("backup", a, Some(backup_note(a, facts, now)), None)).collect(),
         Some(Help::Backups),
     )
 }
 
+/// The program that makes another copy of a database the main one.
+fn switches_databases(app: &App) -> bool {
+    app.labels.get("app.kubernetes.io/name").is_some_and(|name| name == "cloudnative-pg")
+}
+
+fn who_switches_databases(facts: &Facts, _: DateTime<Utc>) -> Option<Weakness> {
+    let alone = facts.apps.iter().filter(|a| switches_databases(a) && a.on.len() < 2);
+    weakness(
+        Danger::Stops,
+        "What switches databases over runs on one server",
+        "When a server dies that has both this program and the main copy of a database, the database is away until Kubernetes started the program elsewhere, after about 5 minutes.",
+        "2 copies of it. One of them works, the other one takes over.",
+        alone.map(|a| app_item("switch", a, Some(where_it_runs(a)), lines::copies(a, a.desired < 2))).collect(),
+        None,
+    )
+}
+
 /// Without data, and started again by Kubernetes.
 fn ordinary(facts: &Facts) -> impl Iterator<Item = &App> {
-    facts.apps.iter().filter(|a| a.local.is_empty() && a.kind != "Pod")
+    facts.apps.iter().filter(|a| a.local.is_empty() && a.kind != "Pod" && !switches_databases(a))
 }
 
 fn one_copy(facts: &Facts, _: DateTime<Utc>) -> Option<Weakness> {
@@ -279,7 +300,36 @@ fn data_on_several_servers(facts: &Facts, now: DateTime<Utc>) -> Option<Weakness
         "Data on several servers",
         "Each copy of the app has a disk of its own. This only helps if the program copies its data to the others by itself: the app cannot see that.",
         "Look into the program's settings. If it does copy, put this aside.",
-        with_data(facts).filter(|a| data_nodes(a).len() > 1).map(|a| data_item("split", a, facts, now)).collect(),
+        with_data(facts).filter(|a| !a.copies_itself && data_nodes(a).len() > 1).map(|a| data_item("split", a, facts, now)).collect(),
+        None,
+    )
+}
+
+fn copied_item(kind: &str, data: &Copied, note: String, lines: Option<String>) -> Item {
+    item(format!("{kind}:{:?}:{}", data.way, data.title()), data.title(), Some(note), lines)
+}
+
+fn missing_copies(facts: &Facts, _: DateTime<Utc>) -> Option<Weakness> {
+    let note = |c: &Copied| format!("{} of {} copies, on {}{}", c.ready, c.wanted, joined(&c.on), c.state.as_ref().map_or(String::new(), |state| format!(". It says: {state}")));
+    let missing = facts.copied.iter().filter(|c| c.survives() && c.ready < c.wanted);
+    weakness(
+        Danger::Weaker,
+        "Data with a copy missing",
+        "It still survives one dead server, but there are fewer copies than there should be.",
+        "A new copy is made by itself when its server is back. When that server is gone for good, give it up on the Overview.",
+        missing.map(|c| copied_item("copy", c, note(c), None)).collect(),
+        None,
+    )
+}
+
+fn copies_that_lag(facts: &Facts, _: DateTime<Utc>) -> Option<Weakness> {
+    let lag = facts.copied.iter().filter(|c| c.way == Way::Postgres && c.survives() && !c.waits);
+    weakness(
+        Danger::Weaker,
+        "Databases whose copies may lag behind",
+        "When the main copy dies, what was saved in its last moments can be missing in the others.",
+        "Let the database wait until one other copy has it. Each write then takes a little longer.",
+        lag.map(|c| copied_item("lag", c, format!("Main copy on {}", c.main.as_deref().unwrap_or("no server")), Some(lines::waits(&c.title())))).collect(),
         None,
     )
 }
@@ -299,9 +349,11 @@ fn stiff_budgets(facts: &Facts, _: DateTime<Utc>) -> Option<Weakness> {
 /// What is good already.
 pub(super) fn fine(facts: &Facts, now: DateTime<Utc>) -> Vec<String> {
     let spread: Vec<String> = ordinary(facts).filter(|a| a.on.len() > 1).map(App::title).collect();
+    let several: Vec<String> = facts.copied.iter().filter(|c| c.survives() && c.ready >= c.wanted).map(|c| format!("{} on {}", c.title(), joined(&c.on))).collect();
     let copied = facts.own_state.flatten().filter(|at| now - *at <= Duration::days(FRESH_DAYS));
     [
         (!spread.is_empty()).then(|| format!("Copies on different servers: {}.", spread.join(", "))),
+        (!several.is_empty()).then(|| format!("Data with complete copies on several servers: {}.", several.join("; "))),
         may_die(&facts.machines)
             .filter(|number| *number > 0)
             .map(|number| format!("The cluster itself goes on when {number} of its {} control servers {}.", control_servers(facts).len(), if number == 1 { "dies" } else { "die" })),

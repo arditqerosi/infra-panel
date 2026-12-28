@@ -1,6 +1,7 @@
 //! Gives a dead server up, so that its apps start elsewhere. In this order: its volumes are kept,
 //! its pods are let go, and only then can their claims get an empty volume.
 
+use crate::cluster::new_copies::renew;
 use crate::cluster::service::ClusterConn;
 use crate::db::DbPool;
 use crate::error::map_err;
@@ -101,6 +102,7 @@ pub(super) async fn free(pool: &DbPool, conn: &ClusterConn, node: &str, start_em
         claim.replace(client).await?;
     }
     forget(pool, id, node).await?;
+    renew(client, node).await?;
     Ok(claims.iter().map(LostClaim::name).collect())
 }
 

@@ -3,6 +3,7 @@ use super::domains::Domain;
 use super::facts::{read, Backups, Facts, Machine};
 use super::judge::{judge, Danger, Help, Report, Weakness};
 use super::{aside, lines};
+use crate::k8s::copying::{Copied, Way};
 use crate::k8s::snapshot::Inputs;
 use chrono::{Duration, Utc};
 use std::collections::{BTreeMap, HashMap};
@@ -227,9 +228,10 @@ fn the_objects_of_a_cluster_become_facts() {
         ..Default::default()
     };
     let volume = yaml("metadata: { name: v }\nspec: { claimRef: { namespace: data, name: pg-1 }, nodeAffinity: { required: { nodeSelectorTerms: [{ matchExpressions: [{ key: kubernetes.io/hostname, operator: In, values: [n2-host] }] }] } } }");
+    let kept = yaml("metadata: { name: w }\nspec: { claimRef: { namespace: data, name: pg-1 }, nodeAffinity: { required: { nodeSelectorTerms: [{ matchExpressions: [{ key: kubernetes.io/hostname, operator: In, values: [n1-host] }] }] } } }\nstatus: { phase: Released }");
     let service = yaml("metadata: { name: door, namespace: kube-system }\nspec: { type: LoadBalancer, selector: { k8s-app: door }, ports: [{ port: 443 }] }");
     let budget = |name: &str, allowed: i32| yaml(&format!("metadata: {{ name: {name}, namespace: shop }}\nstatus: {{ expectedPods: 2, currentHealthy: 2, desiredHealthy: 2, disruptionsAllowed: {allowed} }}"));
-    let facts = read(&inputs, None, Ok(vec![volume]), Ok(vec![service]), Ok(vec![budget("stiff", 0), budget("soft", 1)]));
+    let facts = read(&inputs, None, Ok(vec![volume, kept]), Ok(vec![service]), Ok(vec![budget("stiff", 0), budget("soft", 1)]), Vec::new());
 
     let found: Vec<(String, &str)> = facts.apps.iter().map(|a| (a.title(), a.kind.as_str())).collect();
     assert_eq!(found, [("data/pg".to_string(), "Cluster"), ("shop/lonely".to_string(), "Pod")]);
@@ -241,7 +243,7 @@ fn the_objects_of_a_cluster_become_facts() {
     assert!(first.control && first.etcd && first.open && !second.open);
     assert_eq!((first.memory_reserved, first.memory_moving), (5 << 30, 4 << 30), "the agent does not move");
     assert_eq!((second.memory_reserved, second.memory_moving), (1 << 30, 0), "its data keeps it there");
-    let refused = read(&inputs, None, Err("no".into()), Err("no".into()), Err("no".into()));
+    let refused = read(&inputs, None, Err("no".into()), Err("no".into()), Err("no".into()), Vec::new());
     assert_eq!(refused.not_known.len(), 3);
 }
 
@@ -255,4 +257,57 @@ async fn a_reason_is_kept_until_it_is_taken_back() {
     assert_eq!(aside::all(&pool, "c").await.unwrap(), HashMap::from([("k".to_string(), "new".to_string())]));
     aside::set(&pool, "c", "k", None).await.unwrap();
     assert!(aside::all(&pool, "c").await.unwrap().is_empty());
+}
+
+fn copied(name: &str, on: &[&str], wanted: usize) -> Copied {
+    Copied { way: Way::Postgres, namespace: "shop".into(), name: name.into(), main: None, on: on.iter().map(|n| n.to_string()).collect(), ready: on.len(), wanted, waits: true, state: None }
+}
+
+#[test]
+fn a_database_that_copies_itself_is_not_lost_with_a_server() {
+    let database = || App { copies_itself: true, ..with_data(app("pg", "Cluster", 3, &["n1", "n2", "n3"])) };
+    let facts = Facts { machines: machines(3, 3), apps: vec![database()], copied: vec![copied("pg", &["n1", "n2", "n3"], 3)], ..Default::default() };
+    let report = look(&facts);
+    assert!(weakness(&report, "on one server only").is_none() && weakness(&report, "Data on several servers").is_none());
+    assert_eq!(names(&report, "without a fresh backup"), ["shop/pg"], "copies are no backup");
+    assert!(report.fates.iter().all(|f| f.data.is_empty() && f.stays_away.is_empty() && f.weaker == ["shop/pg"]));
+    assert!(report.fine.iter().any(|f| f.contains("shop/pg on n1, n2, n3")));
+
+    let lagging = Copied { waits: false, ..copied("pg", &["n1", "n2"], 3) };
+    let report = look(&Facts { copied: vec![lagging], ..facts });
+    assert_eq!(names(&report, "copy missing"), ["shop/pg"]);
+    assert!(weakness(&report, "lag behind").unwrap().items[0].lines.as_ref().unwrap().contains("synchronous"));
+}
+
+#[test]
+fn what_switches_databases_over_is_told_apart() {
+    let operator = |on: &[&str]| {
+        let mut app = app("operator", "Deployment", 1, on);
+        app.labels.insert("app.kubernetes.io/name".into(), "cloudnative-pg".into());
+        look(&Facts { machines: machines(3, 3), apps: vec![app], ..Default::default() })
+    };
+    let alone = operator(&["n1"]);
+    assert_eq!(names(&alone, "switches databases"), ["shop/operator"]);
+    assert!(weakness(&alone, "Apps with one copy").is_none());
+    assert!(operator(&["n1", "n2"]).weaknesses.is_empty());
+}
+
+#[test]
+fn copies_that_are_not_complete_do_not_count() {
+    let owner = "{ apiVersion: postgresql.cnpg.io/v1, kind: Cluster, name: pg, uid: x, controller: true }";
+    let claim = |n: &str| format!(", volumes: [{{ name: d, persistentVolumeClaim: {{ claimName: {n} }} }}]");
+    let node = |name: &str| Arc::new(yaml(&format!("metadata: {{ name: {name} }}")));
+    let inputs = Inputs {
+        nodes: vec![node("n1"), node("n2")],
+        pods: [pod("shop", "pg-1", owner, "n1", &claim("pg-1")), pod("shop", "pg-2", owner, "n2", &claim("pg-2")), pod("shop", "files", "", "n2", &claim("files"))].iter().map(|t| Arc::new(yaml(t))).collect(),
+        ..Default::default()
+    };
+    let volume = |n: &str, node: &str| yaml(&format!("metadata: {{ name: {n} }}\nspec: {{ claimRef: {{ namespace: shop, name: {n} }}, nodeAffinity: {{ required: {{ nodeSelectorTerms: [{{ matchExpressions: [{{ key: kubernetes.io/hostname, operator: In, values: [{node}] }}] }}] }} }} }}"));
+    let budget = yaml(&format!("metadata: {{ name: pg-primary, namespace: shop, ownerReferences: [{owner}] }}\nstatus: {{ expectedPods: 1, currentHealthy: 1, desiredHealthy: 1, disruptionsAllowed: 0 }}"));
+    let files = Copied { way: Way::Longhorn, ..copied("files", &["n1"], 2) };
+    let facts = read(&inputs, None, Ok(vec![volume("pg-1", "n1"), volume("pg-2", "n2")]), Ok(Vec::new()), Ok(vec![budget]), vec![copied("pg", &["n1"], 2), files]);
+    let of = |name: &str| facts.apps.iter().find(|a| a.name == name).unwrap();
+    assert!(!of("pg").copies_itself && of("pg").only_on("n1") && of("pg").local.len() == 1);
+    assert!(of("files").local.contains(&("shop/files".to_string(), "n1".to_string())), "one copy left is a disk of that server");
+    assert!(facts.stiff_budgets.is_empty(), "its operator moves it");
 }

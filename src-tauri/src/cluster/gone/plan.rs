@@ -2,6 +2,7 @@
 
 use super::free::is_freed;
 use crate::backup::cluster::{newest_backups, workload};
+use crate::cluster::new_copies::renewable;
 use crate::cluster::service::ClusterConn;
 use crate::cluster::setup::repository::{self as setups, Status};
 use crate::cluster::setup::{gone_removal, GoneRemoval};
@@ -43,6 +44,8 @@ pub struct GonePlan {
     pub stuck: Vec<String>,
     /// Data that is only there and that an app still waits for.
     pub volumes: Vec<GoneVolume>,
+    /// Claims of databases that go on with their other copies. They get a new copy.
+    pub copied: Vec<String>,
     /// Domains that point only there.
     pub domains: Vec<String>,
     pub domains_error: Option<String>,
@@ -78,7 +81,7 @@ async fn answers(server: &Server) -> bool {
     signs_in || listens
 }
 
-fn claims_of(pod: &Pod) -> impl Iterator<Item = String> + '_ {
+pub(crate) fn claims_of(pod: &Pod) -> impl Iterator<Item = String> + '_ {
     let namespace = pod.metadata.namespace.as_deref().unwrap_or_default();
     pod.spec.iter().flat_map(|s| s.volumes.iter().flatten()).filter_map(|v| v.persistent_volume_claim.as_ref()).map(move |c| format!("{namespace}/{}", c.claim_name))
 }
@@ -140,6 +143,7 @@ pub(super) async fn plan(pool: &DbPool, conn: &ClusterConn, backups: &Path, node
         Some(setup) => gone_removal(conn, &setup, node).await?.map(|(_, removal)| removal),
         None => None,
     };
+    let copied = renewable(&conn.client, node, &volumes, &pods).await?;
     let tied: BTreeSet<&str> = volumes.iter().map(|v| v.claim.as_str()).collect();
     let here: Vec<Pod> = pods.iter().filter(|p| p.spec.as_ref().and_then(|s| s.node_name.as_deref()) == Some(node)).cloned().collect();
     let saved = backups_of(&pods, &newest);
@@ -152,7 +156,8 @@ pub(super) async fn plan(pool: &DbPool, conn: &ClusterConn, backups: &Path, node
         since: since.ok().flatten().map(|at| at.to_rfc3339()),
         refused,
         stuck,
-        volumes: volumes.iter().map(|v| GoneVolume { backup: saved.get(&v.claim).copied(), volume: v.clone() }).collect(),
+        volumes: volumes.iter().filter(|v| !copied.contains(&v.claim)).map(|v| GoneVolume { backup: saved.get(&v.claim).copied(), volume: v.clone() }).collect(),
+        copied,
         domains,
         domains_error,
         freed: is_freed(this),

@@ -64,6 +64,7 @@ Also: terminals, a file browser, cron jobs, jump servers, DNS records at GoDaddy
 - Add servers to a cluster the app created, or remove one: its apps move first, and data that exists only there is named and can be backed up before it is deleted
 - When the server that leads to a cluster does not answer, the app goes through another one by itself
 - Copy the state of a cluster the app created, encrypted, every day and before its servers change, and restore it with ready-made commands, also when all control servers are lost
+- Steps to turn a PostgreSQL in a cluster into three copies on three servers, and the state of such copies
 - When a server of a cluster died, let its apps start on the others, keep its old files, and take it out of the cluster
 - See what stops when a server dies, for each server of a cluster, with the lines for your manifests that help against it
 - Workloads: live status, logs, shell into a container, restart, scale, delete a pod, rerun a job, pause or resume an autoscaler

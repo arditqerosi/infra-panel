@@ -1,5 +1,6 @@
 //! The running pods, by what made them, with where they run and which data they have there.
 
+use crate::k8s::copying::{Copied, Way};
 use crate::k8s::quantity;
 use crate::k8s::snapshot::{replicaset_owners, Inputs};
 use k8s_openapi::api::autoscaling::v2::HorizontalPodAutoscaler;
@@ -30,6 +31,8 @@ pub struct App {
     pub selector: BTreeMap<String, String>,
     pub labels: BTreeMap<String, String>,
     pub scaler: Option<Scaler>,
+    /// Another complete copy of its data takes over when one is lost.
+    pub copies_itself: bool,
 }
 
 impl App {
@@ -94,7 +97,7 @@ fn scaler_of(inputs: &Inputs, namespace: &str, kind: &str, name: &str) -> Option
     inputs.hpas.iter().find(|h| aims(h)).and_then(|h| h.metadata.name.clone()).map(Scaler::Hpa)
 }
 
-pub fn apps(inputs: &Inputs, volumes: &[PersistentVolume]) -> Vec<App> {
+pub fn apps(inputs: &Inputs, volumes: &[PersistentVolume], copied: &[Copied]) -> Vec<App> {
     let owners = replicaset_owners(&inputs.replicasets);
     let hosts: BTreeMap<String, String> = inputs
         .nodes
@@ -105,10 +108,18 @@ pub fn apps(inputs: &Inputs, volumes: &[PersistentVolume]) -> Vec<App> {
         })
         .collect();
     let mut tied: BTreeMap<(String, String), String> = BTreeMap::new();
-    for volume in volumes {
+    // One that its claim let go still has the name of it: such a volume is kept when a server is given up.
+    let released = |v: &PersistentVolume| v.status.as_ref().and_then(|s| s.phase.as_deref()) == Some("Released");
+    for volume in volumes.iter().filter(|v| !released(v)) {
         let held = volume.spec.as_ref().and_then(|s| s.claim_ref.as_ref());
         if let (Some(held), Some(node)) = (held, node_of(volume, &hosts)) {
             tied.insert((held.namespace.clone().unwrap_or_default(), held.name.clone().unwrap_or_default()), node);
+        }
+    }
+    // A copied volume that has one copy left, or never had more, is like a disk of that server.
+    for volume in copied.iter().filter(|c| c.way == Way::Longhorn && !c.survives()) {
+        if let Some(node) = volume.on.first() {
+            tied.insert((volume.namespace.clone(), volume.name.clone()), node.clone());
         }
     }
     let mut found: BTreeMap<(String, String, String), App> = BTreeMap::new();
@@ -145,6 +156,12 @@ pub fn apps(inputs: &Inputs, volumes: &[PersistentVolume]) -> Vec<App> {
     let same = |meta: &kube::api::ObjectMeta, app: &App| meta.namespace.as_deref() == Some(&app.namespace) && meta.name.as_deref() == Some(&app.name);
     for app in found.values_mut() {
         app.desired = app.copies();
+        // A copy that runs and is not complete does not help.
+        if let Some(database) = copied.iter().find(|c| c.is_of(app) && !c.on.is_empty()) {
+            app.on.retain(|node, _| database.on.contains(node));
+            app.local.retain(|(_, node)| database.on.contains(node));
+            app.copies_itself = database.survives();
+        }
         let (replicas, selector) = match app.kind.as_str() {
             "Deployment" => match inputs.deployments.iter().find(|d| same(&d.metadata, app)).map(|d| &d.spec) {
                 Some(spec) => (spec.replicas, spec.selector.match_labels.clone()),

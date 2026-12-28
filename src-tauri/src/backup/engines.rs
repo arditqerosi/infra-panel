@@ -65,6 +65,10 @@ impl Engine {
         self.marks
     }
 
+    pub fn login(&self) -> &'static str {
+        self.login
+    }
+
     pub fn list(&self) -> String {
         format!("{}{}", self.login, self.list)
     }

@@ -11,11 +11,13 @@ import type { OutageItem, Weakness } from "@/types";
 
 interface RowProps {
   item: OutageItem;
+  /** Steps for this one. */
+  onGuide?: (key: string) => void;
   /** Without a reason it counts again. */
   onAside: (key: string, reason: string | null) => Promise<void>;
 }
 
-function Row({ item, onAside }: RowProps) {
+function Row({ item, onGuide, onAside }: RowProps) {
   const [open, setOpen] = useState<"lines" | "aside" | null>(null);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
@@ -39,6 +41,11 @@ function Row({ item, onAside }: RowProps) {
         {error && open === null && <p className="text-sm text-badink">{error}</p>}
       </div>
       <div className="flex gap-2">
+        {onGuide && !item.aside && (
+          <Button size="sm" onClick={() => onGuide(item.key)}>
+            Keep it alive
+          </Button>
+        )}
         {item.lines && (
           <Button size="sm" variant="secondary" onClick={() => setOpen("lines")}>
             Show the lines
@@ -78,7 +85,7 @@ function Row({ item, onAside }: RowProps) {
 }
 
 /** One thing that a dead server would stop, and what helps against it. */
-export function WeaknessCard({ weakness, action, onAside }: { weakness: Weakness; action?: ReactNode; onAside: RowProps["onAside"] }) {
+export function WeaknessCard({ weakness, action, onGuide, onAside }: { weakness: Weakness; action?: ReactNode } & Pick<RowProps, "onGuide" | "onAside">) {
   const put = weakness.items.every(({ aside }) => aside !== null);
   return (
     <section className={`border-t border-line py-5 ${put ? "opacity-70" : ""}`}>
@@ -97,7 +104,7 @@ export function WeaknessCard({ weakness, action, onAside }: { weakness: Weakness
       </div>
       <ul className="mt-2">
         {weakness.items.map((item) => (
-          <Row key={item.key} item={item} onAside={onAside} />
+          <Row key={item.key} item={item} onGuide={onGuide} onAside={onAside} />
         ))}
       </ul>
     </section>

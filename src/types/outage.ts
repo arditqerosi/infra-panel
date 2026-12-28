@@ -1,7 +1,7 @@
 /** The most serious first. */
 export type Danger = "data" | "stops" | "weaker";
 
-export type OutageHelp = { kind: "add_servers" } | { kind: "backups" } | { kind: "scale"; workload_id: string; replicas: number };
+export type OutageHelp = { kind: "add_servers" } | { kind: "backups" } | { kind: "keep_alive" } | { kind: "scale"; workload_id: string; replicas: number };
 
 export interface OutageItem {
   key: string;
@@ -45,4 +45,47 @@ export interface OutageReport {
   weaknesses: Weakness[];
   fine: string[];
   not_known: string[];
+}
+
+/** Data that is on several servers, or meant to be. */
+export interface CopiedData {
+  way: "postgres" | "longhorn";
+  namespace: string;
+  name: string;
+  /** The server of the copy that is written to. */
+  main: string | null;
+  on: string[];
+  ready: number;
+  wanted: number;
+  waits: boolean;
+  /** What the operator says when not all is well. */
+  state: string | null;
+}
+
+export interface PostgresSteps {
+  problems: string[];
+  changes: string[];
+  notes: string[];
+  operator: { namespace: string; copies: number } | null;
+  install: string;
+  scale: string;
+  lines: string;
+  host: string;
+  secret: string;
+  /** The new database, once it is there. */
+  now: CopiedData | null;
+}
+
+/** How data that is on one server can survive that server. */
+export interface KeepAlive {
+  name: string;
+  claims: string[];
+  kind: string | null;
+  backup: string | null;
+  schedule: string | null;
+  servers: number;
+  /** Too small for storage that copies itself. */
+  small: string[];
+  postgres: PostgresSteps | null;
+  postgres_error: string | null;
 }

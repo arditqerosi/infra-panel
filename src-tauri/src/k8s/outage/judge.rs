@@ -20,6 +20,8 @@ pub enum Danger {
 pub enum Help {
     AddServers,
     Backups,
+    /// Steps for each item.
+    KeepAlive,
     Scale { workload_id: String, replicas: usize },
 }
 
@@ -128,7 +130,7 @@ fn fate(machine: &Machine, facts: &Facts) -> Fate {
         };
         list.push(app.title());
     }
-    let data: Vec<String> = facts.apps.iter().flat_map(|a| &a.local).filter(|(_, on)| on == node).map(|(claim, _)| claim.clone()).collect::<BTreeSet<_>>().into_iter().collect();
+    let data: Vec<String> = facts.apps.iter().filter(|a| !a.copies_itself).flat_map(|a| &a.local).filter(|(_, on)| on == node).map(|(claim, _)| claim.clone()).collect::<BTreeSet<_>>().into_iter().collect();
     let only_here = |nodes: &Option<BTreeSet<String>>| nodes.as_ref().is_some_and(|n| n.len() == 1 && n.contains(node));
     let domains: Vec<String> = facts.domains.iter().filter(|d| only_here(&d.nodes)).map(|d| d.host.clone()).collect();
     let no_names = facts.names.as_ref().is_some_and(|n| n.only_on(node));

@@ -266,6 +266,7 @@ fn commands() -> Commands {
         cluster::access::check_deploy_server,
         cluster::access::change_deploy_server,
         k8s::outage::put_outage_aside,
+        cluster::keep_alive::keep_alive_guide,
         k8s::scan_cluster_images,
         k8s::list_secrets,
         k8s::list_configmaps,

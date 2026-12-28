@@ -620,7 +620,10 @@ impl Installation {
         tokio::pin!(drain);
         loop {
             tokio::select! {
-                result = &mut drain => return result,
+                result = &mut drain => {
+                    result?;
+                    return crate::cluster::new_copies::renew(&connection.client, &node.name).await;
+                }
                 Some(text) = said.recv() => self.log(&self.machines[i].server.name, &text).await,
                 _ = tokio::time::sleep(LOOK_EVERY) => if self.go_on().is_err() { cancel.cancel() },
             }

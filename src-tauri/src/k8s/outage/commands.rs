@@ -12,6 +12,7 @@ use crate::cluster::service::{ClusterConn, SharedClusterManager};
 use crate::db::DbPool;
 use crate::error::CmdResult;
 use crate::k8s::config;
+use crate::k8s::copying;
 use crate::k8s::snapshot::Inputs;
 use crate::k8s::watch::SharedWatchManager;
 use crate::runtime::kube::KubeRuntime;
@@ -52,7 +53,9 @@ pub(crate) async fn look(pool: &DbPool, conn: &ClusterConn, inputs: &Inputs, err
         domains::known(pool, &conn.cluster.id, &inputs.nodes),
         newest_backups(pool, backups, &conn.cluster.id),
     );
-    let mut facts = facts::read(inputs, namespaces.as_deref(), volumes, services, budgets);
+    let (copied, no_copies) = copying::copied(&conn.client, inputs, volumes.as_deref().unwrap_or_default()).await;
+    let mut facts = facts::read(inputs, namespaces.as_deref(), volumes, services, budgets, copied);
+    facts.not_known.extend(no_copies);
     facts.not_known.extend(errors);
     match ingresses {
         Ok(ingresses) => facts.domains = domains::look_up(ingresses.into_iter().flat_map(|i| i.hosts).collect(), &of_address).await,

@@ -6,6 +6,7 @@ import { Button } from "@/components/Button";
 import { Loading } from "@/components/Loading";
 import { Modal } from "@/components/infra/Modal";
 import { Notice } from "@/components/infra/bits";
+import { CopiedNotice } from "@/pages/cluster/servers/CopiedNotice";
 import { FreeGoneServer } from "@/pages/cluster/servers/FreeGoneServer";
 import { RemoveGoneServer } from "@/pages/cluster/servers/RemoveGoneServer";
 import { formatAge, formatBytes } from "@/lib/format";
@@ -37,7 +38,7 @@ export function GoneServerModal({ clusterId, node, onClose }: Props) {
   }, [clusterId, node]);
   useEffect(load, [load]);
 
-  const waits = plan !== null && (!plan.freed || plan.volumes.length > 0);
+  const waits = plan !== null && (!plan.freed || plan.volumes.length > 0 || plan.copied.length > 0);
   return (
     <Modal title={`${node} does not answer`} onClose={onClose} wide>
       <div className="flex flex-col gap-5">
@@ -49,6 +50,7 @@ export function GoneServerModal({ clusterId, node, onClose }: Props) {
             {plan.refused && <Notice kind="warning">{plan.refused}</Notice>}
             {plan.stuck.length > 0 && <Notice kind="warning">{`These wait, because the old copy could still be writing:\n${plan.stuck.join("\n")}`}</Notice>}
             {plan.volumes.length > 0 && <Notice kind="error">{`This data is only on ${node}:\n${plan.volumes.map(volumeText).join("\n")}`}</Notice>}
+            <CopiedNotice server={node} claims={plan.copied} />
             {plan.domains.length > 0 && (
               <Notice kind="warning">{`These domains point only to ${node}. Change their DNS record to the address of another server:\n${plan.domains.join("\n")}`}</Notice>
             )}
@@ -72,6 +74,7 @@ export function GoneServerModal({ clusterId, node, onClose }: Props) {
                 node={node}
                 volumes={plan.volumes}
                 freed={plan.freed}
+                copies={plan.copied.length > 0}
                 onFreed={(claims) => {
                   setEmptied(claims);
                   load();

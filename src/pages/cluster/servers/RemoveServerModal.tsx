@@ -9,6 +9,7 @@ import { Spinner } from "@/components/Spinner";
 import { TextField } from "@/components/TextField";
 import { Modal } from "@/components/infra/Modal";
 import { Notice } from "@/components/infra/bits";
+import { CopiedNotice } from "@/pages/cluster/servers/CopiedNotice";
 import { LostVolumes } from "./LostVolumes";
 import { formatBytes } from "@/lib/format";
 import type { NodeInfo, RemovalPlan } from "@/types";
@@ -67,6 +68,7 @@ export function RemoveServerModal({ clusterId, node, nodes, onClose }: Props) {
             {plan.volumes.length > 0 && (
               <LostVolumes clusterId={clusterId} server={plan.server} volumes={plan.volumes} startEmpty={startEmpty} onStartEmpty={setStartEmpty} onBusy={setBackingUp} />
             )}
+            <CopiedNotice server={plan.server} claims={plan.copied} />
             {plan.warning && <Notice kind="warning">{plan.warning}</Notice>}
             {plan.next && (
               <div className="flex flex-col gap-3">

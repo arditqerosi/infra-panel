@@ -6,6 +6,7 @@ mod free;
 mod plan;
 
 pub use commands::*;
+pub(super) use plan::claims_of;
 pub use free::migrate;
 
 #[cfg(test)]

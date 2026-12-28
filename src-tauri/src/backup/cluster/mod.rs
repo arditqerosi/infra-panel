@@ -11,7 +11,8 @@ mod transfer;
 
 pub use automatic::{before_deploy, newest_backups, watch};
 pub use commands::*;
-pub(crate) use find::workload;
+pub(crate) use exec::ask;
+pub(crate) use find::{find, workload, Target};
 #[cfg(test)]
 pub(crate) use transfer::dump_volumes;
 pub use settings::{migrate, save, settings, Settings};

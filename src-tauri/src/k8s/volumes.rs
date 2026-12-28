@@ -141,6 +141,22 @@ pub async fn held_on(client: &Client, node: &str) -> Result<Vec<LocalVolume>, St
     Ok(found)
 }
 
+/// Deletes these claims, as long as they hold a volume of the node. Returns those it deleted.
+pub async fn give_up_claims(client: &Client, node: &str, names: &[String]) -> Result<Vec<String>, String> {
+    let mut deleted = Vec::new();
+    for volume in volumes_of(client, node).await? {
+        let Some(claim) = claim_of(client, &volume).await?.filter(|_| names.contains(&local(&volume).claim)) else { continue };
+        let (Some(namespace), Some(name)) = (claim.metadata.namespace, claim.metadata.name) else { continue };
+        let only_this = DeleteParams { preconditions: Some(Preconditions { uid: claim.metadata.uid, resource_version: None }), ..Default::default() };
+        Api::<PersistentVolumeClaim>::namespaced(client.clone(), &namespace)
+            .delete(&name, &only_this)
+            .await
+            .map_err(|e| format!("The storage of {namespace}/{name} could not be given up: {e}"))?;
+        deleted.push(format!("{namespace}/{name}"));
+    }
+    Ok(deleted)
+}
+
 /// From now on their files stay when their claims are given up.
 pub async fn keep_volumes(client: &Client, node: &str) -> Result<(), String> {
     let volumes = Api::<PersistentVolume>::all(client.clone());

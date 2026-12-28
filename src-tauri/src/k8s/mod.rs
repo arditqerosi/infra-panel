@@ -3,6 +3,7 @@ pub mod autoscale;
 pub mod commands;
 pub mod config;
 pub mod configmap;
+pub mod copying;
 pub mod exec;
 pub mod helm;
 pub mod history;

@@ -9,6 +9,7 @@ import { Spinner } from "@/components/Spinner";
 import { Notice, SectionTitle } from "@/components/infra/bits";
 import { useCluster } from "@/pages/cluster/ClusterLayout";
 import { AddServersModal } from "@/pages/cluster/servers/AddServersModal";
+import { KeepAliveModal } from "@/pages/cluster/outage/KeepAliveModal";
 import { ServerFates } from "@/pages/cluster/outage/ServerFates";
 import { WeaknessCard } from "@/pages/cluster/outage/WeaknessCard";
 import { seriousText } from "@/pages/cluster/outage/serious";
@@ -25,6 +26,8 @@ export function OutageTab() {
   const [setup, setSetup] = useState<ClusterSetup | null>(null);
   const [scaling, setScaling] = useState<Extract<OutageHelp, { kind: "scale" }> | null>(null);
   const [adding, setAdding] = useState(false);
+  /** The key of the data that the guide is about. */
+  const [guide, setGuide] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -110,7 +113,13 @@ export function OutageTab() {
           <SectionTitle>To improve</SectionTitle>
           {report.weaknesses.length === 0 && <p className="text-sm text-muted">Nothing found.</p>}
           {report.weaknesses.map((weakness) => (
-            <WeaknessCard key={weakness.title} weakness={weakness} action={action(weakness.help)} onAside={putAside} />
+            <WeaknessCard
+              key={weakness.title}
+              weakness={weakness}
+              action={action(weakness.help)}
+              onGuide={weakness.help?.kind === "keep_alive" ? setGuide : undefined}
+              onAside={putAside}
+            />
           ))}
         </Card>
       )}
@@ -129,6 +138,7 @@ export function OutageTab() {
         This reads settings, it is no guarantee. It changes nothing by itself. With Watch on, you get a message when something new would stop.
       </p>
       {adding && setup && <AddServersModal setup={setup} onClose={() => setAdding(false)} />}
+      {guide && <KeepAliveModal clusterId={cluster.id} item={guide} onClose={() => setGuide(null)} />}
       {scaling && (
         <ConfirmModal
           open
