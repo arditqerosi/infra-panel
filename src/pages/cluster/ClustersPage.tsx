@@ -88,12 +88,15 @@ export function ClustersPage() {
         <Button variant="secondary" loading={checking} disabled={clusters.length === 0} onClick={() => checkAll(clusters)}>
           Check all
         </Button>
+        <Button variant="secondary" onClick={() => navigate("/clusters/create")}>
+          Create cluster
+        </Button>
         <Button onClick={() => navigate("/clusters/add")}>Add cluster</Button>
       </PageHeader>
       {clusters.length === 0 && (
         <Card className="p-10 text-center">
           <p className="text-muted">
-            No clusters yet. Add one from a kubeconfig on this machine, or reach one through a server over SSH.
+            No clusters yet. Add one from a kubeconfig on this machine, reach one through a server over SSH, or create one from your servers.
           </p>
         </Card>
       )}

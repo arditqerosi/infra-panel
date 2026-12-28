@@ -203,6 +203,7 @@ fn commands() -> Commands {
         cluster::delete_cluster,
         cluster::disconnect_cluster,
         cluster::test_cluster,
+        cluster::check_cluster_servers,
         cluster::list_kube_contexts,
         cluster::cluster_namespaces,
         cluster::secret_store_available,

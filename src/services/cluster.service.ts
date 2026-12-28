@@ -1,5 +1,5 @@
 import { IBackend, Injectable } from "@/di";
-import type { ActionOutput, Cluster, ClusterHealth, ClusterHistory, ClusterStatus, ImageScan, KubeContext, LoadedProfile, LogHits, MetricsSnapshot, SaveCluster, SecurityFinding, Snapshot } from "@/types";
+import type { ActionOutput, ChosenServer, Cluster, ClusterCheck, ClusterHealth, ClusterHistory, ClusterStatus, ImageScan, KubeContext, LoadedProfile, LogHits, MetricsSnapshot, SaveCluster, SecurityFinding, Snapshot } from "@/types";
 
 /** Saved clusters, what they report and how safe they are. */
 @Injectable([IBackend])
@@ -12,6 +12,8 @@ export class ClusterService {
   readonly deleteCluster = (id: string) => this.backend.call<void>("delete_cluster", { id });
   readonly disconnectCluster = (id: string) => this.backend.call<void>("disconnect_cluster", { id });
   readonly testCluster = (id: string) => this.backend.call<ClusterStatus>("test_cluster", { id });
+  /** Only looks at the servers a new cluster would be made of. */
+  readonly checkClusterServers = (chosen: ChosenServer[]) => this.backend.call<ClusterCheck>("check_cluster_servers", { chosen });
   readonly listKubeContexts = (path?: string) => this.backend.call<KubeContext[]>("list_kube_contexts", { path });
   readonly secretStoreAvailable = () => this.backend.call<boolean>("secret_store_available");
   readonly watchCluster = (clusterId: string) => this.backend.call<Snapshot>("watch_cluster", { clusterId });

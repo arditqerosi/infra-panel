@@ -11,6 +11,7 @@ export { GitAccountsPage } from "@/pages/GitAccountsPage";
 export { SettingsPage } from "@/pages/SettingsPage";
 export { ClustersPage } from "@/pages/cluster/ClustersPage";
 export { ClusterFormPage } from "@/pages/cluster/ClusterFormPage";
+export { CreateClusterPage } from "@/pages/cluster/create/CreateClusterPage";
 export { ClusterLayout } from "@/pages/cluster/ClusterLayout";
 export { OverviewTab } from "@/pages/cluster/OverviewTab";
 export { WorkloadsTab } from "@/pages/cluster/WorkloadsTab";

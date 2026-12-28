@@ -1,6 +1,7 @@
 import type { Series } from "@/types/monitoring";
 import type { PipelineRun } from "@/types/pipeline";
 import type { Backup, BackupSchedule, ProjectDatabase } from "@/types/project";
+import type { SecurityFinding } from "@/types/server";
 import type { Workload, WorkloadShape } from "@/types/workload";
 
 export type AccessKind = "kubeconfig" | "ssh_tunnel";
@@ -48,6 +49,37 @@ export interface ClusterStatus {
   version: string;
   nodes: number;
   api_url: string;
+}
+
+/** A control server runs Kubernetes itself, and apps too. */
+export type NodeRole = "control" | "worker";
+
+export interface ChosenServer {
+  server_id: string;
+  role: NodeRole;
+}
+
+export interface CheckedServer extends ChosenServer {
+  name: string;
+  /** This and what follows is null when the app could not look at the server. */
+  system: string | null;
+  cores: number | null;
+  memory: number | null;
+  free_disk: number | null;
+  /** Where the other servers reach it. */
+  address: string | null;
+  /** A `bad` one stops the installation. */
+  findings: SecurityFinding[];
+}
+
+export interface ClusterCheck {
+  servers: CheckedServer[];
+  /** null with one server. */
+  network: "private" | "public" | null;
+  slowest_ms: number | null;
+  /** About all servers together. */
+  findings: SecurityFinding[];
+  ready: boolean;
 }
 
 export interface KubeContext {
