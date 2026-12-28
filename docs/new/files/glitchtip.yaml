@@ -1,0 +1,107 @@
+# GlitchTip (collects the errors of your apps) with a small PostgreSQL of its own.
+# Explained in docs/new/errors.md. Needs the Secret `glitchtip` first.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: monitoring
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: glitchtip-postgres
+  namespace: monitoring
+spec:
+  serviceName: glitchtip-postgres
+  replicas: 1
+  selector:
+    matchLabels: { app: glitchtip-postgres }
+  template:
+    metadata:
+      labels: { app: glitchtip-postgres }
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: postgres
+          image: postgres:18-alpine
+          # GlitchTip asks for this
+          args: ['-c', 'max_locks_per_transaction=512']
+          env:
+            - { name: POSTGRES_USER, value: glitchtip }
+            - { name: POSTGRES_DB, value: glitchtip }
+            - name: POSTGRES_PASSWORD
+              valueFrom: { secretKeyRef: { name: glitchtip, key: POSTGRES_PASSWORD } }
+          ports: [{ containerPort: 5432 }]
+          readinessProbe:
+            exec: { command: [pg_isready, -h, 127.0.0.1, -U, glitchtip] }
+          resources:
+            requests: { cpu: 20m, memory: 96Mi }
+            limits: { memory: 384Mi }
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/postgresql }
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: { requests: { storage: 5Gi } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: glitchtip-postgres
+  namespace: monitoring
+spec:
+  selector: { app: glitchtip-postgres }
+  ports: [{ port: 5432 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: glitchtip
+  namespace: monitoring
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app: glitchtip }
+  template:
+    metadata:
+      labels: { app: glitchtip }
+    spec:
+      automountServiceAccountToken: false
+      securityContext: { runAsNonRoot: true, runAsUser: 5000, runAsGroup: 5000, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: glitchtip
+          image: glitchtip/glitchtip:6
+          envFrom:
+            - secretRef: { name: glitchtip }
+          env:
+            - { name: SERVER_ROLE, value: all_in_one }
+            # Empty: it keeps its queue in PostgreSQL and needs no Redis
+            - { name: VALKEY_URL, value: '' }
+            - { name: PORT, value: '8000' }
+            - { name: ALLOWED_HOSTS, value: 'glitchtip.monitoring,localhost,127.0.0.1' }
+            - { name: GLITCHTIP_DOMAIN, value: 'http://localhost:8010' }
+            # Nobody can sign up. You make the logins yourself
+            - { name: ENABLE_USER_REGISTRATION, value: 'false' }
+            - { name: GLITCHTIP_RETENTION_DAYS, value: '90' }
+          ports: [{ containerPort: 8000 }]
+          # The first start prepares the database
+          startupProbe:
+            tcpSocket: { port: 8000 }
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            tcpSocket: { port: 8000 }
+          resources:
+            requests: { cpu: 50m, memory: 256Mi }
+            limits: { memory: 768Mi }
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: glitchtip
+  namespace: monitoring
+spec:
+  selector: { app: glitchtip }
+  ports: [{ port: 8000 }]

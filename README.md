@@ -217,6 +217,8 @@ Host keys are trusted on first use: the app remembers a server's key the first t
 
 ## Connecting a cluster
 
+Starting a new project? [docs/new-project.md](docs/new-project.md) has every step, from an empty folder to deploys and backups.
+
 Give the app its own identity in the cluster instead of cluster-admin. `deploy/panel-rbac.yaml` creates a service account that can do what the app needs and nothing more:
 
 ```bash
