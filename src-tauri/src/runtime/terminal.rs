@@ -4,7 +4,7 @@
 use crate::audit;
 use crate::cluster::model::Cluster;
 use crate::cluster::repository;
-use crate::cluster::service::{default_kubeconfig_path, ensure_writable, expand_home};
+use crate::cluster::service::{ensure_writable, expand_home, kubectl_files};
 use crate::db::DbPool;
 use crate::error::CmdResult;
 use crate::events::Emitter;
@@ -22,18 +22,6 @@ use tokio_util::sync::CancellationToken;
 
 fn pty_size(cols: u16, rows: u16) -> PtySize {
     PtySize { rows, cols, pixel_width: 0, pixel_height: 0 }
-}
-
-/// A kubeconfig that only names the context. kubectl takes `current-context` from the first file
-/// in `KUBECONFIG`, so the terminal talks to this cluster and the user's own file is not changed.
-fn write_context_overlay(session_id: &str, context: &str) -> Result<PathBuf, String> {
-    let path = std::env::temp_dir().join(format!("infra-panel-{session_id}.yaml"));
-    let text = format!(
-        "apiVersion: v1\nkind: Config\ncurrent-context: {}\n",
-        serde_json::Value::from(context)
-    );
-    std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
-    Ok(path)
 }
 
 /// The user's login shell in `dir`. `remove_after` is deleted when the shell ends.
@@ -112,22 +100,6 @@ pub fn start_local(
     Ok(ShellHandle { input, cancel })
 }
 
-fn local_environment(cluster: &Cluster, session_id: &str) -> Result<(Vec<(String, String)>, Option<PathBuf>), String> {
-    let base = match cluster.kubeconfig_path.as_deref().filter(|p| !p.is_empty()) {
-        Some(path) => expand_home(path),
-        None => default_kubeconfig_path(),
-    };
-    let overlay = match cluster.context.as_deref().filter(|c| !c.is_empty()) {
-        Some(context) => Some(write_context_overlay(session_id, context)?),
-        None => None,
-    };
-    let files = std::env::join_paths(overlay.iter().chain(std::iter::once(&base))).map_err(|e| e.to_string())?;
-    Ok((
-        vec![("KUBECONFIG".to_string(), files.to_string_lossy().to_string())],
-        overlay,
-    ))
-}
-
 fn remote_command(directory: Option<String>, kubeconfig: Option<&str>) -> String {
     let mut command = String::new();
     if let Some(path) = kubeconfig.filter(|p| !p.is_empty()) {
@@ -165,7 +137,7 @@ pub async fn start(
                 .map_err(|e| e.to_string())?;
             Ok(shell::over_ssh(session, pty, emitter, session_id))
         }
-        Executor::Local => {
+        Executor::Local(_) => {
             let dir = match repo {
                 Some(repo) => expand_home(repo),
                 None => dirs::home_dir().ok_or("No home folder")?,
@@ -173,8 +145,8 @@ pub async fn start(
             if !dir.is_dir() {
                 return Err(format!("{} is not a folder", dir.display()));
             }
-            let (env, overlay) = local_environment(cluster, &session_id)?;
-            start_local(&dir, &env, overlay, cols, rows, emitter, session_id)
+            let (files, overlay) = kubectl_files(cluster, &session_id)?;
+            start_local(&dir, &[("KUBECONFIG".to_string(), files)], overlay, cols, rows, emitter, session_id)
         }
     }
 }

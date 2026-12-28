@@ -2,16 +2,40 @@
 //! cluster that is reached with a local kubeconfig.
 
 use crate::cluster::model::{Cluster, ACCESS_SSH_TUNNEL};
-use crate::cluster::service::expand_home;
+use crate::cluster::service::{expand_home, kubectl_files};
 use crate::db::DbPool;
 use crate::server::model::Server;
 use crate::server::service as server_service;
 use crate::ssh::shell_quote;
+use std::path::PathBuf;
 use tokio::io::AsyncReadExt;
+use uuid::Uuid;
 
 pub enum Executor {
     Ssh(Box<Server>),
-    Local,
+    Local(LocalKubectl),
+}
+
+/// Points `kubectl` in local commands at the cluster, whatever the user's current context is.
+#[derive(Default)]
+pub struct LocalKubectl {
+    kubeconfig: Option<String>,
+    overlay: Option<PathBuf>,
+}
+
+impl LocalKubectl {
+    fn for_cluster(cluster: &Cluster) -> Result<Self, String> {
+        let (files, overlay) = kubectl_files(cluster, &Uuid::new_v4().to_string())?;
+        Ok(Self { kubeconfig: Some(files), overlay })
+    }
+}
+
+impl Drop for LocalKubectl {
+    fn drop(&mut self) {
+        if let Some(path) = &self.overlay {
+            let _ = std::fs::remove_file(path);
+        }
+    }
 }
 
 pub struct Output {
@@ -27,18 +51,18 @@ impl Executor {
                 Ok(Executor::Ssh(Box::new(server_service::find(pool, server_id).await?)))
             }
             (ACCESS_SSH_TUNNEL, None) => Err("This cluster has no server".to_string()),
-            _ => Ok(Executor::Local),
+            _ => Ok(Executor::Local(LocalKubectl::for_cluster(cluster)?)),
         }
     }
 
     pub fn is_local(&self) -> bool {
-        matches!(self, Executor::Local)
+        matches!(self, Executor::Local(_))
     }
 
     pub fn describe(&self) -> String {
         match self {
             Executor::Ssh(server) => format!("{}@{}", server.username, server.host),
-            Executor::Local => "this machine".to_string(),
+            Executor::Local(_) => "this machine".to_string(),
         }
     }
 
@@ -47,7 +71,7 @@ impl Executor {
         match (self, path.strip_prefix("~/")) {
             (Executor::Ssh(_), Some(rest)) => format!("\"$HOME\"/{}", shell_quote(rest)),
             (Executor::Ssh(_), None) if path == "~" => "\"$HOME\"".to_string(),
-            (Executor::Local, _) => shell_quote(&expand_home(path).to_string_lossy()),
+            (Executor::Local(_), _) => shell_quote(&expand_home(path).to_string_lossy()),
             _ => shell_quote(path),
         }
     }
@@ -63,8 +87,8 @@ impl Executor {
                     stderr: output.stderr,
                 })
             }
-            Executor::Local => {
-                let output = local_shell(command)
+            Executor::Local(kubectl) => {
+                let output = local_shell(command, kubectl)
                     .output()
                     .await
                     .map_err(|e| format!("Could not start a shell: {e}"))?;
@@ -89,9 +113,9 @@ impl Executor {
                     .await
                     .map_err(|e| e.to_string())
             }
-            Executor::Local => {
+            Executor::Local(kubectl) => {
                 // One stream for both outputs keeps the lines in the order they were written.
-                let mut child = local_shell(&format!("{{ {command}\n}} 2>&1"))
+                let mut child = local_shell(&format!("{{ {command}\n}} 2>&1"), kubectl)
                     .stdout(std::process::Stdio::piped())
                     .stdin(std::process::Stdio::null())
                     .spawn()
@@ -118,12 +142,15 @@ impl Executor {
     }
 }
 
-fn local_shell(command: &str) -> tokio::process::Command {
+fn local_shell(command: &str, kubectl: &LocalKubectl) -> tokio::process::Command {
     // Steps are POSIX shell scripts. On Windows they need a `sh` on the PATH (Git for Windows
     // ships one).
     let mut shell = tokio::process::Command::new("sh");
     shell.arg("-c").arg(command);
     shell.kill_on_drop(true);
+    if let Some(files) = &kubectl.kubeconfig {
+        shell.env("KUBECONFIG", files);
+    }
     shell
 }
 

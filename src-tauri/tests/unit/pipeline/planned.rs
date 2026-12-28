@@ -33,12 +33,12 @@ async fn a_preview_tells_what_a_version_brings_and_what_it_takes_back() {
     let made = std::process::Command::new("sh").args(["-c", script]).current_dir(&folder).output().unwrap();
     assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
     let repo = folder.to_str().unwrap();
-    let forward = preview(&Executor::Local, repo, "v2").await.unwrap();
+    let forward = preview(&Executor::Local(Default::default()), repo, "v2").await.unwrap();
     assert_eq!((forward.commits.len(), forward.commits[0].subject.as_str(), forward.files[0].path.as_str(), forward.dropped.len()), (1, "two", "b", 0));
     std::process::Command::new("git").args(["checkout", "-q", "v2"]).current_dir(&folder).output().unwrap();
     std::fs::write(folder.join("a"), "by hand").unwrap();
-    let back = preview(&Executor::Local, repo, "v1").await.unwrap();
+    let back = preview(&Executor::Local(Default::default()), repo, "v1").await.unwrap();
     assert_eq!((back.commits.len(), back.dropped.len(), back.overwritten.as_slice()), (0, 1, ["a".to_string()].as_slice()));
-    assert!(preview(&Executor::Local, repo, "v9").await.is_err());
+    assert!(preview(&Executor::Local(Default::default()), repo, "v9").await.is_err());
     std::fs::remove_dir_all(folder).unwrap();
 }

@@ -292,3 +292,17 @@ async fn live_18_a_local_terminal_uses_this_clusters_context() {
     cluster.read_only = true;
     assert!(crate::runtime::terminal::start(&pool, &cluster, 80, 24, collector, "ro".into()).await.is_err());
 }
+
+/// Set PANEL_TEST_CONTEXT to a context that is not the current one, or this proves nothing.
+#[tokio::test]
+#[ignore]
+async fn live_19_local_steps_use_this_clusters_context() {
+    let pool = pool().await;
+    let cluster = cluster();
+    let executor = crate::pipeline::executor::Executor::for_cluster(&pool, &cluster).await.unwrap();
+    let command = "kubectl config current-context";
+    assert_eq!(executor.run(command).await.unwrap().stdout.trim(), cluster.context.clone().unwrap());
+    let mut seen = String::new();
+    executor.stream(command, |chunk| seen.push_str(&chunk)).await.unwrap();
+    assert_eq!(seen.trim(), cluster.context.unwrap());
+}

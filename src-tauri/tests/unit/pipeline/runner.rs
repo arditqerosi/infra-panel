@@ -18,7 +18,7 @@ fn pipeline() -> Pipeline {
 
 #[test]
 fn plans_checkout_then_every_step_with_the_version() {
-    let steps = plan(&pipeline(), &Executor::Local, "/srv/platform", "c7482c79", None).unwrap();
+    let steps = plan(&pipeline(), &Executor::Local(Default::default()), "/srv/platform", "c7482c79", None).unwrap();
     assert_eq!(steps.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["checkout", "preflight", "migrate", "verify"]);
     assert_eq!(
         steps[0].command,
@@ -33,15 +33,15 @@ fn plans_checkout_then_every_step_with_the_version() {
 
 #[test]
 fn one_step_again_skips_the_checkout() {
-    let steps = plan(&pipeline(), &Executor::Local, "/srv/platform", "c7482c79", Some("verify")).unwrap();
+    let steps = plan(&pipeline(), &Executor::Local(Default::default()), "/srv/platform", "c7482c79", Some("verify")).unwrap();
     assert_eq!(steps.len(), 1);
     assert_eq!(steps[0].id, "verify");
-    assert!(plan(&pipeline(), &Executor::Local, "/srv/platform", "c7482c79", Some("nope")).is_err());
+    assert!(plan(&pipeline(), &Executor::Local(Default::default()), "/srv/platform", "c7482c79", Some("nope")).is_err());
 }
 
 #[test]
 fn a_version_cannot_carry_shell_code() {
-    assert!(plan(&pipeline(), &Executor::Local, "/srv/platform", "x; rm -rf /", None).is_err());
+    assert!(plan(&pipeline(), &Executor::Local(Default::default()), "/srv/platform", "x; rm -rf /", None).is_err());
 }
 
 #[test]

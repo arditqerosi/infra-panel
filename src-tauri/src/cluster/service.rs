@@ -92,6 +92,33 @@ pub fn default_kubeconfig_path() -> PathBuf {
         .unwrap_or_else(|| dirs::home_dir().unwrap_or_default().join(".kube").join("config"))
 }
 
+/// A kubeconfig that only names the context. kubectl takes `current-context` from the first file
+/// in `KUBECONFIG`, so it talks to this cluster and the user's own file is not changed.
+pub(crate) fn write_context_overlay(id: &str, context: &str) -> Result<PathBuf, String> {
+    let path = std::env::temp_dir().join(format!("infra-panel-{id}.yaml"));
+    let text = format!(
+        "apiVersion: v1\nkind: Config\ncurrent-context: {}\n",
+        serde_json::Value::from(context)
+    );
+    std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(path)
+}
+
+/// `KUBECONFIG` for commands on this machine, so that `kubectl` talks to this cluster. The second
+/// value is a file made for it, to delete when the commands have ended.
+pub(crate) fn kubectl_files(cluster: &Cluster, id: &str) -> Result<(String, Option<PathBuf>), String> {
+    let base = match cluster.kubeconfig_path.as_deref().filter(|p| !p.is_empty()) {
+        Some(path) => expand_home(path),
+        None => default_kubeconfig_path(),
+    };
+    let overlay = match cluster.context.as_deref().filter(|c| !c.is_empty()) {
+        Some(context) => Some(write_context_overlay(id, context)?),
+        None => None,
+    };
+    let files = std::env::join_paths(overlay.iter().chain(std::iter::once(&base))).map_err(|e| e.to_string())?;
+    Ok((files.to_string_lossy().to_string(), overlay))
+}
+
 pub fn read_kubeconfig(path: Option<&str>) -> Result<Kubeconfig, String> {
     let path = match path.map(str::trim).filter(|p| !p.is_empty()) {
         Some(path) => expand_home(path),

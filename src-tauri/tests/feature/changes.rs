@@ -410,7 +410,7 @@ async fn live_13_runs_a_pipeline_with_the_lock_and_records_every_step() {
     let clusters = Arc::new(ClusterManager::default());
 
     let loaded = crate::profile::load(&pool, &cluster, None).await.unwrap();
-    let list = versions::list(&Executor::Local, cluster.repo_path.as_deref().unwrap(), loaded.profile.versions.as_ref().unwrap())
+    let list = versions::list(&Executor::Local(Default::default()), cluster.repo_path.as_deref().unwrap(), loaded.profile.versions.as_ref().unwrap())
         .await
         .unwrap();
     assert_eq!(list.len(), 2);

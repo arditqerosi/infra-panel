@@ -16,7 +16,7 @@ fn the_remote_shell_starts_in_the_repository() {
 #[cfg(unix)]
 #[tokio::test]
 async fn a_local_terminal_answers_and_cleans_up() {
-    let overlay = write_context_overlay(&uuid::Uuid::new_v4().to_string(), "k3d-test").unwrap();
+    let overlay = crate::cluster::service::write_context_overlay(&uuid::Uuid::new_v4().to_string(), "k3d-test").unwrap();
     assert!(std::fs::read_to_string(&overlay).unwrap().contains("current-context: \"k3d-test\""));
     let collector = Arc::new(Collector::default());
     let handle = start_local(
