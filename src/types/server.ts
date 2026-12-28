@@ -171,8 +171,9 @@ export interface RestartRun {
 }
 
 export interface SignIns {
-  accepted: { user: string; address: string; method: string; count: number; last: string; new: boolean }[];
-  refused: { address: string; count: number; users: string[]; last: string }[];
+  /** `country`: two letters, null when it is not known. */
+  accepted: { user: string; address: string; country: string | null; method: string; count: number; last: string; new: boolean }[];
+  refused: { address: string; country: string | null; count: number; users: string[]; last: string }[];
 }
 
 export interface SignInKey {

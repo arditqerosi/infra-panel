@@ -35,6 +35,13 @@ fn counts_tries_and_not_lines() {
     assert_eq!(found.refused.len(), 2);
 }
 
+#[test]
+fn says_where_an_address_is_from() {
+    let found = read(&LOG.replace("198.51.100.4", "193.0.6.139").replace("203.0.113.9", "8.8.8.8"), day("2026-12-22"));
+    assert_eq!(found.accepted[0].country.as_deref(), Some("NL"));
+    assert_eq!(found.refused[0].country.as_deref(), Some("US"));
+}
+
 #[tokio::test]
 async fn only_a_later_address_is_new() {
     let pool = crate::live_tests::pool().await;

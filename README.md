@@ -45,7 +45,7 @@ Also: terminals, a file browser, cron jobs, jump servers, DNS records at GoDaddy
 - Only when CI passed: a project can wait for the CI of its commit, and then deploys exactly that commit
 - Projects that CI deploys: Deploy starts or repeats the CI run instead of deploying over it
 - Background watch of every server: CPU, memory and disk in the list, and a notification when a server does not answer, its disk is almost full or a container is down. CPU, memory and disk of the last 30 days as a chart, the same per container for 7 days, limits of your own, and a forecast of when the disk is full
-- Security view: waiting updates, SSH settings, open ports and databases, firewall, sign-ins and failed tries, the SSH keys that can sign in, and known vulnerabilities in Docker images (with [Trivy](https://github.com/aquasecurity/trivy), run on the server and removed afterwards)
+- Security view: waiting updates, SSH settings, open ports and databases, firewall, sign-ins and failed tries with the country they came from, the SSH keys that can sign in, and known vulnerabilities in Docker images (with [Trivy](https://github.com/aquasecurity/trivy), run on the server and removed afterwards)
 - Install the waiting updates of a Debian or Ubuntu server: the installation runs on the server itself, so a lost connection or a closed app does not break it off
 - Restart a server: says before what will not come back by itself, checks after that it really restarted and which containers run again
 - Search the logs of all containers of a server at once

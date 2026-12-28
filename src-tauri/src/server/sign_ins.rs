@@ -2,6 +2,7 @@
 
 use crate::db::DbPool;
 use crate::error::{map_err, CmdResult};
+use crate::server::country;
 use crate::server::security::AS_ROOT;
 use crate::server::service;
 use crate::ssh::shell_quote;
@@ -33,6 +34,8 @@ pub async fn migrate(pool: &DbPool) -> anyhow::Result<()> {
 pub struct SignIn {
     pub user: String,
     pub address: String,
+    /// Two letters (`AL`), when it is known.
+    pub country: Option<String>,
     /// `publickey`, `password` …
     pub method: String,
     pub count: usize,
@@ -45,6 +48,7 @@ pub struct SignIn {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Attempts {
     pub address: String,
+    pub country: Option<String>,
     pub count: usize,
     pub users: Vec<String>,
     pub last: String,
@@ -144,12 +148,12 @@ fn read(output: &str, now: NaiveDateTime) -> SignIns {
     }
     let mut accepted: Vec<SignIn> = accepted
         .into_iter()
-        .map(|((user, address, method), (count, last))| SignIn { user, address, method, count, last, new: false })
+        .map(|((user, address, method), (count, last))| SignIn { user, country: country::of(&address), address, method, count, last, new: false })
         .collect();
     accepted.sort_by(|a, b| b.count.cmp(&a.count));
     let mut refused: Vec<Attempts> = refused
         .into_iter()
-        .map(|(address, (tries, users, last))| Attempts { address, count: tries.len(), users: users.into_iter().collect(), last })
+        .map(|(address, (tries, users, last))| Attempts { country: country::of(&address), address, count: tries.len(), users: users.into_iter().collect(), last })
         .collect();
     refused.sort_by(|a, b| b.count.cmp(&a.count));
     SignIns { accepted, refused }

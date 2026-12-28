@@ -3,6 +3,7 @@ pub mod history;
 pub use files::*;
 pub mod commands;
 pub mod container_history;
+pub mod country;
 pub mod images;
 pub mod install_updates;
 pub mod logs;
