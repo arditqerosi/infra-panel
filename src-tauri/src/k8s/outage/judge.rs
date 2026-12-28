@@ -353,6 +353,17 @@ pub fn judge(facts: &Facts, aside: &HashMap<String, String>, now: DateTime<Utc>)
         None,
     );
 
+    // With one control server there is no second way: that is told above.
+    if let Some(node) = facts.way_in.as_ref().filter(|_| control.len() != 1) {
+        say(
+            Danger::Weaker,
+            "One way into the cluster",
+            "This app goes through one server. When it dies, the apps go on, but this app does not see the cluster.",
+            "A second server, in the settings of the cluster.",
+            whole("way-in", node.clone(), None, None),
+            None,
+        );
+    }
     let single = facts.domains.iter().filter_map(|d| Some((d, d.nodes.as_ref().filter(|n| n.len() == 1)?.first()?)));
     say(
         Danger::Stops,

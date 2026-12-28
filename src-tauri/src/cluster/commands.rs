@@ -94,6 +94,7 @@ pub async fn save_cluster(
         profile_path: clean(data.profile_path).unwrap_or_else(|| "infra/panel.yaml".to_string()),
         namespaces: clean(data.namespaces),
         monitored,
+        more_servers: clean(data.more_servers).filter(|_| over_ssh),
         created_at: existing
             .map(|c| c.created_at)
             .unwrap_or_else(|| Utc::now().to_rfc3339()),

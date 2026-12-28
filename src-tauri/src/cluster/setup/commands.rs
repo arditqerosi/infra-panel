@@ -1,4 +1,5 @@
 use crate::audit;
+use crate::cluster::access;
 use crate::cluster::setup::check::{self, CheckedServer, ChosenServer, ClusterCheck};
 use crate::cluster::setup::config::{firewall_table, k3s_config, HIDDEN_TOKEN, K3S_VERSION};
 use crate::cluster::setup::install::Installation;
@@ -11,13 +12,14 @@ use crate::k8s::nodes::DrainPlan;
 use crate::k8s::volumes::LocalVolume;
 use crate::notify;
 use crate::secrets;
+use crate::server::security::Finding;
 use crate::server::{service, upkeep};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::net::Ipv4Addr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 /// The key with which a server joins the cluster.
 pub fn token_account(cluster_id: &str) -> String {
@@ -266,12 +268,21 @@ pub struct RemovalPlan {
     pub drain: DrainPlan,
     /// Volumes that are only on this server. They are deleted with it.
     pub volumes: Vec<LocalVolume>,
+    pub next: Option<Next>,
+}
+
+/// The app and its deploys go through the server that leaves, so another one takes over.
+#[derive(Debug, Serialize)]
+pub struct Next {
+    pub server: String,
+    /// Whether deploys will work from there. Empty when this cluster has no repository.
+    pub deploys: Vec<Finding>,
 }
 
 /// `ready`: how many of the control servers that stay answer now.
-fn refusal(node: &SetupNode, first: bool, staying: usize, ready: usize, other_nodes: usize) -> Option<String> {
-    if first {
-        return Some(format!("{} is the first control server: the others and this app reach the cluster through it. The app cannot move that to another server yet.", node.name));
+fn refusal(node: &SetupNode, staying: usize, ready: usize, other_nodes: usize) -> Option<String> {
+    if node.role == Role::Control && staying == 0 {
+        return Some(format!("{} is the only control server, so the cluster would end with it. Add two more control servers first.", node.name));
     }
     if node.role == Role::Control && ready <= staying / 2 {
         return Some(format!("Only {ready} of the other {staying} control servers answer. Without {} the cluster would lose its majority and stop.", node.name));
@@ -301,10 +312,11 @@ pub(super) async fn removal(conn: &ClusterConn, cluster: &ClusterSetup, node: &s
     let plan = RemovalPlan {
         server: leaving.name.clone(),
         role: leaving.role,
-        refused: refusal(leaving, i == 0, staying.len(), ready, drain.other_nodes),
+        refused: refusal(leaving, staying.len(), ready, drain.other_nodes),
         warning: weaker(leaving, staying.len()),
         drain,
         volumes: crate::k8s::volumes::only_on(&conn.client, node).await?,
+        next: None,
     };
     Ok((i, plan))
 }
@@ -313,7 +325,13 @@ pub(super) async fn removal(conn: &ClusterConn, cluster: &ClusterSetup, node: &s
 #[tauri::command]
 pub async fn plan_server_removal(pool: State<'_, DbPool>, clusters: State<'_, SharedClusterManager>, cluster_id: String, node: String) -> CmdResult<RemovalPlan> {
     let cluster = changeable(pool.inner(), &cluster_id).await?;
-    removal(&*clusters.get(pool.inner(), &cluster_id).await?, &cluster, &node).await.map(|(_, plan)| plan)
+    let conn = clusters.get(pool.inner(), &cluster_id).await?;
+    let (i, mut plan) = removal(&conn, &cluster, &node).await?;
+    let next = cluster.nodes.iter().enumerate().find(|(j, n)| *j != i && n.role == Role::Control);
+    if let Some((_, next)) = next.filter(|_| conn.cluster.server_id.as_ref() == Some(&cluster.nodes[i].server_id)) {
+        plan.next = Some(Next { server: next.name.clone(), deploys: access::ready_to_deploy(pool.inner(), &conn.cluster, &next.server_id).await? });
+    }
+    Ok(plan)
 }
 
 /// `typed`: the name of the server, as the person typed it. `start_empty`: the apps whose data
@@ -332,6 +350,10 @@ pub async fn remove_cluster_server(app: AppHandle, pool: State<'_, DbPool>, clus
     }
     let mut nodes = cluster.nodes.clone();
     nodes.iter_mut().enumerate().for_each(|(j, node)| node.member = j != i);
+    // The work is done from the first control server, so one that leaves cannot be it.
+    let leaving = nodes.remove(i);
+    nodes.push(leaving);
+    nodes.sort_by_key(|node| node.role == Role::Worker);
     let mut change = change_record(cluster, nodes, true);
     if start_empty {
         change.lost_claims = serde_json::to_string(&crate::k8s::volumes::lost_claims(&conn.client, &node).await?).map_err(crate::error::map_err)?;
@@ -378,6 +400,11 @@ fn work(app: AppHandle, pool: DbPool, setup: ClusterSetup, claim: Claim, take_ba
             (true, true, true) => ("keep-server", "The server stays.", "could not keep the server"),
         };
         audit::record(&pool, "cluster", &cluster_id, action, &name, None, &result).await;
+        if changes && result.is_ok() {
+            // The next call connects again, through the servers there are now.
+            app.state::<crate::k8s::watch::SharedWatchManager>().stop(&cluster_id).await;
+            app.state::<SharedClusterManager>().disconnect(&cluster_id).await;
+        }
         drop(claim);
         match &result {
             Ok(()) => notify::send(&app, &name, done),

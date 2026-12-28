@@ -125,6 +125,31 @@ async fn live_53_creates_a_cluster_on_throwaway_machines() {
         if action == "remove" {
             let cluster = repository::find(&pool, "live-53").await.unwrap().unwrap();
             let connection = connections::connect_once(&pool, clusters::find(&pool, "live-53").await.unwrap()).await.unwrap();
+            if !env("SETUP_DEPLOY").is_empty() {
+                let to = cluster.nodes.iter().find(|node| node.name == env("SETUP_DEPLOY")).unwrap();
+                let deploys = Cluster { repo_path: Some("~/shop".to_string()), ..connection.cluster.clone() };
+                for finding in crate::cluster::access::ready_to_deploy(&pool, &deploys, &to.server_id).await.unwrap() {
+                    println!("DEPLOY {}", serde_json::to_string(&finding).unwrap());
+                }
+                return;
+            }
+            if !env("SETUP_WAY").is_empty() {
+                let started = std::time::Instant::now();
+                let (mut was, mut lost) = (String::new(), None);
+                while started.elapsed() < Duration::from_secs(env("SETUP_WAY").parse().unwrap()) {
+                    let answer = tokio::time::timeout(Duration::from_secs(5), connection.client.apiserver_version()).await;
+                    let ok = matches!(answer, Ok(Ok(_)));
+                    let (now, first) = connection.through().unwrap();
+                    if ok && now.name != was {
+                        println!("WAY through {} (first choice {}) at {} s, silent for {:?}", now.name, first.name, started.elapsed().as_secs(), lost.map(|at: std::time::Instant| at.elapsed().as_secs()));
+                        was = now.name.clone();
+                    }
+                    lost = if ok { None } else { lost.or(Some(std::time::Instant::now())) };
+                    tokio::time::sleep(Duration::from_millis(500)).await;
+                }
+                println!("WAY end, answers: {}", lost.is_none());
+                return;
+            }
             if !env("SETUP_OUTAGE").is_empty() {
                 let (inputs, errors) = crate::runtime::kube::KubeRuntime { client: connection.client.clone(), namespaces: None }.inputs().await;
                 let folder = std::path::PathBuf::from(env("SETUP_DB")).with_extension("backups");
@@ -141,6 +166,7 @@ async fn live_53_creates_a_cluster_on_throwaway_machines() {
             }
             let mut nodes = cluster.nodes.clone();
             nodes.iter_mut().for_each(|node| node.member = node.name != env("SETUP_ADD"));
+            nodes.sort_by_key(|node| (node.role == Role::Worker, !node.member));
             let mut setup = ClusterSetup { id: "live-add".into(), adds_to: Some("live-53".into()), leaving: true, log: String::new(), nodes, ..cluster };
             if !env("SETUP_START_EMPTY").is_empty() {
                 let node = env("SETUP_START_EMPTY");

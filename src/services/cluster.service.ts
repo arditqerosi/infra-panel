@@ -1,5 +1,5 @@
 import { IBackend, Injectable } from "@/di";
-import type { ActionOutput, ChosenServer, Cluster, ClusterCheck, ClusterHealth, ClusterHistory, ClusterPreview, ClusterSetup, ClusterStatus, ImageScan, KubeContext, LoadedProfile, LogHits, MetricsSnapshot, NewClusterRequest, OutageReport, RemovalPlan, SaveCluster, SecurityFinding, Snapshot } from "@/types";
+import type { ActionOutput, ChosenServer, Cluster, ClusterCheck, ClusterHealth, ClusterHistory, ClusterPreview, ClusterSetup, ClusterStatus, ImageScan, KubeContext, LoadedProfile, LogHits, MetricsSnapshot, NewClusterRequest, OutageReport, RemovalPlan, SaveCluster, SecurityFinding, Snapshot, WayIn } from "@/types";
 
 /** Saved clusters, what they report and how safe they are. */
 @Injectable([IBackend])
@@ -39,6 +39,12 @@ export class ClusterService {
   readonly takeBackClusterSetup = (id: string, typed: string) => this.backend.call<void>("take_back_cluster_setup", { id, typed });
   readonly listKubeContexts = (path?: string) => this.backend.call<KubeContext[]>("list_kube_contexts", { path });
   readonly secretStoreAvailable = () => this.backend.call<boolean>("secret_store_available");
+  /** Through which server the app reaches the cluster now. null without a tunnel. */
+  readonly wayIn = (clusterId: string) => this.backend.call<WayIn | null>("cluster_way_in", { clusterId });
+  /** Whether deploys would work from this server. Empty without a repository. */
+  readonly checkDeployServer = (clusterId: string, serverId: string) =>
+    this.backend.call<SecurityFinding[]>("check_deploy_server", { clusterId, serverId });
+  readonly changeDeployServer = (clusterId: string, serverId: string) => this.backend.call<void>("change_deploy_server", { clusterId, serverId });
   readonly watchCluster = (clusterId: string) => this.backend.call<Snapshot>("watch_cluster", { clusterId });
   readonly clusterMetrics = (clusterId: string) =>
     this.backend.call<MetricsSnapshot | null>("cluster_metrics", { clusterId });

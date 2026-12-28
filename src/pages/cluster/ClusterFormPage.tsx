@@ -88,6 +88,13 @@ export function ClusterFormPage() {
     }
   }
 
+  const more = (form.more_servers ?? "").split(",").filter(Boolean);
+  // In the order they were chosen: that is the order in which they are tried.
+  function toggleMore(serverId: string) {
+    const list = more.includes(serverId) ? more.filter((one) => one !== serverId) : [...more, serverId];
+    set("more_servers", list.join(",") || null);
+  }
+
   const monitored = form.monitored ?? form.environment === "production";
   const overSsh = form.access_kind === "ssh_tunnel";
 
@@ -154,6 +161,23 @@ export function ClusterFormPage() {
                   label: `${server.name} (${server.username}@${server.host})`,
                 }))}
               />
+              {servers.length > 1 && (
+                <div>
+                  <FieldLabel label="When it does not answer, go through" />
+                  <div className="flex flex-wrap gap-2">
+                    {servers
+                      .filter((server) => server.id !== form.server_id)
+                      .map((server) => (
+                        <Button key={server.id} variant="secondary" active={more.includes(server.id)} aria-pressed={more.includes(server.id)} onClick={() => toggleMore(server.id)}>
+                          {server.name}
+                        </Button>
+                      ))}
+                  </div>
+                  <p className={fieldHint}>
+                    Other servers that reach the cluster in the same way, best its other control servers. For a cluster that this app created they are used without choosing them here.
+                  </p>
+                </div>
+              )}
               <TextField
                 label="Kubeconfig file on the server"
                 placeholder="/etc/rancher/k3s/k3s.yaml"

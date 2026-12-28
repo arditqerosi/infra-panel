@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { useService } from "@/di";
 import { ClusterService } from "@/services/cluster.service";
 import { Button } from "@/components/Button";
+import { FindingList } from "@/components/FindingList";
 import { Form } from "@/components/Form";
 import { Spinner } from "@/components/Spinner";
 import { TextField } from "@/components/TextField";
@@ -67,6 +68,15 @@ export function RemoveServerModal({ clusterId, node, nodes, onClose }: Props) {
               <LostVolumes clusterId={clusterId} server={plan.server} volumes={plan.volumes} startEmpty={startEmpty} onStartEmpty={setStartEmpty} onBusy={setBackingUp} />
             )}
             {plan.warning && <Notice kind="warning">{plan.warning}</Notice>}
+            {plan.next && (
+              <div className="flex flex-col gap-3">
+                <Notice>
+                  This app reaches the cluster through {plan.server}. Afterwards it uses {plan.next.server}
+                  {plan.next.deploys.length > 0 ? ", and deploys run there:" : "."}
+                </Notice>
+                {plan.next.deploys.length > 0 && <FindingList findings={plan.next.deploys} />}
+              </div>
+            )}
             {room && <Notice kind="warning">{room}</Notice>}
             {plan.drain.loses_data.length > 0 && (
               <Notice kind="warning">{`These keep data in a temporary folder. It is lost:\n${plan.drain.loses_data.join("\n")}`}</Notice>

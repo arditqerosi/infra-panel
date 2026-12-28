@@ -6,58 +6,128 @@ use crate::server::service::ssh_session_long_lived;
 use crate::ssh::SshSession;
 use serde::Serialize;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpListener;
 use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 
-/// Keeps one SSH session per server for forwarding, and opens it again when it has died.
-pub struct SshForwarder {
-    server: Server,
-    session: Mutex<Option<Arc<SshSession>>>,
+/// A dead server gives no answer at all, and there is another one to try.
+const REACHED_WITHIN: Duration = Duration::from_secs(5);
+/// Signing in, also through a jump server.
+const SIGNED_IN_WITHIN: Duration = Duration::from_secs(30);
+const OPENED_WITHIN: Duration = Duration::from_secs(10);
+/// One that did not answer is not asked again for each connection that waits.
+const LEFT_ALONE: Duration = Duration::from_secs(20);
+
+/// The server answered and said no, or it is not the one it was. Going on to the next server
+/// would hide that.
+pub fn is_refusal(why: &str) -> bool {
+    ["Authentication failed", "host key", "Bad kubeconfig", "No kubeconfig"].iter().any(|no| why.contains(no))
 }
 
-impl SshForwarder {
-    pub fn new(server: Server) -> Self {
-        Self {
-            server,
-            session: Mutex::new(None),
+/// Whether anything answers at the server's address. Behind a jump server only signing in tells.
+pub async fn is_reached(server: &Server) -> Result<(), String> {
+    if server.jump_server_id.is_some() {
+        return Ok(());
+    }
+    let reached = tokio::net::TcpStream::connect((server.host.as_str(), server.port as u16));
+    tokio::time::timeout(REACHED_WITHIN, reached).await.map_err(|_| "no answer".to_string())?.map(|_| ()).map_err(|e| e.to_string())
+}
+
+struct Way {
+    server: Server,
+    session: Mutex<Option<Arc<SshSession>>>,
+    silent_since: std::sync::Mutex<Option<Instant>>,
+}
+
+impl Way {
+    async fn sign_in(&self, only: bool) -> Result<SshSession, String> {
+        // With nothing else to try, waiting is better than giving up.
+        if only {
+            return ssh_session_long_lived(&self.server).await;
         }
+        is_reached(&self.server).await?;
+        tokio::time::timeout(SIGNED_IN_WITHIN, ssh_session_long_lived(&self.server)).await.map_err(|_| "no answer".to_string())?
     }
 
-    async fn session(&self, fresh: bool) -> Result<Arc<SshSession>, String> {
+    async fn session(&self, fresh: bool, only: bool) -> Result<Arc<SshSession>, String> {
         let mut guard = self.session.lock().await;
-        if !fresh {
-            if let Some(session) = guard.as_ref() {
-                if !session.is_closed() {
-                    return Ok(session.clone());
-                }
-            }
+        if let Some(session) = guard.as_ref().filter(|session| !fresh && !session.is_closed()) {
+            return Ok(session.clone());
         }
-        let session = Arc::new(ssh_session_long_lived(&self.server).await?);
+        if !only && self.is_silent() {
+            return Err("no answer".to_string());
+        }
+        *guard = None;
+        let session = Arc::new(self.sign_in(only).await.inspect_err(|_| self.keeps_silent())?);
         *guard = Some(session.clone());
         Ok(session)
     }
 
-    pub async fn open(
-        &self,
-        host: &str,
-        port: u16,
-    ) -> Result<russh::ChannelStream<russh::client::Msg>, String> {
-        let session = self.session(false).await?;
-        match session.open_direct_tcpip(host, port).await {
-            Ok(stream) => Ok(stream),
-            Err(_) => {
-                // The session may have died without the handle knowing yet: one fresh attempt.
-                let session = self.session(true).await?;
-                session
-                    .open_direct_tcpip(host, port)
-                    .await
-                    .map_err(|e| format!("SSH forward to {host}:{port} failed: {e}"))
+    fn is_silent(&self) -> bool {
+        self.silent_since.lock().unwrap().is_some_and(|at| at.elapsed() < LEFT_ALONE)
+    }
+
+    fn keeps_silent(&self) {
+        *self.silent_since.lock().unwrap() = Some(Instant::now());
+    }
+
+    async fn open(&self, host: &str, port: u16, only: bool) -> Result<russh::ChannelStream<russh::client::Msg>, String> {
+        let session = self.session(false, only).await?;
+        if let Ok(Ok(stream)) = tokio::time::timeout(OPENED_WITHIN, session.open_direct_tcpip(host, port)).await {
+            return Ok(stream);
+        }
+        // The session may have died without the handle knowing yet: one fresh attempt.
+        let session = self.session(true, only).await?;
+        match tokio::time::timeout(OPENED_WITHIN, session.open_direct_tcpip(host, port)).await {
+            Ok(Ok(stream)) => Ok(stream),
+            Ok(Err(e)) => Err(format!("SSH forward to {host}:{port} failed: {e}")),
+            Err(_) => Err(format!("SSH forward to {host}:{port} failed: no answer")),
+        }
+    }
+}
+
+/// Keeps one SSH session for forwarding, and opens it again when it has died. When its server does
+/// not answer, the next one is used, and stays in use.
+pub struct SshForwarder {
+    ways: Vec<Way>,
+    now: AtomicUsize,
+}
+
+impl SshForwarder {
+    /// `servers`: at least one, the first choice first. `at`: the one that is known to answer.
+    pub fn new(servers: Vec<Server>, at: usize) -> Self {
+        let way = |server| Way { server, session: Mutex::new(None), silent_since: std::sync::Mutex::new(None) };
+        Self { ways: servers.into_iter().map(way).collect(), now: AtomicUsize::new(at) }
+    }
+
+    /// The server in use, and the first choice.
+    pub fn through(&self) -> (&Server, &Server) {
+        (&self.ways[self.now.load(Ordering::Relaxed)].server, &self.ways[0].server)
+    }
+
+    pub async fn open(&self, host: &str, port: u16) -> Result<russh::ChannelStream<russh::client::Msg>, String> {
+        let (count, start) = (self.ways.len(), self.now.load(Ordering::Relaxed));
+        if count == 1 {
+            return self.ways[0].open(host, port, true).await;
+        }
+        let mut missing = Vec::new();
+        for step in 0..count {
+            let i = (start + step) % count;
+            let way = &self.ways[i];
+            match way.open(host, port, false).await {
+                Ok(stream) => {
+                    self.now.store(i, Ordering::Relaxed);
+                    return Ok(stream);
+                }
+                Err(why) if is_refusal(&why) => return Err(format!("{}: {why}", way.server.name)),
+                Err(why) => missing.push(format!("{}: {why}", way.server.name)),
             }
         }
+        Err(missing.join("\n"))
     }
 }
 

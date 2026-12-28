@@ -19,6 +19,8 @@ export interface Cluster {
   environment: Environment;
   read_only: boolean;
   repo_path?: string | null;
+  /** Server ids, comma-separated: used when `server_id` does not answer. */
+  more_servers?: string | null;
   profile_path: string;
   namespaces?: string | null;
   /** Checked in the background from the start of the app. */
@@ -39,6 +41,8 @@ export interface SaveCluster {
   environment: Environment;
   read_only: boolean;
   repo_path?: string | null;
+  /** Server ids, comma-separated: used when `server_id` does not answer. */
+  more_servers?: string | null;
   profile_path?: string | null;
   namespaces?: string | null;
   /** Not given: only a production cluster is watched. */
@@ -134,6 +138,15 @@ export interface RemovalPlan {
   drain: DrainPlan;
   /** Only on this server, so deleted with it. */
   volumes: LostVolume[];
+  /** Set when the app and its deploys go through this server: the one that takes over. */
+  next: { server: string; deploys: SecurityFinding[] } | null;
+}
+
+export interface WayIn {
+  server_id: string;
+  server: string;
+  /** The first choice. It does not answer when it is another one. */
+  first: string;
 }
 
 export interface LostVolume {

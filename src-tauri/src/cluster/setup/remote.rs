@@ -191,6 +191,11 @@ exit 0"#,
         self.step(&let_through_script(id, &config::firewall_table(nodes))).await
     }
 
+    /// Where k3s signs in at its next start, when that was `old` until now.
+    pub async fn follow(&self, old: Ipv4Addr, new: Ipv4Addr) -> Result<(), String> {
+        self.step(&follow_script(self.address, old, new)).await
+    }
+
     /// k3s must not come back by itself while its server leaves: it would sign up again.
     pub async fn stay_down(&self) -> Result<(), String> {
         let unit = unit(self.role);
@@ -295,6 +300,15 @@ nft -c -f /etc/deployment-app/cluster.nft.new || fail 'The new firewall rules ar
 mv /etc/deployment-app/cluster.nft.new /etc/deployment-app/cluster.nft
 systemctl restart deployment-cluster-firewall || fail 'The firewall rules could not be loaded.'"#,
         shell_quote(id)
+    )
+}
+
+fn follow_script(own: Ipv4Addr, old: Ipv4Addr, new: Ipv4Addr) -> String {
+    let line = if own == new { "cluster-init: true".to_string() } else { format!("server: https://{new}:6443") };
+    format!(
+        r#"file=/etc/rancher/k3s/config.yaml
+grep -Fxq 'server: https://{old}:6443' $file || exit 0
+(umask 077; awk '$0 == "server: https://{old}:6443" {{ print "{line}"; next }} {{ print }}' $file > $file.new) && [ -s $file.new ] && mv $file.new $file || fail 'The settings of k3s could not be changed.'"#
     )
 }
 

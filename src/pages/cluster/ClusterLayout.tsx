@@ -6,6 +6,7 @@ import { Loading } from "@/components/Loading";
 import { Button, Card, PageHeader, Spinner } from "@/components";
 import { EnvironmentTag, Notice, ReadOnlyTag } from "@/components/infra/bits";
 import { ClusterLive, useClusterLive } from "@/lib/useClusterLive";
+import { OtherWayNotice } from "@/pages/cluster/OtherWayNotice";
 import type { Cluster, LoadedProfile } from "@/types";
 
 export interface ClusterContext {
@@ -83,6 +84,14 @@ export function ClusterLayout() {
           Settings
         </Button>
       </PageHeader>
+      <OtherWayNotice
+        cluster={cluster}
+        snapshot={live.snapshot}
+        onChanged={() => {
+          clusterService.listClusters().then(setClusters).catch((e) => setError(String(e)));
+          live.reconnect();
+        }}
+      />
       <section className="min-w-0">
         {onTerminal ? (
           <Outlet context={{ cluster, live, profile, profileError } satisfies ClusterContext} />

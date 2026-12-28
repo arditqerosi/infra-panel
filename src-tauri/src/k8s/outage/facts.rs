@@ -47,7 +47,7 @@ pub struct Facts {
     /// Budgets that let no pod go although all are fine: `namespace/name`.
     pub stiff_budgets: Vec<(String, String)>,
     pub backups: Backups,
-    /// The node that this app reaches the cluster through.
+    /// The node that this app reaches the cluster through, when there is no other way.
     pub way_in: Option<String>,
     pub not_known: Vec<String>,
 }

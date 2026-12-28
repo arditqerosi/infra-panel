@@ -168,7 +168,7 @@ pub async fn find(pool: &DbPool, id: &str) -> Result<Option<ClusterSetup>, Strin
     let Some(mut setup) = sqlx::query_as::<_, ClusterSetup>("SELECT * FROM cluster_setups WHERE id = ?").bind(id).fetch_optional(pool).await.map_err(map_err)? else {
         return Ok(None);
     };
-    setup.nodes = sqlx::query_as("SELECT * FROM cluster_nodes WHERE cluster_id = ? ORDER BY position").bind(id).fetch_all(pool).await.map_err(map_err)?;
+    setup.nodes = sqlx::query_as("SELECT * FROM cluster_nodes WHERE cluster_id = ? ORDER BY role, position").bind(id).fetch_all(pool).await.map_err(map_err)?;
     Ok(Some(setup))
 }
 
@@ -208,6 +208,18 @@ pub async fn finish_change(pool: &DbPool, adding: &ClusterSetup) -> Result<(), S
          SELECT ?1, server_id, position, name, role, address, state, detail, started, was_ready FROM cluster_nodes WHERE cluster_id = ?2 AND member = 0"
     };
     let mut change = pool.begin().await.map_err(map_err)?;
+    if adding.leaving {
+        // The app and the deploys go on through the control server that is the first one now.
+        sqlx::query(
+            "UPDATE clusters SET server_id = (SELECT server_id FROM cluster_nodes WHERE cluster_id = ?2 AND member = 1 ORDER BY role, position LIMIT 1)
+             WHERE id = ?1 AND server_id IN (SELECT server_id FROM cluster_nodes WHERE cluster_id = ?2 AND member = 0)",
+        )
+        .bind(cluster)
+        .bind(&adding.id)
+        .execute(&mut *change)
+        .await
+        .map_err(map_err)?;
+    }
     sqlx::query(sql).bind(cluster).bind(&adding.id).execute(&mut *change).await.map_err(map_err)?;
     sqlx::query("DELETE FROM cluster_nodes WHERE cluster_id = ?").bind(&adding.id).execute(&mut *change).await.map_err(map_err)?;
     sqlx::query("DELETE FROM cluster_setups WHERE id = ?").bind(&adding.id).execute(&mut *change).await.map_err(map_err)?;

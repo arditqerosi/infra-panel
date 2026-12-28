@@ -5,7 +5,7 @@ use super::{problems, Tracker};
 use crate::events::Emitter;
 use crate::k8s::{history, logs, volumes};
 use crate::cluster::model::{Cluster, ACCESS_SSH_TUNNEL};
-use crate::cluster::repository;
+use crate::cluster::{access, repository};
 use crate::cluster::service::{kubeconfig_account, ClusterConn, SharedClusterManager};
 use crate::db::DbPool;
 use crate::error::{map_err, CmdResult};
@@ -14,6 +14,7 @@ use crate::limits::{self, Limits, Owner};
 use crate::runtime::model::{MetricsSnapshot, Snapshot};
 use crate::server::monitor::{usage_problems, FINE_AGAIN};
 use crate::server::service as server_service;
+use crate::tunnel::is_refusal;
 use crate::{monitoring, notify, secrets, tray};
 use futures::StreamExt;
 use std::collections::{BTreeMap, HashMap};
@@ -23,7 +24,8 @@ use tauri::{AppHandle, State};
 use tokio::sync::{Mutex, Notify};
 
 const EVERY: Duration = Duration::from_secs(60);
-const CONNECT_WITHIN: Duration = Duration::from_secs(45);
+/// Long enough to find out that a server is dead and to go through the next one.
+const CONNECT_WITHIN: Duration = Duration::from_secs(60);
 const ANSWER_WITHIN: Duration = Duration::from_secs(10);
 const ALERTS_WITHIN: Duration = Duration::from_secs(30);
 const START_WITHIN: Duration = Duration::from_secs(30);
@@ -184,11 +186,10 @@ impl Memory {
 async fn connect(pool: &DbPool, clusters: &SharedClusterManager, cluster: &Cluster) -> Result<(), Failure> {
     // The keychain may wait for the person, so it is asked outside the time limit.
     if cluster.access_kind == ACCESS_SSH_TUNNEL {
-        let server_id = cluster.server_id.as_deref().unwrap_or_default();
-        let server = server_service::find(pool, server_id).await.map_err(Failure::Refused)?;
+        let servers = access::ways_in(pool, cluster).await.map_err(Failure::Refused)?;
         let account = cluster.remote_kubeconfig_path.is_none().then(|| kubeconfig_account(&cluster.id));
         tokio::task::spawn_blocking(move || {
-            server_service::credential_ready(&server)?;
+            servers.iter().try_for_each(server_service::credential_ready)?;
             account.map_or(Ok(None), |account| secrets::get_string(&account)).map(|_| ())
         })
         .await
@@ -197,9 +198,7 @@ async fn connect(pool: &DbPool, clusters: &SharedClusterManager, cluster: &Clust
     }
     match tokio::time::timeout(CONNECT_WITHIN, clusters.get(pool, &cluster.id)).await {
         Ok(Ok(_)) => Ok(()),
-        Ok(Err(e)) if ["Authentication failed", "host key", "Bad kubeconfig", "No kubeconfig"].iter().any(|no| e.contains(no)) => {
-            Err(Failure::Refused(e))
-        }
+        Ok(Err(e)) if is_refusal(&e) => Err(Failure::Refused(e)),
         Ok(Err(e)) => Err(Failure::Network(e)),
         Err(_) => Err(Failure::Network(format!("no answer in {} s", CONNECT_WITHIN.as_secs()))),
     }

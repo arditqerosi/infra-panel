@@ -27,22 +27,25 @@ pub struct Cluster {
     /// Checked in the background from the start of the app.
     #[serde(default)]
     pub monitored: bool,
+    /// `ssh_tunnel` only: servers to go through when `server_id` does not answer, comma-separated.
+    #[serde(default)]
+    pub more_servers: Option<String>,
     pub created_at: String,
+}
+
+fn parts(list: Option<&str>) -> Vec<String> {
+    list.unwrap_or_default().split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()
 }
 
 impl Cluster {
     pub fn namespace_list(&self) -> Option<Vec<String>> {
-        let list: Vec<String> = self
-            .namespaces
-            .as_deref()
-            .unwrap_or("")
-            .split(',')
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-            .collect();
+        let list = parts(self.namespaces.as_deref());
         (!list.is_empty()).then_some(list)
     }
 
+    pub fn more_server_list(&self) -> Vec<String> {
+        parts(self.more_servers.as_deref())
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -64,6 +67,7 @@ pub struct SaveCluster {
     pub namespaces: Option<String>,
     /// Not given = as it was; for a new cluster: only production.
     pub monitored: Option<bool>,
+    pub more_servers: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]

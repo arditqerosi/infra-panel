@@ -479,6 +479,8 @@ impl Installation {
                 server_id: Some(self.machines[0].server.id.clone()),
                 remote_kubeconfig_path: Some(KUBECONFIG.to_string()),
                 monitored: setup.environment == "production",
+                // Its other control servers are used by themselves.
+                more_servers: None,
                 environment: setup.environment.clone(),
                 read_only: false,
                 repo_path: None,
@@ -538,8 +540,23 @@ impl Installation {
         }
         self.go_on()?;
         self.doing("Taking it out of the cluster").await;
+        self.hand_over(&members).await?;
         self.take_added_back(&members).await?;
         self.start_empty().await
+    }
+
+    /// k3s on the other servers looks for the first control server when it starts. When that one
+    /// leaves, the next one takes its place in their settings. They need no restart: they know all
+    /// control servers while they run.
+    async fn hand_over(&self, members: &[usize]) -> Result<(), String> {
+        let first = self.addresses[0];
+        for old in (0..self.machines.len()).filter(|i| !members.contains(i) && self.machines[*i].role == Role::Control) {
+            for i in members {
+                let machine = &self.machines[*i];
+                machine.follow(self.addresses[old], first).await.map_err(|why| format!("{}: {why}", machine.server.name))?;
+            }
+        }
+        Ok(())
     }
 
     /// The apps whose data went with the server start again on another one.

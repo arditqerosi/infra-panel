@@ -52,6 +52,7 @@ pub fn sample() -> Cluster {
         profile_path: "infra/panel.yaml".into(),
         namespaces: None,
         monitored: false,
+        more_servers: None,
         created_at: String::new(),
     }
 }

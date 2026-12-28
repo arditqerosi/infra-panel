@@ -1,7 +1,8 @@
 use crate::cluster::model::{Cluster, ACCESS_SSH_TUNNEL};
-use crate::cluster::repository;
+use crate::cluster::{access, repository};
 use crate::db::DbPool;
 use crate::secrets;
+use crate::server::model::Server;
 use crate::server::service as server_service;
 use crate::ssh::shell_quote;
 use crate::tunnel::{self, SshForwarder};
@@ -15,6 +16,9 @@ use std::time::Duration;
 use tokio::sync::{Mutex, OnceCell};
 use tokio_util::sync::CancellationToken;
 
+/// Only when there is another server to try.
+const READ_WITHIN: Duration = Duration::from_secs(30);
+
 pub fn kubeconfig_account(cluster_id: &str) -> String {
     format!("cluster:{cluster_id}:kubeconfig")
 }
@@ -26,14 +30,21 @@ pub struct ClusterConn {
     /// client would repeat that for minutes.
     pub client_once: Client,
     pub api_url: String,
-    /// Stops the SSH tunnel the client talks through, when there is one.
-    tunnel: Option<CancellationToken>,
+    /// The SSH tunnel the client talks through, when there is one, and what stops it.
+    tunnel: Option<(CancellationToken, Arc<SshForwarder>)>,
+}
+
+impl ClusterConn {
+    /// The server that the tunnel goes through now, and the one that is the first choice.
+    pub fn through(&self) -> Option<(&Server, &Server)> {
+        self.tunnel.as_ref().map(|(_, forwarder)| forwarder.through())
+    }
 }
 
 impl Drop for ClusterConn {
     fn drop(&mut self) {
-        if let Some(tunnel) = &self.tunnel {
-            tunnel.cancel();
+        if let Some((cancel, _)) = &self.tunnel {
+            cancel.cancel();
         }
     }
 }
@@ -153,6 +164,37 @@ fn api_port(uri: &http::Uri) -> u16 {
         .unwrap_or(if uri.scheme_str() == Some("http") { 80 } else { 443 })
 }
 
+async fn read_kubeconfig_on(server: &Server, path: &str) -> Result<String, String> {
+    let conn = server_service::ssh_connect(server).await?;
+    let quoted = shell_quote(path);
+    let output = conn.execute_full(&format!("cat {quoted} 2>/dev/null || sudo -n cat {quoted}")).await.map_err(|e| e.to_string())?;
+    if output.status != 0 {
+        return Err(format!("Could not read {path} on the server: {}", output.stderr.trim()));
+    }
+    Ok(output.stdout)
+}
+
+/// The kubeconfig from the first server that answers, and which one that is.
+async fn read_from_first(servers: &[Server], path: &str) -> Result<(String, usize), String> {
+    if let [only] = servers {
+        return Ok((read_kubeconfig_on(only, path).await?, 0));
+    }
+    let mut missing = Vec::new();
+    for (i, server) in servers.iter().enumerate() {
+        let why = match tunnel::is_reached(server).await {
+            Ok(()) => match tokio::time::timeout(READ_WITHIN, read_kubeconfig_on(server, path)).await {
+                Ok(Ok(text)) => return Ok((text, i)),
+                Ok(Err(why)) if tunnel::is_refusal(&why) => return Err(format!("{}: {why}", server.name)),
+                Ok(Err(why)) => why,
+                Err(_) => "no answer".to_string(),
+            },
+            Err(why) => why,
+        };
+        missing.push(format!("{}: {why}", server.name));
+    }
+    Err(missing.join("\n"))
+}
+
 async fn connect(pool: &DbPool, cluster: Cluster) -> Result<ClusterConn, String> {
     let options = KubeConfigOptions {
         context: cluster.context.clone().filter(|c| !c.is_empty()),
@@ -160,27 +202,10 @@ async fn connect(pool: &DbPool, cluster: Cluster) -> Result<ClusterConn, String>
     };
 
     let (mut config, tunnel) = if cluster.access_kind == ACCESS_SSH_TUNNEL {
-        let server_id = cluster
-            .server_id
-            .as_deref()
-            .ok_or("This cluster has no server to tunnel through")?;
-        let server = server_service::find(pool, server_id).await?;
-
-        let yaml = match cluster.remote_kubeconfig_path.as_deref().filter(|p| !p.is_empty()) {
-            Some(path) => {
-                let conn = server_service::ssh_connect(&server).await?;
-                let quoted = shell_quote(path);
-                let output = conn
-                    .execute_full(&format!("cat {quoted} 2>/dev/null || sudo -n cat {quoted}"))
-                    .await
-                    .map_err(|e| e.to_string())?;
-                if output.status != 0 {
-                    return Err(format!("Could not read {path} on the server: {}", output.stderr.trim()));
-                }
-                output.stdout
-            }
-            None => secrets::get_string(&kubeconfig_account(&cluster.id))?
-                .ok_or("No kubeconfig saved for this cluster")?,
+        let servers = access::ways_in(pool, &cluster).await?;
+        let (yaml, at) = match cluster.remote_kubeconfig_path.as_deref().filter(|p| !p.is_empty()) {
+            Some(path) => read_from_first(&servers, path).await?,
+            None => (secrets::get_string(&kubeconfig_account(&cluster.id))?.ok_or("No kubeconfig saved for this cluster")?, 0),
         };
 
         let kubeconfig = Kubeconfig::from_yaml(&yaml).map_err(|e| format!("Bad kubeconfig: {e}"))?;
@@ -193,12 +218,12 @@ async fn connect(pool: &DbPool, cluster: Cluster) -> Result<ClusterConn, String>
         let remote_port = api_port(&config.cluster_url);
 
         let cancel = CancellationToken::new();
-        let forwarder = Arc::new(SshForwarder::new(server));
+        let forwarder = Arc::new(SshForwarder::new(servers, at));
         // Fail now, with the SSH error, instead of at the first API call.
         forwarder.open(&remote_host, remote_port).await?;
         let local_port = tunnel::listen(
             0,
-            tunnel::ssh_dial(forwarder, remote_host.clone(), remote_port),
+            tunnel::ssh_dial(forwarder.clone(), remote_host.clone(), remote_port),
             cancel.clone(),
             Arc::new(AtomicU64::new(0)),
             Arc::new(std::sync::Mutex::new(None)),
@@ -210,7 +235,7 @@ async fn connect(pool: &DbPool, cluster: Cluster) -> Result<ClusterConn, String>
             config.tls_server_name = Some(remote_host);
         }
         config.cluster_url = with_authority(&config.cluster_url, "127.0.0.1", local_port)?;
-        (config, Some(cancel))
+        (config, Some((cancel, forwarder)))
     } else {
         let kubeconfig = read_kubeconfig(cluster.kubeconfig_path.as_deref())?;
         let mut config = Config::from_custom_kubeconfig(kubeconfig, &options)

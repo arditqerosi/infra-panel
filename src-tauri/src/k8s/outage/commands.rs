@@ -5,6 +5,7 @@ use super::domains;
 use super::facts::{self, Backups};
 use super::judge::{judge, Report};
 use crate::backup::cluster::newest_backups;
+use crate::cluster::access;
 use crate::cluster::service::{ClusterConn, SharedClusterManager};
 use crate::db::DbPool;
 use crate::error::CmdResult;
@@ -57,7 +58,11 @@ pub(crate) async fn look(pool: &DbPool, conn: &ClusterConn, inputs: &Inputs, err
         Ok((newest, settings)) => facts.backups = Backups { newest, copied: settings.copy_to.is_some(), schedule: settings.schedule },
         Err(why) => facts.not_known.push(format!("Backups: {why}")),
     }
-    facts.way_in = conn.cluster.server_id.as_ref().and_then(|id| of_server.get(id).cloned());
+    if conn.cluster.server_id.is_some() {
+        if let [only] = access::ways_in(pool, &conn.cluster).await?.as_slice() {
+            facts.way_in = of_server.get(&only.id).cloned();
+        }
+    }
     Ok(judge(&facts, &aside::all(pool, &conn.cluster.id).await?, chrono::Utc::now()))
 }
 
