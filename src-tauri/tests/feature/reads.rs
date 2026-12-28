@@ -316,13 +316,90 @@ async fn live_49_steps_on_a_server_use_the_clusters_kubeconfig() {
     let mut cluster = cluster();
     cluster.access_kind = crate::cluster::model::ACCESS_SSH_TUNNEL.to_string();
     cluster.server_id = Some(server.id);
+    cluster.remote_kubeconfig_path = Some("/root/my cluster.yaml".into());
     let command = "printf %s \"${KUBECONFIG:-default}\"";
-    for (path, expected) in [(Some("/root/my cluster.yaml"), "/root/my cluster.yaml"), (None, "default")] {
-        cluster.remote_kubeconfig_path = path.map(Into::into);
-        let executor = crate::pipeline::executor::Executor::for_cluster(&pool, &cluster).await.unwrap();
-        assert_eq!(executor.run(command).await.unwrap().stdout, expected);
-        let mut seen = String::new();
-        executor.stream(command, |chunk| seen.push_str(&chunk)).await.unwrap();
-        assert_eq!(seen, expected);
-    }
+    let executor = crate::pipeline::executor::Executor::for_cluster(&pool, &cluster).await.unwrap();
+    assert_eq!(executor.run_with_kubectl(command).await.unwrap().stdout, "/root/my cluster.yaml");
+    assert_eq!(executor.run(command).await.unwrap().stdout, "default", "the app's own commands get none");
+    let mut seen = String::new();
+    executor.stream(command, |chunk| seen.push_str(&chunk)).await.unwrap();
+    assert_eq!(seen, "/root/my cluster.yaml");
+}
+
+/// Needs only a server to sign in to: PANEL_TEST_DOCKER_SSH_PORT, _KEY and _USER.
+#[tokio::test]
+#[ignore]
+async fn live_50_a_killed_command_is_not_a_success() {
+    let pool = pool().await;
+    let Some(server) = docker_server(&pool).await else { return };
+    let conn = crate::server::service::ssh_connect(&server).await.unwrap();
+    let mut seen = String::new();
+    let killed = conn.execute_streaming("echo started; kill -9 $$", &[], |chunk| seen.push_str(&chunk)).await;
+    assert_eq!(seen.trim(), "started");
+    assert!(killed.is_err(), "a killed command counted as a success");
+    assert!(conn.execute_streaming("exit 4", &[], |_| {}).await.unwrap_err().to_string().contains("status 4"));
+    conn.execute_streaming("true", &[], |_| {}).await.unwrap();
+}
+
+/// A pasted kubeconfig, from where the app saves it to `kubectl` on a server. Needs PANEL_TEST_DOCKER_SSH_*
+/// (a server with kubectl, whose default kubeconfig names another cluster), and the kubeconfig in
+/// the file PANEL_TEST_PASTED, with the API address as that server sees it.
+#[tokio::test]
+#[ignore]
+async fn live_51_a_pasted_kubeconfig_reaches_the_steps_and_does_not_stay() {
+    use crate::cluster::service::kubeconfig_account;
+    use crate::pipeline::executor::Executor;
+
+    let pool = pool().await;
+    let Some(server) = docker_server(&pool).await else { return };
+    let pasted = std::fs::read(std::env::var("PANEL_TEST_PASTED").unwrap()).unwrap();
+    let mut cluster = cluster();
+    cluster.id = format!("live-51-{}", server.username);
+    cluster.access_kind = crate::cluster::model::ACCESS_SSH_TUNNEL.to_string();
+    (cluster.server_id, cluster.context, cluster.kubeconfig_path) = (Some(server.id.clone()), None, None);
+    crate::secrets::set(&kubeconfig_account(&cluster.id), &pasted).unwrap();
+
+    // The app and the steps see the same cluster; without help the server sees another one.
+    let conn = connect_once(&pool, cluster.clone()).await.unwrap();
+    let nodes = Api::<k8s_openapi::api::core::v1::Node>::all(conn.client.clone()).list(&Default::default()).await.unwrap();
+    let node = nodes.items[0].metadata.name.clone().unwrap();
+    let executor = Executor::for_cluster(&pool, &cluster).await.unwrap();
+    let ask = "kubectl get nodes -o name";
+    let context = "kubectl config current-context";
+    let default = executor.run(context).await.unwrap().stdout;
+    assert_ne!(default, executor.run_with_kubectl(context).await.unwrap().stdout, "the default file must name another cluster");
+    let output = executor.run_with_kubectl(ask).await.unwrap();
+    assert_eq!(output.stdout.trim(), format!("node/{node}"), "{}", output.stderr);
+    let mut log = String::new();
+    executor.stream(ask, |chunk| log.push_str(&chunk)).await.unwrap();
+    assert_eq!(log.trim(), format!("node/{node}"));
+
+    // Only this user can read it, it is on no command line, and it is gone after success and failure.
+    let secret = String::from_utf8_lossy(&pasted).lines().find(|l| l.contains("client-key-data")).unwrap().trim()[17..57].to_string();
+    log.clear();
+    let failed = executor.stream("stat -c %a \"$KUBECONFIG\"; ps -eo args; exit 6", |chunk| log.push_str(&chunk)).await;
+    assert_eq!(failed.unwrap_err(), "Command exited with status 6");
+    assert!(log.starts_with("600\n") && log.contains("ps -eo args") && !log.contains(&secret), "{log}");
+    let files = || async { executor.run("find /tmp -user $(id -un) -name 'deployment-kube.*' | wc -l").await.unwrap().stdout.trim().to_string() };
+    assert_eq!(files().await, "0");
+
+    // The connection breaks while a step runs: the step goes on, and the file goes with it.
+    let broken = tokio::time::timeout(Duration::from_secs(4), executor.stream("sleep 7; kubectl get nodes -o name > /tmp/after-$(id -un)", |_| {})).await;
+    assert!(broken.is_err());
+    assert_eq!(files().await, "1");
+    until("the file to go", || async { files().await == "0" }).await;
+    assert_eq!(executor.run("cat /tmp/after-$(id -un); rm /tmp/after-$(id -un)").await.unwrap().stdout.trim(), format!("node/{node}"));
+
+    // A terminal has it for as long as it is open.
+    let collector = Arc::new(Collector::default());
+    let handle = crate::runtime::terminal::start(&pool, &cluster, 120, 30, collector.clone(), "t51".into()).await.unwrap();
+    handle.input.send(ShellInput::Data(b"echo node=$(kubectl get nodes -o name)\n".to_vec())).await.unwrap();
+    until("kubectl in the terminal", || async { shell_output(&collector, "t51").contains(&format!("node=node/{node}")) }).await;
+    assert_eq!(files().await, "1");
+    handle.cancel.cancel();
+    until("the terminal's file to go", || async { files().await == "0" }).await;
+
+    crate::secrets::delete(&kubeconfig_account(&cluster.id)).unwrap();
+    let missing = executor.stream("true", |_| {}).await.unwrap_err();
+    assert_eq!(missing, "No kubeconfig saved for this cluster");
 }

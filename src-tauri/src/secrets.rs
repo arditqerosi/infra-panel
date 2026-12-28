@@ -11,12 +11,16 @@ use std::sync::{Mutex, MutexGuard, OnceLock};
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
 
+#[cfg(not(test))]
 const DEFAULT_SERVICE: &str = "com.arditqerosi.deployment";
+/// A test that names no service must not find the real entries.
+#[cfg(test)]
+const DEFAULT_SERVICE: &str = "deployment-test";
 
 /// The account name of the entry that holds all secrets.
 const SHARED: &str = "all-secrets";
 
-/// Tests and development runs set `DEPLOYMENT_KEYCHAIN_SERVICE` so they never touch real entries.
+/// Development runs, and the tests of the keychain itself, set `DEPLOYMENT_KEYCHAIN_SERVICE` so they never touch real entries.
 fn service() -> String {
     std::env::var("DEPLOYMENT_KEYCHAIN_SERVICE").unwrap_or_else(|_| DEFAULT_SERVICE.to_string())
 }
@@ -27,7 +31,15 @@ trait Entries {
     fn remove(&self, account: &str) -> Result<(), String>;
 }
 
+#[derive(Default)]
 struct Keychain;
+
+/// Where `get`, `set` and `delete` keep secrets. In tests that is memory: macOS takes a test for
+/// another program and asks the person for each entry it reads.
+#[cfg(not(test))]
+type Place = Keychain;
+#[cfg(test)]
+type Place = tests::Memory;
 
 impl Keychain {
     fn entry(account: &str) -> Result<keyring::Entry, String> {
@@ -190,10 +202,10 @@ impl<E: Entries> Store<E> {
 
 /// The lock is held over the read on purpose: two screens asking at the same moment then make
 /// one read (one question to the person), not two.
-fn store() -> Result<MutexGuard<'static, Store<Keychain>>, String> {
-    static STORE: OnceLock<Mutex<Store<Keychain>>> = OnceLock::new();
+fn store() -> Result<MutexGuard<'static, Store<Place>>, String> {
+    static STORE: OnceLock<Mutex<Store<Place>>> = OnceLock::new();
     STORE
-        .get_or_init(|| Mutex::new(Store::new(Keychain, cfg!(target_os = "macos"))))
+        .get_or_init(|| Mutex::new(Store::new(Place::default(), cfg!(target_os = "macos"))))
         .lock()
         .map_err(|_| "Keychain cache is unusable".to_string())
 }

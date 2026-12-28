@@ -170,12 +170,17 @@ impl SshSession {
         Ok(strip_ansi_codes(&String::from_utf8_lossy(&output)))
     }
 
-    pub async fn execute_streaming<F>(&self, command: &str, mut on_chunk: F) -> Result<()>
+    /// `input` is the command's standard input.
+    pub async fn execute_streaming<F>(&self, command: &str, input: &[u8], mut on_chunk: F) -> Result<()>
     where
         F: FnMut(String) + Send,
     {
         let mut channel = self.handle.channel_open_session().await?;
         channel.exec(true, command).await?;
+        if !input.is_empty() {
+            channel.data(input).await?;
+            channel.eof().await?;
+        }
 
         let mut exit_status: Option<u32> = None;
 
@@ -197,14 +202,7 @@ impl SshSession {
             }
         }
 
-        if exit_status.unwrap_or(0) != 0 {
-            return Err(anyhow!(
-                "Command exited with status {}",
-                exit_status.unwrap()
-            ));
-        }
-
-        Ok(())
+        finished(exit_status, &[])
     }
 
     pub async fn send_command(&mut self, command: &str) -> Result<String> {
@@ -437,12 +435,12 @@ impl SshSession {
 
 }
 
-/// No exit status means that the connection ended first.
+/// No exit status means that a signal ended the command, or that the connection ended first.
 fn finished(status: Option<u32>, stderr: &[u8]) -> Result<()> {
     let error = String::from_utf8_lossy(stderr);
     match status {
         Some(0) => Ok(()),
-        None => Err(anyhow!("The connection ended before the command did")),
+        None => Err(anyhow!("The command was killed, or the connection ended before it did")),
         Some(status) if error.trim().is_empty() => Err(anyhow!("Command exited with status {status}")),
         Some(_) => Err(anyhow!("{}", error.trim())),
     }
@@ -467,11 +465,11 @@ impl SshConnection {
         self.session.execute(command).await
     }
 
-    pub async fn execute_streaming<F>(&self, command: &str, on_chunk: F) -> Result<()>
+    pub async fn execute_streaming<F>(&self, command: &str, input: &[u8], on_chunk: F) -> Result<()>
     where
         F: FnMut(String) + Send,
     {
-        self.session.execute_streaming(command, on_chunk).await
+        self.session.execute_streaming(command, input, on_chunk).await
     }
 
     pub async fn execute_full(&self, command: &str) -> Result<CommandOutput> {

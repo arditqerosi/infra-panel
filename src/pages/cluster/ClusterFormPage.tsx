@@ -159,7 +159,7 @@ export function ClusterFormPage() {
                 placeholder="/etc/rancher/k3s/k3s.yaml"
                 value={form.remote_kubeconfig_path ?? ""}
                 onChange={(path) => set("remote_kubeconfig_path", path || null)}
-                hint="Read at each connect. Leave empty to paste a kubeconfig below instead."
+                hint="Read at each connect. Deploy steps use it too, so the SSH user must be able to read it. Leave empty to paste a kubeconfig below instead."
               />
               <TextField
                 label="Or paste a kubeconfig (kept in the OS keychain)"
@@ -168,7 +168,7 @@ export function ClusterFormPage() {
                 placeholder={id ? "Leave empty to keep the saved one" : "apiVersion: v1\nkind: Config\n…"}
                 value={form.kubeconfig ?? ""}
                 onChange={(text) => set("kubeconfig", text || null)}
-                hint="Use a kubeconfig for the panel's own service account, not cluster-admin: the manifest is in the app repository under deploy/panel-rbac.yaml."
+                hint="Deploy steps, data actions and terminals put it in a private file on the server while they run, and need its rights. To only look around, use the panel's own service account, not cluster-admin: the manifest is in the app repository under deploy/panel-rbac.yaml."
               />
               {!keychain && <Notice kind="warning">No OS keychain is available on this machine, so a pasted kubeconfig cannot be saved. Use a file on the server.</Notice>}
             </>

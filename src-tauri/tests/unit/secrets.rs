@@ -1,6 +1,30 @@
 use super::*;
 use std::cell::{Cell, RefCell};
 
+/// What every other test gets in place of the keychain.
+#[derive(Default)]
+pub(super) struct Memory(RefCell<BTreeMap<String, Vec<u8>>>);
+
+impl Entries for Memory {
+    fn read(&self, account: &str) -> Result<Option<Vec<u8>>, String> {
+        Ok(self.0.borrow().get(account).cloned())
+    }
+    fn write(&self, account: &str, value: &[u8]) -> Result<(), String> {
+        self.0.borrow_mut().insert(account.into(), value.to_vec());
+        Ok(())
+    }
+    fn remove(&self, account: &str) -> Result<(), String> {
+        self.0.borrow_mut().remove(account);
+        Ok(())
+    }
+}
+
+#[test]
+fn tests_never_reach_the_real_keychain() {
+    let _in_memory: MutexGuard<'static, Store<Memory>> = store().unwrap();
+    assert!(service().starts_with("deployment-test"));
+}
+
 /// Counts reads of existing entries: each could be a question to the person.
 #[derive(Default)]
 struct Fake {

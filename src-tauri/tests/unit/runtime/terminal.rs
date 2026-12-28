@@ -4,15 +4,6 @@ use crate::events::testing::Collector;
 #[cfg(unix)]
 use std::time::Duration;
 
-#[test]
-fn the_remote_shell_starts_in_the_repository() {
-    assert_eq!(remote_command(None, None), "exec \"${SHELL:-sh}\" -l");
-    assert_eq!(
-        remote_command(Some("'/srv/app'".into()), Some("/etc/k3s.yaml")),
-        "[ -r '/etc/k3s.yaml' ] && export KUBECONFIG='/etc/k3s.yaml'; cd '/srv/app' && exec \"${SHELL:-sh}\" -l"
-    );
-}
-
 #[cfg(unix)]
 #[tokio::test]
 async fn a_local_terminal_answers_and_cleans_up() {

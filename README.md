@@ -199,7 +199,7 @@ An installed app offers a release as an update when its version is higher and it
 | What | Where |
 | ------ | ------- |
 | Servers, projects, clusters, deployments, pipeline runs, measurements, audit log | SQLite, `deployment.db` in the app data directory |
-| SSH keys, passwords, tokens, kubeconfigs | OS keychain (macOS Keychain, Windows Credential Manager, Linux Secret Service) |
+| SSH keys, passwords, tokens, kubeconfigs | OS keychain (macOS Keychain, Windows Credential Manager, Linux Secret Service). A pasted kubeconfig is also on the cluster's server, in a file only the SSH user and root can read, while a deploy step, data action or terminal runs |
 | Copies of backups on this computer | `backups` in the app data directory |
 | SSH host keys | `known_hosts` in the app data directory |
 

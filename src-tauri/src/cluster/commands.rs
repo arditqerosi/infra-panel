@@ -77,12 +77,14 @@ pub async fn save_cluster(
         .monitored
         .or(existing.as_ref().map(|c| c.monitored))
         .unwrap_or(data.environment == "production");
+    let over_ssh = data.access_kind == ACCESS_SSH_TUNNEL;
     let cluster = Cluster {
         id: id.clone(),
         name: data.name.trim().to_string(),
         access_kind: data.access_kind,
         kubeconfig_path: clean(data.kubeconfig_path),
-        context: clean(data.context),
+        // Left over from a local kubeconfig: the form does not show it for a server.
+        context: clean(data.context).filter(|_| !over_ssh),
         server_id: clean(data.server_id),
         remote_kubeconfig_path,
         environment: data.environment,

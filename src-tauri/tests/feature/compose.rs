@@ -80,7 +80,7 @@ git clone -q ~/origin ~/shop; cd ~/shop; git reset -q --hard HEAD~1; echo PLAIN=
         let (conn, project, variables) = (&conn, &project, &variables);
         async move {
             assert!(deploy::write_variables(conn, project, variables).await.unwrap());
-            conn.execute_streaming(&deploy_script(project, commit.as_deref(), true), |_| {}).await.unwrap();
+            conn.execute_streaming(&deploy_script(project, commit.as_deref(), true), &[], |_| {}).await.unwrap();
             conn.execute("cd ~/shop && docker compose logs web --no-log-prefix").await.unwrap()
         }
     };

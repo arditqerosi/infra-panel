@@ -11,7 +11,6 @@ use crate::events::Emitter;
 use crate::pipeline::executor::Executor;
 use crate::runtime::shell::{self, SharedShellManager, ShellHandle, ShellInput};
 use crate::server::service::ssh_session_long_lived;
-use crate::ssh::shell_quote;
 use portable_pty::{native_pty_system, CommandBuilder, PtySize};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -100,19 +99,6 @@ pub fn start_local(
     Ok(ShellHandle { input, cancel })
 }
 
-fn remote_command(directory: Option<String>, kubeconfig: Option<&str>) -> String {
-    let mut command = String::new();
-    if let Some(path) = kubeconfig.filter(|p| !p.is_empty()) {
-        let path = shell_quote(path);
-        command.push_str(&format!("[ -r {path} ] && export KUBECONFIG={path}; "));
-    }
-    if let Some(directory) = directory {
-        command.push_str(&format!("cd {directory} && "));
-    }
-    command.push_str("exec \"${SHELL:-sh}\" -l");
-    command
-}
-
 pub async fn start(
     pool: &DbPool,
     cluster: &Cluster,
@@ -125,12 +111,9 @@ pub async fn start(
     let executor = Executor::for_cluster(pool, cluster).await?;
     let repo = cluster.repo_path.as_deref().filter(|p| !p.is_empty());
     match &executor {
-        Executor::Ssh(server, _) => {
-            let command = remote_command(
-                repo.map(|repo| executor.path(repo)),
-                cluster.remote_kubeconfig_path.as_deref(),
-            );
+        Executor::Ssh(server, kubectl) => {
             let session = ssh_session_long_lived(server).await?;
+            let command = kubectl.terminal(&session, repo.map(|repo| executor.path(repo)).as_deref()).await?;
             let pty = session
                 .start_pty_command(cols as u32, rows as u32, &command)
                 .await

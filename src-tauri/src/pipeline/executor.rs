@@ -2,6 +2,7 @@
 //! cluster that is reached with a local kubeconfig.
 
 use crate::cluster::model::{Cluster, ACCESS_SSH_TUNNEL};
+use crate::cluster::remote_kubectl::RemoteKubectl;
 use crate::cluster::service::{expand_home, kubectl_files};
 use crate::db::DbPool;
 use crate::server::model::Server;
@@ -12,8 +13,7 @@ use tokio::io::AsyncReadExt;
 use uuid::Uuid;
 
 pub enum Executor {
-    /// The server, and the kubeconfig file on it that the cluster is set up with.
-    Ssh(Box<Server>, Option<String>),
+    Ssh(Box<Server>, RemoteKubectl),
     Local(LocalKubectl),
 }
 
@@ -49,8 +49,7 @@ impl Executor {
     pub async fn for_cluster(pool: &DbPool, cluster: &Cluster) -> Result<Self, String> {
         match (cluster.access_kind.as_str(), cluster.server_id.as_deref()) {
             (ACCESS_SSH_TUNNEL, Some(server_id)) => {
-                let kubeconfig = cluster.remote_kubeconfig_path.clone().filter(|p| !p.is_empty());
-                Ok(Executor::Ssh(Box::new(server_service::find(pool, server_id).await?), kubeconfig))
+                Ok(Executor::Ssh(Box::new(server_service::find(pool, server_id).await?), RemoteKubectl::of(cluster)))
             }
             (ACCESS_SSH_TUNNEL, None) => Err("This cluster has no server".to_string()),
             _ => Ok(Executor::Local(LocalKubectl::for_cluster(cluster)?)),
@@ -78,11 +77,27 @@ impl Executor {
         }
     }
 
+    /// The app's own commands, such as `git`. On a server they get no kubeconfig.
     pub async fn run(&self, command: &str) -> Result<Output, String> {
+        self.output(command, &[]).await
+    }
+
+    /// Like `run`, for a command of the stack: `kubectl` in it talks to this cluster.
+    pub async fn run_with_kubectl(&self, command: &str) -> Result<Output, String> {
         match self {
-            Executor::Ssh(server, kubeconfig) => {
+            Executor::Ssh(_, kubectl) => {
+                let lent = kubectl.wrap(command)?;
+                self.output(&lent.command, &lent.input).await
+            }
+            Executor::Local(_) => self.run(command).await,
+        }
+    }
+
+    async fn output(&self, command: &str, input: &[u8]) -> Result<Output, String> {
+        match self {
+            Executor::Ssh(server, _) => {
                 let conn = server_service::ssh_connect(server).await?;
-                let output = conn.execute_full(&remote_shell(command, kubeconfig.as_deref())).await.map_err(|e| e.to_string())?;
+                let output = conn.execute_with_input(command, input).await.map_err(|e| e.to_string())?;
                 Ok(Output {
                     ok: output.status == 0,
                     stdout: output.stdout,
@@ -103,15 +118,17 @@ impl Executor {
         }
     }
 
-    /// Runs a command to its end, handing over output as it comes. `Err` = it failed.
+    /// Runs a step to its end, handing over output as it comes. `kubectl` in it talks to this
+    /// cluster. `Err` = it failed.
     pub async fn stream<F>(&self, command: &str, mut on_chunk: F) -> Result<(), String>
     where
         F: FnMut(String) + Send,
     {
         match self {
-            Executor::Ssh(server, kubeconfig) => {
+            Executor::Ssh(server, kubectl) => {
+                let lent = kubectl.wrap(command)?;
                 let conn = server_service::ssh_connect(server).await?;
-                conn.execute_streaming(&remote_shell(command, kubeconfig.as_deref()), on_chunk)
+                conn.execute_streaming(&lent.command, &lent.input, on_chunk)
                     .await
                     .map_err(|e| e.to_string())
             }
@@ -141,15 +158,6 @@ impl Executor {
                 }
             }
         }
-    }
-}
-
-/// Points `kubectl` on the server at the cluster's own kubeconfig. Also when the user cannot read
-/// that file: `kubectl` then fails, where its default file could name another cluster.
-fn remote_shell(command: &str, kubeconfig: Option<&str>) -> String {
-    match kubeconfig {
-        Some(path) => format!("export KUBECONFIG={}; {command}", shell_quote(path)),
-        None => command.to_string(),
     }
 }
 

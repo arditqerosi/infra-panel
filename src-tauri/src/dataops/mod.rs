@@ -111,7 +111,7 @@ pub async fn run_data_action(
                 .as_deref()
                 .ok_or("This cluster has no repository path")?;
             executor
-                .run(&format!(
+                .run_with_kubectl(&format!(
                     "cd {} && {{ {}\n}} 2>&1",
                     executor.path(repo),
                     action.run.as_deref().unwrap_or_default()

@@ -302,7 +302,7 @@ pub(crate) async fn run_script(
 ) -> Result<(), String> {
     let mut replacing = false;
     let ran = conn
-        .execute_streaming(script, |chunk| {
+        .execute_streaming(script, &[], |chunk| {
             for line in chunk.lines().filter(|line| !line.is_empty()) {
                 replacing |= line.contains(REPLACING);
                 say(line.to_string());
@@ -351,7 +351,7 @@ pub(crate) async fn run_script(
 /// Its failure marks the deploy as failed, but the new version is up and stays.
 async fn after_deploy(conn: &SshConnection, project: &Project, say: &mut (dyn FnMut(String) + Send)) -> Result<(), String> {
     let Some(command) = project.post_deploy.as_deref().filter(|c| !c.trim().is_empty()) else { return Ok(()) };
-    conn.execute_streaming(&format!("cd {} && {command}", project.deploy_path), |chunk| {
+    conn.execute_streaming(&format!("cd {} && {command}", project.deploy_path), &[], |chunk| {
         for line in chunk.lines().filter(|line| !line.is_empty()) {
             say(line.to_string());
         }
