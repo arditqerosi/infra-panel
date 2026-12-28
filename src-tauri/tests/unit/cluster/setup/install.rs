@@ -125,6 +125,13 @@ async fn live_53_creates_a_cluster_on_throwaway_machines() {
         if action == "remove" {
             let cluster = repository::find(&pool, "live-53").await.unwrap().unwrap();
             let connection = connections::connect_once(&pool, clusters::find(&pool, "live-53").await.unwrap()).await.unwrap();
+            if !env("SETUP_OUTAGE").is_empty() {
+                let (inputs, errors) = crate::runtime::kube::KubeRuntime { client: connection.client.clone(), namespaces: None }.inputs().await;
+                let folder = std::path::PathBuf::from(env("SETUP_DB")).with_extension("backups");
+                let report = crate::k8s::outage::look(&pool, &connection, &inputs, errors, &folder).await.unwrap();
+                println!("REPORT {}", serde_json::to_string(&report).unwrap());
+                return;
+            }
             for node in crate::k8s::nodes::list(&connection.client).await.unwrap() {
                 let (_, plan) = crate::cluster::setup::commands::removal(&connection, &cluster, &node.name).await.unwrap();
                 println!("PLAN {}", serde_json::to_string(&plan).unwrap());

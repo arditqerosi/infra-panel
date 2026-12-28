@@ -7,7 +7,9 @@ import { IconTile } from "@/components/Icon";
 import { Button, Card, PageHeader } from "@/components";
 import { EnvironmentTag, Notice, ReadOnlyTag, StatusBadge } from "@/components/infra/bits";
 import { ClusterHealthSummary, isDegraded } from "@/pages/cluster/ClusterHealthSummary";
-import type { Cluster, ClusterHealth, ClusterSetup, ClusterStatus } from "@/types";
+import { OutageLine } from "@/pages/cluster/outage/OutageLine";
+import { serious } from "@/pages/cluster/outage/serious";
+import type { Cluster, ClusterHealth, ClusterSetup, ClusterStatus, OutageReport } from "@/types";
 
 type Test = { state: "testing" } | { state: "ok"; status: ClusterStatus } | { state: "failed"; error: string };
 
@@ -21,6 +23,8 @@ export function ClustersPage() {
   const [unfinished, setUnfinished] = useState<ClusterSetup[]>([]);
   const [tests, setTests] = useState<Record<string, Test>>({});
   const [health, setHealth] = useState<Record<string, ClusterHealth | string>>({});
+  const [outages, setOutages] = useState<Record<string, OutageReport>>({});
+  const [onlyWeak, setOnlyWeak] = useState(false);
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const running = useRef(0);
@@ -39,9 +43,22 @@ export function ClustersPage() {
     running.current -= 1;
   }
 
+  // Not on the timer: what would stop changes with a deploy, not from minute to minute.
+  async function checkOutages(list: Cluster[]) {
+    await Promise.all(
+      list.map(({ id }) =>
+        clusterService
+          .clusterOutage(id)
+          .then((report) => setOutages((old) => ({ ...old, [id]: report })))
+          // The card says already when the cluster does not answer.
+          .catch(() => {}),
+      ),
+    );
+  }
+
   async function checkAll(list: Cluster[]) {
     setChecking(true);
-    await refresh(list);
+    await Promise.all([refresh(list), checkOutages(list)]);
     setChecking(false);
   }
 
@@ -85,9 +102,16 @@ export function ClustersPage() {
     return <Loading />;
   }
 
+  const isWeak = ({ id }: Cluster) => outages[id] !== undefined && (outages[id].only_server !== null || serious(outages[id]) > 0);
+  const weak = clusters.filter(isWeak).length;
   return (
     <div>
       <PageHeader title="Clusters" note={clusters.length > 0 && "Each shape is a workload. A longer shape runs more pods."}>
+        {clusters.length > 1 && (weak > 0 || onlyWeak) && (
+          <Button variant="secondary" active={onlyWeak} aria-pressed={onlyWeak} onClick={() => setOnlyWeak(!onlyWeak)}>
+            Stops if a server dies ({weak})
+          </Button>
+        )}
         <Button variant="secondary" loading={checking} disabled={clusters.length === 0} onClick={() => checkAll(clusters)}>
           Check all
         </Button>
@@ -115,7 +139,7 @@ export function ClustersPage() {
             </Button>
           </section>
         ))}
-        {clusters.map((cluster) => {
+        {clusters.filter((cluster) => !onlyWeak || isWeak(cluster)).map((cluster) => {
           const result = tests[cluster.id];
           const state = health[cluster.id];
           return (
@@ -144,6 +168,11 @@ export function ClustersPage() {
                   <Notice kind="error">{state}</Notice>
                 ) : (
                   <ClusterHealthSummary health={state} />
+                )}
+                {outages[cluster.id] && (
+                  <div className="mt-3">
+                    <OutageLine clusterId={cluster.id} report={outages[cluster.id]} />
+                  </div>
                 )}
                 <div className="mt-4 flex flex-wrap items-center gap-2">
                   <Button size="sm" onClick={() => navigate(`/clusters/${cluster.id}`)}>

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Button } from "@/components/Button";
+import { CopyButton } from "@/components/CopyButton";
 import { CodeArea } from "@/components/CodeArea";
 import { Tabs } from "@/components/Tabs";
 
@@ -40,7 +40,6 @@ const TABS = [
 
 export function ScanStep() {
   const [host, setHost] = useState<keyof typeof STEPS>("github");
-  const [copied, setCopied] = useState<string | null>(null);
 
   return (
     <section className="flex flex-col gap-3">
@@ -50,13 +49,7 @@ export function ScanStep() {
       </p>
       <div className="flex flex-wrap items-center gap-3">
         <Tabs tabs={TABS} value={host} onChange={setHost} />
-        <Button
-          size="sm"
-          variant="secondary"
-          onClick={() => navigator.clipboard.writeText(STEPS[host]).then(() => setCopied(host)).catch(() => setCopied(null))}
-        >
-          {copied === host ? "Copied" : "Copy"}
-        </Button>
+        <CopyButton text={STEPS[host]} />
       </div>
       <CodeArea value={STEPS[host]} className="h-80" />
     </section>

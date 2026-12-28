@@ -4,6 +4,7 @@ export * from "@/types/cluster-objects";
 export * from "@/types/dns";
 export * from "@/types/git";
 export * from "@/types/monitoring";
+export * from "@/types/outage";
 export * from "@/types/pipeline";
 export * from "@/types/project";
 export * from "@/types/server";

@@ -1,5 +1,5 @@
 import { IBackend, Injectable } from "@/di";
-import type { ActionOutput, ChosenServer, Cluster, ClusterCheck, ClusterHealth, ClusterHistory, ClusterPreview, ClusterSetup, ClusterStatus, ImageScan, KubeContext, LoadedProfile, LogHits, MetricsSnapshot, NewClusterRequest, RemovalPlan, SaveCluster, SecurityFinding, Snapshot } from "@/types";
+import type { ActionOutput, ChosenServer, Cluster, ClusterCheck, ClusterHealth, ClusterHistory, ClusterPreview, ClusterSetup, ClusterStatus, ImageScan, KubeContext, LoadedProfile, LogHits, MetricsSnapshot, NewClusterRequest, OutageReport, RemovalPlan, SaveCluster, SecurityFinding, Snapshot } from "@/types";
 
 /** Saved clusters, what they report and how safe they are. */
 @Injectable([IBackend])
@@ -52,6 +52,11 @@ export class ClusterService {
     this.backend.call<void>("set_cluster_monitored", { clusterId, monitored });
   readonly clusterHealth = (clusterId: string) => this.backend.call<ClusterHealth>("cluster_health", { clusterId });
   readonly clusterSecurity = (clusterId: string) => this.backend.call<SecurityFinding[]>("cluster_security", { clusterId });
+  /** What stops when one server dies. */
+  readonly clusterOutage = (clusterId: string) => this.backend.call<OutageReport>("cluster_outage", { clusterId });
+  /** Without a reason it counts again. */
+  readonly putOutageAside = (clusterId: string, key: string, reason: string | null) =>
+    this.backend.call<void>("put_outage_aside", { clusterId, key, reason });
   /** With Docker on a server. Progress and stop as for `scanImages`. */
   readonly scanClusterImages = (clusterId: string, serverId: string, sessionId: string) =>
     this.backend.call<ImageScan[]>("scan_cluster_images", { clusterId, serverId, sessionId });

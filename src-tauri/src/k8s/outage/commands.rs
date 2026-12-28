@@ -1,0 +1,79 @@
+//! What the screens and the watch in the background call.
+
+use super::aside;
+use super::domains;
+use super::facts::{self, Backups};
+use super::judge::{judge, Report};
+use crate::backup::cluster::newest_backups;
+use crate::cluster::service::{ClusterConn, SharedClusterManager};
+use crate::db::DbPool;
+use crate::error::CmdResult;
+use crate::k8s::config;
+use crate::k8s::snapshot::Inputs;
+use crate::k8s::watch::SharedWatchManager;
+use crate::runtime::kube::KubeRuntime;
+use k8s_openapi::api::core::v1::{PersistentVolume, Service};
+use k8s_openapi::api::policy::v1::PodDisruptionBudget;
+use kube::api::ListParams;
+use kube::{Api, Client};
+use std::path::Path;
+use std::time::Duration;
+use tauri::{AppHandle, State};
+
+const ANSWER_WITHIN: Duration = Duration::from_secs(20);
+
+async fn all<K>(client: &Client) -> Result<Vec<K>, String>
+where
+    K: kube::Resource<DynamicType = ()> + Clone + serde::de::DeserializeOwned + std::fmt::Debug,
+{
+    let list = tokio::time::timeout(ANSWER_WITHIN, async { Api::<K>::all(client.clone()).list(&ListParams::default()).await });
+    match list.await {
+        Err(_) => Err(format!("no answer in {} s", ANSWER_WITHIN.as_secs())),
+        Ok(Err(kube::Error::Api(status))) if status.code == 403 => Err("this app may not read it. deploy/panel-rbac.yaml has the right for it".to_string()),
+        Ok(list) => list.map(|l| l.items).map_err(|e| e.to_string()),
+    }
+}
+
+pub(crate) async fn look(pool: &DbPool, conn: &ClusterConn, inputs: &Inputs, errors: Vec<String>, backups: &Path) -> Result<Report, String> {
+    if inputs.nodes.is_empty() {
+        return Err("The nodes of the cluster cannot be read, so nothing can be said about them.".to_string());
+    }
+    let namespaces = conn.cluster.namespace_list();
+    let (volumes, services, budgets, ingresses, (of_address, of_server), saved) = tokio::join!(
+        all::<PersistentVolume>(&conn.client),
+        all::<Service>(&conn.client),
+        all::<PodDisruptionBudget>(&conn.client),
+        config::ingresses(&conn.client, namespaces.as_deref()),
+        domains::known(pool, &conn.cluster.id, &inputs.nodes),
+        newest_backups(pool, backups, &conn.cluster.id),
+    );
+    let mut facts = facts::read(inputs, namespaces.as_deref(), volumes, services, budgets);
+    facts.not_known.extend(errors);
+    match ingresses {
+        Ok(ingresses) => facts.domains = domains::look_up(ingresses.into_iter().flat_map(|i| i.hosts).collect(), &of_address).await,
+        Err(why) => facts.not_known.push(format!("Domains: {why}")),
+    }
+    match saved {
+        Ok((newest, settings)) => facts.backups = Backups { newest, copied: settings.copy_to.is_some(), schedule: settings.schedule },
+        Err(why) => facts.not_known.push(format!("Backups: {why}")),
+    }
+    facts.way_in = conn.cluster.server_id.as_ref().and_then(|id| of_server.get(id).cloned());
+    Ok(judge(&facts, &aside::all(pool, &conn.cluster.id).await?, chrono::Utc::now()))
+}
+
+/// The list of clusters asks too, so a cluster that is not open is read once and not watched.
+#[tauri::command]
+pub async fn cluster_outage(app: AppHandle, pool: State<'_, DbPool>, clusters: State<'_, SharedClusterManager>, watches: State<'_, SharedWatchManager>, cluster_id: String) -> CmdResult<Report> {
+    let conn = clusters.get(pool.inner(), &cluster_id).await?;
+    let (inputs, errors) = match watches.get(&cluster_id).await {
+        Some(watch) => (watch.inputs(), watch.snapshot().errors),
+        None => KubeRuntime { client: conn.client.clone(), namespaces: conn.cluster.namespace_list() }.inputs().await,
+    };
+    look(pool.inner(), &conn, &inputs, errors, &crate::backup::commands::copies_folder(&app)).await
+}
+
+/// Without a reason it counts again.
+#[tauri::command]
+pub async fn put_outage_aside(pool: State<'_, DbPool>, cluster_id: String, key: String, reason: Option<String>) -> CmdResult<()> {
+    aside::set(pool.inner(), &cluster_id, &key, reason.as_deref()).await
+}

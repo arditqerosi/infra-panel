@@ -5,6 +5,7 @@ export const CLUSTER_TABS = [
   ["metrics", "Metrics"],
   ["volumes", "Volumes"],
   ["alerts", "Alerts"],
+  ["outage", "If a server dies"],
   ["security", "Security"],
   ["deploy", "Deploy"],
   ["tunnels", "Tunnels"],

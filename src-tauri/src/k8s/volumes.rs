@@ -88,7 +88,7 @@ pub struct LostClaim {
 }
 
 /// The nodes that may use a volume, by the names that `kubernetes.io/hostname` allows.
-fn bound_to(volume: &PersistentVolume, host: &str) -> bool {
+pub(super) fn bound_to(volume: &PersistentVolume, host: &str) -> bool {
     let terms = volume.spec.as_ref().and_then(|s| s.node_affinity.as_ref()).and_then(|a| a.required.as_ref()).map(|r| &r.node_selector_terms);
     terms.into_iter().flatten().any(|term| {
         term.match_expressions.iter().flatten().any(|e| {

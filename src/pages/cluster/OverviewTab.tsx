@@ -5,6 +5,7 @@ import { ClusterService } from "@/services/cluster.service";
 import { Button, Card, Pagination } from "@/components";
 import { AddServersModal } from "@/pages/cluster/servers/AddServersModal";
 import { RemoveServerModal } from "@/pages/cluster/servers/RemoveServerModal";
+import { OutageLine } from "@/pages/cluster/outage/OutageLine";
 import { SearchInput } from "@/components/SearchInput";
 import { Notice, SectionTitle, StatusBadge } from "@/components/infra/bits";
 import { NodeCard } from "@/components/infra/NodeCard";
@@ -12,7 +13,7 @@ import { WorkloadShapes } from "@/components/infra/WorkloadShapes";
 import { formatAge } from "@/lib/format";
 import { usePaged } from "@/lib/usePaged";
 import { useCluster } from "@/pages/cluster/ClusterLayout";
-import type { ClusterSetup, NodeInfo } from "@/types";
+import type { ClusterSetup, NodeInfo, OutageReport } from "@/types";
 
 export function OverviewTab() {
   const { cluster, live } = useCluster();
@@ -23,6 +24,7 @@ export function OverviewTab() {
   /** Only when this app made the cluster. */
   const [setup, setSetup] = useState<ClusterSetup | null>(null);
   const [change, setChange] = useState<ClusterSetup | null>(null);
+  const [outage, setOutage] = useState<OutageReport | null>(null);
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<NodeInfo | null>(null);
 
@@ -34,6 +36,11 @@ export function OverviewTab() {
         setChange(unfinished.find(({ adds_to }) => adds_to === cluster.id) ?? null);
       })
       .catch(() => setSetup(null));
+  }, [cluster.id]);
+  // Its own page says why when it cannot be checked.
+  useEffect(() => {
+    setOutage(null);
+    clusterService.clusterOutage(cluster.id).then(setOutage).catch(() => {});
   }, [cluster.id]);
   const canChange = setup !== null && change === null && !cluster.read_only;
 
@@ -89,6 +96,11 @@ export function OverviewTab() {
             <Button size="sm" variant="secondary" onClick={() => navigate(`/clusters/setup/${change.id}`)}>
               Open
             </Button>
+          </div>
+        )}
+        {outage && (
+          <div className="mb-6">
+            <OutageLine clusterId={cluster.id} report={outage} />
           </div>
         )}
         <div className="grid gap-x-10 gap-y-8 xl:grid-cols-2">

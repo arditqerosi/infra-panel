@@ -1,6 +1,6 @@
 //! Backups that nobody starts by hand: on a schedule, and before a deploy.
 
-use super::settings::{settings, state};
+use super::settings::{settings, state, Settings};
 use super::transfer::dump_all;
 use crate::backup::commands::copies_folder;
 use crate::backup::copies::Place;
@@ -12,6 +12,8 @@ use crate::cluster::service::{connect_once, ClusterConn};
 use crate::db::DbPool;
 use crate::error::map_err;
 use crate::notify;
+use chrono::{DateTime, Utc};
+use std::collections::BTreeMap;
 use std::path::Path;
 use tauri::AppHandle;
 
@@ -35,6 +37,17 @@ pub async fn before_deploy(conn: &ClusterConn, root: &Path) -> Result<Vec<String
     }
     let done = look.targets.iter().map(|t| format!("Backed up {} ({}).", t.database.name, t.database.service));
     Ok(done.chain(look.not_covered.iter().map(|what| format!("Not backed up. {what}"))).collect())
+}
+
+/// The time of the newest backup of each workload, and what is set for them.
+pub async fn newest_backups(pool: &DbPool, root: &Path, cluster_id: &str) -> Result<(BTreeMap<String, DateTime<Utc>>, Settings), String> {
+    let mut newest: BTreeMap<String, DateTime<Utc>> = BTreeMap::new();
+    for backup in Place::Local(root.to_path_buf()).list(cluster_id).await? {
+        let Ok(at) = DateTime::parse_from_rfc3339(&backup.at) else { continue };
+        let known = newest.entry(backup.service).or_insert(at.to_utc());
+        *known = (*known).max(at.to_utc());
+    }
+    Ok((newest, settings(pool, cluster_id).await?))
 }
 
 async fn run_if_due(app: &AppHandle, pool: &DbPool, cluster: Cluster) -> Result<(), String> {

@@ -37,6 +37,11 @@ const AT_ONCE: usize = 4;
 /// Looks without an answer before it is told: a short loss is not news.
 const MISSES: u32 = 2;
 const VOLUME_UNMEASURED: u32 = 30;
+/// What a dying server would stop changes with a deploy, not from minute to minute.
+const OUTAGE_EVERY: Duration = Duration::from_secs(10 * 60);
+/// Looks for which something that would stop is kept in mind when it is not seen: a pod that
+/// restarts, or a list that could not be read, must not make it news again.
+const OUTAGE_UNSEEN: u32 = 6;
 const CLEAN_EVERY: Duration = Duration::from_secs(60 * 60);
 
 #[derive(Default)]
@@ -93,8 +98,29 @@ struct Memory {
     nodes: HashMap<String, (BTreeMap<String, String>, BTreeMap<&'static str, u32>)>,
     /// By claim: the text of a volume over the limit, and for how many looks it was not measured.
     volumes: BTreeMap<String, (String, u32)>,
+    outage: Outage,
     misses: u32,
     told_down: bool,
+}
+
+/// What would stop if a server died.
+#[derive(Default)]
+struct Outage {
+    tracker: Tracker,
+    /// By key: the text, and for how many looks it was not seen.
+    kept: BTreeMap<String, (String, u32)>,
+    looked: Option<Instant>,
+}
+
+impl Outage {
+    fn news(&mut self, serious: BTreeMap<String, String>) -> Vec<String> {
+        for (_, unseen) in self.kept.values_mut() {
+            *unseen += 1;
+        }
+        self.kept.extend(serious.into_iter().map(|(key, text)| (key, (text, 0))));
+        self.kept.retain(|_, (_, unseen)| *unseen <= OUTAGE_UNSEEN);
+        self.tracker.news(&self.kept.iter().map(|(key, (text, _))| (key.clone(), text.clone())).collect())
+    }
 }
 
 impl Memory {
@@ -253,6 +279,16 @@ async fn look(
     Ok(Seen { snapshot: handle.snapshot(), metrics: handle.metrics(), alerts })
 }
 
+async fn outage_news(app: &AppHandle, pool: &DbPool, clusters: &SharedClusterManager, watches: &SharedWatchManager, cluster_id: &str, outage: &mut Outage) -> Vec<String> {
+    let (Some(conn), Some(handle)) = (clusters.connected(cluster_id).await, watches.get(cluster_id).await) else { return Vec::new() };
+    let (backups, inputs) = (crate::backup::commands::copies_folder(app), handle.inputs());
+    match tokio::time::timeout(START_WITHIN, crate::k8s::outage::look(pool, &conn, &inputs, Vec::new(), &backups)).await {
+        Ok(Ok(report)) => outage.news(report.serious()),
+        // The page says why it does not work.
+        _ => Vec::new(),
+    }
+}
+
 pub async fn watch(
     app: AppHandle,
     pool: DbPool,
@@ -327,6 +363,14 @@ pub async fn watch(
                     if let Some(alerts) = &seen.alerts {
                         for text in memory.alerts.news(alerts) {
                             notify::send(&app, &format!("{}: alert", cluster.name), &text);
+                        }
+                    }
+                    // While a server is away its apps are together on the others, which is no news.
+                    let all_there = seen.snapshot.nodes.iter().all(|n| n.ready);
+                    if all_there && memory.outage.looked.is_none_or(|at| at.elapsed() > OUTAGE_EVERY) {
+                        memory.outage.looked = Some(Instant::now());
+                        for text in outage_news(&app, &pool, &clusters, &watches, &cluster.id, &mut memory.outage).await {
+                            notify::send(&app, &format!("{}: weaker if a server dies", cluster.name), &text);
                         }
                     }
                     current.into_values().collect()

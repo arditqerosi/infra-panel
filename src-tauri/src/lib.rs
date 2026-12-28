@@ -249,6 +249,8 @@ fn commands() -> Commands {
         k8s::replace_workload_yaml,
         k8s::list_volumes,
         k8s::cluster_security,
+        k8s::outage::cluster_outage,
+        k8s::outage::put_outage_aside,
         k8s::scan_cluster_images,
         k8s::list_secrets,
         k8s::list_configmaps,

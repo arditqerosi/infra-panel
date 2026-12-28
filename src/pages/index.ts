@@ -15,6 +15,7 @@ export { ClusterSetupPage } from "@/pages/cluster/create/ClusterSetupPage";
 export { CreateClusterPage } from "@/pages/cluster/create/CreateClusterPage";
 export { ClusterLayout } from "@/pages/cluster/ClusterLayout";
 export { OverviewTab } from "@/pages/cluster/OverviewTab";
+export { OutageTab } from "@/pages/cluster/outage/OutageTab";
 export { WorkloadsTab } from "@/pages/cluster/WorkloadsTab";
 export { MetricsTab } from "@/pages/cluster/MetricsTab";
 export { AlertsTab } from "@/pages/cluster/AlertsTab";

@@ -1,5 +1,4 @@
-import { useState } from "react";
-import { Button } from "@/components/Button";
+import { CopyButton } from "@/components/CopyButton";
 import type { SecurityFinding } from "@/types";
 
 export const count = (findings: SecurityFinding[], level: SecurityFinding["level"]) => findings.filter((f) => f.level === level).length;
@@ -19,15 +18,6 @@ export function CheckResult({ findings }: { findings: SecurityFinding[] }) {
 
 /** Commands to run on the server, all at once. */
 export function CopyLines({ finding }: { finding: SecurityFinding }) {
-  const [copied, setCopied] = useState(false);
   if (!finding.items.some((item) => item.startsWith("sudo "))) return null;
-  return (
-    <Button
-      size="sm"
-      variant="secondary"
-      onClick={() => navigator.clipboard.writeText(finding.items.join("\n")).then(() => setCopied(true)).catch(() => setCopied(false))}
-    >
-      {copied ? "Copied" : "Copy the lines"}
-    </Button>
-  );
+  return <CopyButton text={finding.items.join("\n")}>Copy the lines</CopyButton>;
 }

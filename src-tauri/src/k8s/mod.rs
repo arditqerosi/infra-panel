@@ -12,6 +12,7 @@ pub mod log_search;
 pub mod logs;
 pub mod metrics;
 pub mod nodes;
+pub mod outage;
 pub mod portforward;
 pub mod quantity;
 pub mod quotas;

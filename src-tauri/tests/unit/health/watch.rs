@@ -81,3 +81,19 @@ fn a_full_volume_stays_told_while_its_pod_restarts() {
     texts(Some(95));
     assert!((0..40).map(|_| texts(None).len()).last() == Some(0), "gone for good");
 }
+
+#[test]
+fn what_would_stop_is_told_once_even_when_it_is_not_seen_for_a_while() {
+    let of = |keys: &[&str]| -> BTreeMap<String, String> { keys.iter().map(|k| (k.to_string(), k.to_string())).collect() };
+    let mut outage = Outage::default();
+    assert!(outage.news(of(&["a"])).is_empty(), "known from before");
+    assert!(outage.news(of(&["a", "b"])).is_empty(), "it can be a rollout");
+    assert_eq!(outage.news(of(&["a", "b"])), ["b"]);
+    assert!(outage.news(of(&[])).is_empty());
+    assert!(outage.news(of(&["a", "b"])).is_empty() && outage.news(of(&["a", "b"])).is_empty());
+    for _ in 0..=OUTAGE_UNSEEN {
+        outage.news(of(&["a"]));
+    }
+    outage.news(of(&["a", "b"]));
+    assert_eq!(outage.news(of(&["a", "b"])), ["b"], "it was better in between");
+}

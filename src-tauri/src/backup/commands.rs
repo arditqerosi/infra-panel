@@ -65,7 +65,7 @@ pub async fn list_backups(app: AppHandle, pool: State<'_, DbPool>, project_id: S
 
 pub(super) const NO_DATABASE: &str = "No database that can be backed up is running in this project";
 
-pub(super) fn copies_folder(app: &AppHandle) -> PathBuf {
+pub(crate) fn copies_folder(app: &AppHandle) -> PathBuf {
     crate::data_dir(app).join("backups")
 }
 

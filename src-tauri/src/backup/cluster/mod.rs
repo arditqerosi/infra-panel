@@ -9,7 +9,7 @@ mod find;
 mod settings;
 mod transfer;
 
-pub use automatic::{before_deploy, watch};
+pub use automatic::{before_deploy, newest_backups, watch};
 pub use commands::*;
 #[cfg(test)]
 pub(crate) use transfer::dump_volumes;

@@ -16,6 +16,7 @@ import {
   CreateClusterPage,
   ClusterSetupPage,
   ClusterLayout,
+  OutageTab,
   OverviewTab,
   WorkloadsTab,
   MetricsTab,
@@ -50,6 +51,7 @@ export function Routers() {
         <Route path="metrics" element={<MetricsTab />} />
         <Route path="volumes" element={<VolumesTab />} />
         <Route path="alerts" element={<AlertsTab />} />
+        <Route path="outage" element={<OutageTab />} />
         <Route path="security" element={<SecurityTab />} />
         <Route path="deploy" element={<DeployTab />} />
         <Route path="tunnels" element={<TunnelsTab />} />
