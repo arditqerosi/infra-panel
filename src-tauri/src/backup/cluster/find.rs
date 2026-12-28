@@ -44,7 +44,7 @@ fn password_of(container: &Container) -> String {
 }
 
 /// The Deployment, StatefulSet or whatever made the pod.
-fn workload(pod: &Pod) -> String {
+pub(crate) fn workload(pod: &Pod) -> String {
     let name = pod.metadata.name.clone().unwrap_or_default();
     let Some(owner) = pod.metadata.owner_references.as_ref().and_then(|owners| owners.first()) else { return name };
     let hash = pod.metadata.labels.as_ref().and_then(|labels| labels.get("pod-template-hash"));

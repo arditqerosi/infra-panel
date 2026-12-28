@@ -4,6 +4,7 @@ import { useService } from "@/di";
 import { ClusterService } from "@/services/cluster.service";
 import { Button, Card, Pagination } from "@/components";
 import { AddServersModal } from "@/pages/cluster/servers/AddServersModal";
+import { GoneServerModal } from "@/pages/cluster/servers/GoneServerModal";
 import { RemoveServerModal } from "@/pages/cluster/servers/RemoveServerModal";
 import { OutageLine } from "@/pages/cluster/outage/OutageLine";
 import { SearchInput } from "@/components/SearchInput";
@@ -26,6 +27,7 @@ export function OverviewTab() {
   const [change, setChange] = useState<ClusterSetup | null>(null);
   const [outage, setOutage] = useState<OutageReport | null>(null);
   const [adding, setAdding] = useState(false);
+  const [gone, setGone] = useState<string | null>(null);
   const [removing, setRemoving] = useState<NodeInfo | null>(null);
 
   // Without it the servers can only be looked at, which needs no message.
@@ -111,6 +113,7 @@ export function OverviewTab() {
               node={node}
               usage={metrics?.nodes.find((n) => n.name === node.name)}
               canWrite={!cluster.read_only}
+              onGone={() => setGone(node.name)}
               onRemove={canChange ? () => setRemoving(node) : undefined}
             />
           ))}
@@ -144,6 +147,7 @@ export function OverviewTab() {
         <Pagination {...warningPages.pager} />
       </Card>
       {adding && setup && <AddServersModal setup={setup} onClose={() => setAdding(false)} />}
+      {gone && <GoneServerModal clusterId={cluster.id} node={gone} onClose={() => setGone(null)} />}
       {removing && <RemoveServerModal clusterId={cluster.id} node={removing} nodes={snapshot.nodes} onClose={() => setRemoving(null)} />}
     </div>
   );

@@ -15,11 +15,13 @@ use crate::k8s::config;
 use crate::k8s::snapshot::Inputs;
 use crate::k8s::watch::SharedWatchManager;
 use crate::runtime::kube::KubeRuntime;
-use k8s_openapi::api::core::v1::{PersistentVolume, Service};
+use crate::server::model::Server;
+use k8s_openapi::api::core::v1::{Node, PersistentVolume, Service};
 use k8s_openapi::api::policy::v1::PodDisruptionBudget;
 use kube::api::ListParams;
 use kube::{Api, Client};
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Duration;
 use tauri::{AppHandle, State};
 
@@ -69,6 +71,23 @@ pub(crate) async fn look(pool: &DbPool, conn: &ClusterConn, inputs: &Inputs, err
         }
     }
     Ok(judge(&facts, &aside::all(pool, &conn.cluster.id).await?, chrono::Utc::now()))
+}
+
+/// The saved server behind a node, and the domains that point only to that node.
+pub(crate) async fn points_to(pool: &DbPool, conn: &ClusterConn, nodes: &[Arc<Node>], node: &str) -> (Option<Server>, Result<Vec<String>, String>) {
+    let namespaces = conn.cluster.namespace_list();
+    let (ingresses, (of_address, of_server)) =
+        tokio::join!(config::ingresses(&conn.client, namespaces.as_deref()), domains::known(pool, &conn.cluster.id, nodes));
+    let server = match of_server.iter().find(|(_, name)| *name == node) {
+        Some((id, _)) => crate::server::service::find(pool, id).await.ok(),
+        None => None,
+    };
+    let only_here = |d: &domains::Domain| d.nodes.as_ref().is_some_and(|n| n.len() == 1 && n.contains(node));
+    let found = match ingresses {
+        Ok(ingresses) => Ok(domains::look_up(ingresses.into_iter().flat_map(|i| i.hosts).collect(), &of_address).await),
+        Err(why) => Err(why),
+    };
+    (server, found.map(|all| all.into_iter().filter(only_here).map(|d| d.host).collect()))
 }
 
 /// The list of clusters asks too, so a cluster that is not open is read once and not watched.

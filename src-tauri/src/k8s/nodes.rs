@@ -15,7 +15,7 @@ const TRY_AGAIN: Duration = Duration::from_secs(5);
 const PATIENCE: Duration = Duration::from_secs(300);
 const RIGHTS: &str = "This app may not do that here. deploy/panel-rbac.yaml has the optional role infra-panel-nodes for it.";
 
-fn told(error: kube::Error) -> String {
+pub(crate) fn told(error: kube::Error) -> String {
     match &error {
         kube::Error::Api(status) if status.code == 403 => RIGHTS.to_string(),
         kube::Error::Api(status) => status.message.clone(),

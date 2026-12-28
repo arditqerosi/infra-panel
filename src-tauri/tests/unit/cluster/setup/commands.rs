@@ -40,3 +40,25 @@ fn a_server_leaves_only_when_the_cluster_survives_it() {
     assert_eq!(weaker(&control, 0), None, "the only one is refused anyway");
     assert_eq!((weaker(&control, 3), weaker(&worker, 2)), (None, None));
 }
+
+#[test]
+fn counts_the_control_servers_that_answer_without_the_dead_one() {
+    let nodes: Vec<SetupNode> = [("a", Role::Control), ("b", Role::Control), ("c", Role::Control), ("w", Role::Worker)]
+        .into_iter()
+        .map(|(id, role)| SetupNode { server_id: id.into(), name: id.into(), role, address: id.into(), state: NodeState::Ready, detail: String::new(), started: true, was_ready: true, member: false })
+        .collect();
+    let cluster = change_record(
+        ClusterSetup { id: "c".into(), name: "shop".into(), environment: "local".into(), network: Kind::Private, status: Status::Done, message: None, doing: String::new(), log: String::new(), created_at: String::new(), adds_to: None, leaving: false, gone: false, lost_claims: String::new(), nodes: vec![] },
+        nodes,
+        false,
+    );
+    let seen = [("n-a", "a", false), ("n-b", "b", true), ("n-c", "c", true), ("n-w", "w", true), ("other", "x", true)].map(|(name, address, ready)| ClusterNode { name: name.into(), address: address.into(), ready });
+    assert_eq!(position(&cluster, &seen, "n-a").unwrap(), Some(0));
+    assert_eq!(position(&cluster, &seen, "other").unwrap(), None);
+    assert!(position(&cluster, &seen, "n-z").is_err());
+    assert_eq!(controls_without(&cluster, &seen, 0), (2, 2));
+    assert_eq!(controls_without(&cluster, &seen, 1), (2, 1));
+    let change = without(cluster, 0);
+    assert_eq!(change.nodes.iter().map(|n| (n.name.as_str(), n.member)).collect::<Vec<_>>(), [("b", true), ("c", true), ("a", false), ("w", true)]);
+    assert!(change.leaving && !change.gone);
+}

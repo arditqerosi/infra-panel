@@ -1,5 +1,6 @@
 pub mod access;
 pub mod commands;
+pub mod gone;
 pub mod model;
 pub mod remote_kubectl;
 pub mod repository;

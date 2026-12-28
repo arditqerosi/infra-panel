@@ -9,7 +9,7 @@ use together::judge_together;
 
 use crate::cluster::setup::firewall::Firewall;
 use crate::cluster::setup::repository::ClusterSetup;
-use crate::cluster::setup::network::{self, Addresses, Kind, Net, Network, Port, Role};
+use crate::cluster::setup::network::{self, Kind, Net, Role};
 use crate::db::DbPool;
 use crate::error::CmdResult;
 use crate::server::model::Server;

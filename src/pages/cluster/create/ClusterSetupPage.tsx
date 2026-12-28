@@ -20,7 +20,7 @@ const STATES: Record<SetupNode["state"], { name: string; className: string }> = 
 };
 
 /** The same page follows a new cluster, and servers that are added to a finished one or leave it. */
-function texts({ adds_to, leaving, name, nodes }: ClusterSetup) {
+function texts({ adds_to, leaving, gone, name, nodes }: ClusterSetup) {
   const changing = nodes.filter(({ member }) => !member).map((node) => node.name).join(", ");
   if (!adds_to) {
     return {
@@ -37,7 +37,7 @@ function texts({ adds_to, leaving, name, nodes }: ClusterSetup) {
       goOn: "Does what is left. The other servers are not touched.",
       back: "Keep the server",
       backNote: "Only as long as it is still a part of the cluster. It takes new pods again.",
-      backWarning: `${changing} stays in ${name} and takes new pods again. Pods that moved already stay where they are.`,
+      backWarning: gone ? `${changing} stays in ${name}. It takes apps again once it is back and you allow it on its card.` : `${changing} stays in ${name} and takes new pods again. Pods that moved already stay where they are.`,
     };
   }
   return {

@@ -7,6 +7,7 @@ import { Button, Card, PageHeader, Spinner } from "@/components";
 import { EnvironmentTag, Notice, ReadOnlyTag } from "@/components/infra/bits";
 import { ClusterLive, useClusterLive } from "@/lib/useClusterLive";
 import { OtherWayNotice } from "@/pages/cluster/OtherWayNotice";
+import { StateCard } from "@/pages/cluster/state/StateCard";
 import type { Cluster, LoadedProfile } from "@/types";
 
 export interface ClusterContext {
@@ -96,14 +97,18 @@ export function ClusterLayout() {
         {onTerminal ? (
           <Outlet context={{ cluster, live, profile, profileError } satisfies ClusterContext} />
         ) : live.error ? (
-          <Notice kind="error">
-            <div className="flex flex-wrap items-center gap-3">
-              <span>Cannot reach the cluster: {live.error}</span>
-              <Button size="sm" className="ml-auto" onClick={live.reconnect}>
-                Try again
-              </Button>
-            </div>
-          </Notice>
+          <div className="flex flex-col gap-10">
+            <Notice kind="error">
+              <div className="flex flex-wrap items-center gap-3">
+                <span>Cannot reach the cluster: {live.error}</span>
+                <Button size="sm" className="ml-auto" onClick={live.reconnect}>
+                  Try again
+                </Button>
+              </div>
+            </Notice>
+            {/* When its control servers are lost, a copy of its state brings it back. */}
+            <StateCard cluster={cluster} />
+          </div>
         ) : !live.snapshot ? (
           <Card className="p-12 text-center">
             <Spinner size="lg" />

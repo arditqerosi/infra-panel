@@ -1,5 +1,5 @@
 //! Volumes: what claims there are, who uses them, how full they are, and what is stuck.
-//! Only reads: the panel never deletes a claim or a volume.
+//! The panel deletes a claim only with a server that leaves or is gone, when the person asks for it.
 
 use crate::db::DbPool;
 use crate::k8s::quantity;
@@ -9,7 +9,7 @@ use crate::server::history::days_until_full;
 use chrono::Utc;
 use k8s_openapi::api::core::v1::{PersistentVolume, PersistentVolumeClaim};
 use k8s_openapi::api::storage::v1::StorageClass;
-use kube::api::{DeleteParams, ListParams, PostParams, Preconditions};
+use kube::api::{DeleteParams, ListParams, Patch, PatchParams, PostParams, Preconditions};
 use kube::{Api, Client};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap};
@@ -130,6 +130,31 @@ pub async fn only_on(client: &Client, node: &str) -> Result<Vec<LocalVolume>, St
     Ok(found)
 }
 
+/// Of those on the node: the ones that a claim still holds.
+pub async fn held_on(client: &Client, node: &str) -> Result<Vec<LocalVolume>, String> {
+    let mut found = Vec::new();
+    for volume in volumes_of(client, node).await? {
+        if let Some(claim) = claim_of(client, &volume).await? {
+            found.push(LocalVolume { managed_by: managed_by(&claim), ..local(&volume) });
+        }
+    }
+    Ok(found)
+}
+
+/// From now on their files stay when their claims are given up.
+pub async fn keep_volumes(client: &Client, node: &str) -> Result<(), String> {
+    let volumes = Api::<PersistentVolume>::all(client.clone());
+    for volume in volumes_of(client, node).await? {
+        let (Some(name), Some("Delete")) = (&volume.metadata.name, volume.spec.as_ref().and_then(|s| s.persistent_volume_reclaim_policy.as_deref())) else { continue };
+        let keep = Patch::Merge(serde_json::json!({ "spec": { "persistentVolumeReclaimPolicy": "Retain" } }));
+        volumes.patch(name, &PatchParams::default(), &keep).await.map_err(|e| match &e {
+            kube::Error::Api(status) if status.code == 403 => "This app may not keep the volumes of the server. deploy/panel-rbac.yaml has the optional role infra-panel-gone-servers for it.".to_string(),
+            _ => format!("The volume {name} could not be kept, so nothing else was done: {e}"),
+        })?;
+    }
+    Ok(())
+}
+
 /// What has to be known before the node goes, so that its apps can start again without it.
 pub async fn lost_claims(client: &Client, node: &str) -> Result<Vec<LostClaim>, String> {
     let mut lost = Vec::new();
@@ -159,6 +184,10 @@ fn lost_claim(volume: &PersistentVolume, mut claim: PersistentVolumeClaim) -> Op
 }
 
 impl LostClaim {
+    pub fn is_same(&self, other: &Self) -> bool {
+        self.uid == other.uid
+    }
+
     pub fn name(&self) -> String {
         format!("{}/{}", self.replacement.metadata.namespace.as_deref().unwrap_or_default(), self.replacement.metadata.name.as_deref().unwrap_or_default())
     }

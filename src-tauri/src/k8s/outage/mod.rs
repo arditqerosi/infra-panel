@@ -12,7 +12,7 @@ mod lines;
 pub use aside::migrate;
 pub use commands::*;
 
-pub(crate) use commands::look;
+pub(crate) use commands::{look, points_to};
 
 #[cfg(test)]
 #[path = "../../../tests/unit/k8s/outage.rs"]

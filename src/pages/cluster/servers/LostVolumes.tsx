@@ -3,6 +3,7 @@ import { useService } from "@/di";
 import { BackupService } from "@/services/backup.service";
 import { Button } from "@/components/Button";
 import { Notice } from "@/components/infra/bits";
+import { StartEmptyChoice } from "@/pages/cluster/servers/StartEmptyChoice";
 import { formatBytes } from "@/lib/format";
 import type { LostVolume, VolumeBackup } from "@/types";
 
@@ -42,7 +43,6 @@ export function LostVolumes({ clusterId, server, volumes, startEmpty, onStartEmp
 
   const saved = backups?.filter(({ databases }) => databases.length > 0) ?? [];
   const notSaved = backups?.filter(({ problem }) => problem) ?? [];
-  const managed = volumes.filter(({ managed_by }) => managed_by);
   return (
     <>
       <Notice kind="error">
@@ -59,25 +59,7 @@ export function LostVolumes({ clusterId, server, volumes, startEmpty, onStartEmp
       {notSaved.length > 0 && (
         <Notice kind="warning">{`Not backed up:\n${notSaved.map(({ claim, problem }) => `${claim}: ${problem}`).join("\n")}`}</Notice>
       )}
-      <div className="flex flex-col gap-2">
-        <p className="text-sm">What should the apps that use this data do afterwards?</p>
-        <div className="flex flex-wrap gap-2">
-          <Button variant="secondary" active={!startEmpty} aria-pressed={!startEmpty} onClick={() => onStartEmpty(false)}>
-            Stay stopped
-          </Button>
-          <Button variant="secondary" active={startEmpty} aria-pressed={startEmpty} onClick={() => onStartEmpty(true)}>
-            Start again with an empty disk
-          </Button>
-        </div>
-        <p className="text-xs text-muted">
-          {startEmpty
-            ? "They start on another server without their data. Put a backup back under Data."
-            : "They wait until you delete their storage claims yourself."}
-        </p>
-      </div>
-      {startEmpty && managed.length > 0 && (
-        <Notice kind="warning">{`These are left alone, because something else looks after them:\n${managed.map(({ claim, managed_by }) => `${claim} (${managed_by})`).join("\n")}`}</Notice>
-      )}
+      <StartEmptyChoice volumes={volumes} startEmpty={startEmpty} onStartEmpty={onStartEmpty} />
     </>
   );
 }

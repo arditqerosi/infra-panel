@@ -1,5 +1,5 @@
 use super::*;
-use crate::cluster::setup::network::Blocked;
+use crate::cluster::setup::network::{Addresses, Blocked, Network, Port};
 use std::collections::BTreeMap;
 
 const GOOD: &str = "id=debian

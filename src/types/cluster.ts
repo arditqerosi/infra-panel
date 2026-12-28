@@ -125,6 +125,8 @@ export interface ClusterSetup {
   adds_to: string | null;
   /** The servers that are not `member` leave `adds_to`. */
   leaving: boolean;
+  /** They are dead: only the cluster changes, not they. */
+  gone: boolean;
   nodes: SetupNode[];
 }
 
@@ -155,6 +157,24 @@ export interface LostVolume {
   size: number | null;
   /** What made the claim. Only that can replace it. */
   managed_by: string | null;
+}
+
+/** What is known about a server of a cluster that does not answer. */
+export interface GonePlan {
+  since: string | null;
+  /** Why nothing can be done now. */
+  refused: string | null;
+  /** Pods that Kubernetes does not start elsewhere by itself. */
+  stuck: string[];
+  /** Data that is only there. `backup`: when the newest one was made. */
+  volumes: (LostVolume & { backup: string | null })[];
+  /** They point only there. */
+  domains: string[];
+  domains_error: string | null;
+  /** It was given up already. */
+  freed: boolean;
+  /** `null`: this app did not make the cluster. */
+  removal: { role: NodeRole; refused: string | null; warning: string | null } | null;
 }
 
 export interface VolumeBackup {

@@ -25,6 +25,7 @@ fn setup() -> ClusterSetup {
         adds_to: None,
         leaving: false,
         lost_claims: String::new(),
+        gone: false,
         nodes: vec![node("s2", Role::Control), node("s1", Role::Worker)],
     }
 }

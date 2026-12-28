@@ -9,6 +9,9 @@ import { Notice, UsageBar } from "@/components/infra/bits";
 import { formatBytes, formatCpu, percent } from "@/lib/format";
 import type { NodeInfo, NodeUsage } from "@/types";
 
+/** Set when somebody said that the server is off. */
+const GIVEN_UP = "node.kubernetes.io/out-of-service";
+
 interface Props {
   clusterId: string;
   node: NodeInfo;
@@ -16,15 +19,18 @@ interface Props {
   canWrite: boolean;
   /** Only for a cluster this app made: takes the server out of it. */
   onRemove?: () => void;
+  /** It does not answer: what to do then. */
+  onGone: () => void;
 }
 
-export function NodeCard({ clusterId, node, usage, canWrite, onRemove }: Props) {
+export function NodeCard({ clusterId, node, usage, canWrite, onRemove, onGone }: Props) {
   const nodeService = useService(NodeService);
   const [ask, setAsk] = useState(false);
   const [draining, setDraining] = useState(false);
   const [busy, setBusy] = useState(false);
   const [updates, setUpdates] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const isBack = node.ready && node.taints.some((taint) => taint.startsWith(GIVEN_UP));
   const cpu = usage?.cpu_capacity_m ?? node.cpu_capacity_m;
   const memory = usage?.mem_capacity ?? node.mem_capacity;
 
@@ -63,7 +69,22 @@ export function NodeCard({ clusterId, node, usage, canWrite, onRemove }: Props) 
           <Notice kind="error">{error}</Notice>
         </div>
       )}
+      {isBack && (
+        <div className="mt-3">
+          <Notice kind="warning">It was given up while it was away, and is back. Until you allow it, no app starts here.</Notice>
+        </div>
+      )}
       <div className="mt-4 flex flex-wrap gap-2">
+        {canWrite && !node.ready && (
+          <Button size="sm" variant="danger" disabled={busy} onClick={onGone}>
+            This server is gone
+          </Button>
+        )}
+        {canWrite && isBack && (
+          <Button size="sm" disabled={busy} onClick={() => run(nodeService.takeBackGone(clusterId, node.name))}>
+            Let it take apps again
+          </Button>
+        )}
         {canWrite && (
           <>
             <Button
@@ -93,7 +114,7 @@ export function NodeCard({ clusterId, node, usage, canWrite, onRemove }: Props) 
         >
           System updates
         </Button>
-        {canWrite && onRemove && (
+        {canWrite && node.ready && onRemove && (
           <Button size="sm" variant="danger" disabled={busy} onClick={onRemove}>
             Remove
           </Button>

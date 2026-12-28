@@ -384,6 +384,11 @@ impl Installation {
         self.setup.lock().await.cluster_id().to_string()
     }
 
+    /// Whether the servers that leave are dead.
+    async fn gone(&self) -> bool {
+        self.setup.lock().await.gone
+    }
+
     /// The servers of a finished cluster that others are added to, control servers first. Empty
     /// for a new cluster.
     async fn members(&self) -> Vec<usize> {
@@ -556,9 +561,11 @@ impl Installation {
     async fn remove(&self) -> Result<(), String> {
         let members = self.members().await;
         self.copy_state().await?;
-        self.doing("Moving its apps to the other servers").await;
-        for i in (0..self.machines.len()).filter(|i| !members.contains(i)) {
-            self.each(&[i], |i| self.empty(i)).await?;
+        if !self.gone().await {
+            self.doing("Moving its apps to the other servers").await;
+            for i in (0..self.machines.len()).filter(|i| !members.contains(i)) {
+                self.each(&[i], |i| self.empty(i)).await?;
+            }
         }
         self.go_on()?;
         self.doing("Taking it out of the cluster").await;
@@ -627,7 +634,9 @@ impl Installation {
             let machine = &self.machines[i];
             let address = machine.address.to_string();
             let node = nodes.iter().find(|n| n.address == address).ok_or_else(|| format!("{} already left the cluster. Go on, so that nothing half remains.", machine.server.name))?;
-            machine.come_back().await?;
+            if !self.gone().await {
+                machine.come_back().await?;
+            }
             self.machines[0].kubectl(&format!("uncordon {}", crate::ssh::shell_quote(&node.name)), &[], Duration::from_secs(40)).await?;
         }
         Ok(())
@@ -652,12 +661,16 @@ impl Installation {
 
     /// Takes a server out of the cluster, then everything of the cluster off the server. k3s still
     /// runs when its node is deleted: it then gives up its vote itself, which works with two
-    /// control servers too. Stopped first, it would take the majority with it.
+    /// control servers too. Stopped first, it would take the majority with it. A dead server is
+    /// only forgotten: the others take its vote away.
     async fn leave(&self, i: usize) -> Result<(), String> {
         self.at(i, NodeState::Working, "Leaves the cluster").await;
         let (first, machine) = (&self.machines[0], &self.machines[i]);
         let address = machine.address.to_string();
-        machine.stay_down().await?;
+        let gone = self.gone().await;
+        if !gone {
+            machine.stay_down().await?;
+        }
         for Node { name, .. } in first.nodes().await?.into_iter().filter(|n| n.address == address) {
             first.kubectl(&format!("delete node {} --timeout=30s", crate::ssh::shell_quote(&name)), &[], Duration::from_secs(60)).await?;
         }
@@ -679,7 +692,9 @@ impl Installation {
                 tokio::time::sleep(LOOK_EVERY).await;
             }
         }
-        machine.take_back(&self.id().await).await?;
+        if !gone {
+            machine.take_back(&self.id().await).await?;
+        }
         self.change_surely(|setup| {
             setup.nodes[i].started = false;
             setup.nodes[i].was_ready = false;

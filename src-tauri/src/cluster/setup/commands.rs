@@ -8,7 +8,7 @@ use crate::cluster::setup::repository::{self, ClusterSetup, NodeState, SetupNode
 use crate::cluster::service::{ClusterConn, SharedClusterManager};
 use crate::db::DbPool;
 use crate::error::CmdResult;
-use crate::k8s::nodes::DrainPlan;
+use crate::k8s::nodes::{DrainPlan, NodeState as ClusterNode};
 use crate::k8s::volumes::LocalVolume;
 use crate::notify;
 use crate::secrets;
@@ -181,6 +181,7 @@ pub async fn create_cluster(app: AppHandle, pool: State<'_, DbPool>, data: NewCl
         adds_to: None,
         leaving: false,
         lost_claims: String::new(),
+        gone: false,
         nodes,
     };
     // Without a place for the token, the cluster could never grow or be restored from here.
@@ -212,6 +213,7 @@ fn change_record(cluster: ClusterSetup, nodes: Vec<SetupNode>, leaving: bool) ->
         adds_to: Some(cluster.id),
         leaving,
         lost_claims: String::new(),
+        gone: false,
         status: Status::Running,
         message: None,
         doing: String::new(),
@@ -301,19 +303,67 @@ fn weaker(node: &SetupNode, staying: usize) -> Option<String> {
     }
 }
 
+/// Which server of the cluster a node is. `None`: the app did not add it.
+fn position(cluster: &ClusterSetup, nodes: &[ClusterNode], node: &str) -> Result<Option<usize>, String> {
+    let address = nodes.iter().find(|n| n.name == node).map(|n| &n.address).ok_or("This node is no longer in the cluster")?;
+    Ok(cluster.nodes.iter().position(|n| n.address == *address))
+}
+
+/// How many other control servers there are, and how many of them answer.
+fn controls_without(cluster: &ClusterSetup, nodes: &[ClusterNode], i: usize) -> (usize, usize) {
+    let staying = || cluster.nodes.iter().enumerate().filter(|(j, n)| *j != i && n.role == Role::Control);
+    let answers = |s: &SetupNode| nodes.iter().any(|n| n.address == s.address && n.ready);
+    (staying().count(), staying().filter(|(_, s)| answers(s)).count())
+}
+
+/// What it means to take a dead server out of its cluster.
+#[derive(Debug, Serialize)]
+pub struct GoneRemoval {
+    pub role: Role,
+    pub refused: Option<String>,
+    pub warning: Option<String>,
+}
+
+pub(crate) async fn gone_removal(conn: &ClusterConn, cluster: &ClusterSetup, node: &str) -> Result<Option<(usize, GoneRemoval)>, String> {
+    let nodes = crate::k8s::nodes::list(&conn.client).await?;
+    let Some(i) = position(cluster, &nodes, node)? else { return Ok(None) };
+    let leaving = &cluster.nodes[i];
+    let (staying, ready) = controls_without(cluster, &nodes, i);
+    let others = nodes.iter().filter(|n| n.name != node && n.ready).count();
+    Ok(Some((i, GoneRemoval { role: leaving.role, refused: refusal(leaving, staying, ready, others), warning: weaker(leaving, staying) })))
+}
+
+/// The members in the order in which the work needs them, then the one that leaves.
+fn without(cluster: ClusterSetup, i: usize) -> ClusterSetup {
+    let mut nodes = cluster.nodes.clone();
+    nodes.iter_mut().enumerate().for_each(|(j, node)| node.member = j != i);
+    // The work is done from the first control server, so one that leaves cannot be it.
+    let leaving = nodes.remove(i);
+    nodes.push(leaving);
+    nodes.sort_by_key(|node| node.role == Role::Worker);
+    change_record(cluster, nodes, true)
+}
+
+pub(crate) async fn start_gone_removal(app: AppHandle, pool: &DbPool, conn: &ClusterConn, node: &str) -> Result<String, String> {
+    let cluster = changeable(pool, &conn.cluster.id).await?;
+    let (i, removal) = gone_removal(conn, &cluster, node).await?.ok_or("This node was not added by the app, so the app cannot remove it.")?;
+    match removal.refused {
+        Some(why) => Err(why),
+        None => start_change(app, pool, ClusterSetup { gone: true, ..without(cluster, i) }).await,
+    }
+}
+
 pub(super) async fn removal(conn: &ClusterConn, cluster: &ClusterSetup, node: &str) -> Result<(usize, RemovalPlan), String> {
     let nodes = crate::k8s::nodes::list(&conn.client).await?;
-    let address = nodes.iter().find(|n| n.name == node).map(|n| n.address.clone()).ok_or("This node is no longer in the cluster")?;
-    let i = cluster.nodes.iter().position(|n| n.address == address).ok_or("This node was not added by the app, so the app cannot remove it.")?;
+    let i = position(cluster, &nodes, node)?.ok_or("This node was not added by the app, so the app cannot remove it.")?;
     let leaving = &cluster.nodes[i];
-    let staying: Vec<&SetupNode> = cluster.nodes.iter().enumerate().filter(|(j, n)| *j != i && n.role == Role::Control).map(|(_, n)| n).collect();
-    let ready = staying.iter().filter(|s| nodes.iter().any(|n| n.address == s.address && n.ready)).count();
+    let (staying, ready) = controls_without(cluster, &nodes, i);
     let drain = crate::k8s::nodes::plan(&conn.client_once, node).await?;
     let plan = RemovalPlan {
         server: leaving.name.clone(),
         role: leaving.role,
-        refused: refusal(leaving, staying.len(), ready, drain.other_nodes),
-        warning: weaker(leaving, staying.len()),
+        refused: refusal(leaving, staying, ready, drain.other_nodes),
+        warning: weaker(leaving, staying),
         drain,
         volumes: crate::k8s::volumes::only_on(&conn.client, node).await?,
         next: None,
@@ -348,13 +398,7 @@ pub async fn remove_cluster_server(app: AppHandle, pool: State<'_, DbPool>, clus
     if typed.trim() != plan.server {
         return Err("Type the name of the server to confirm".to_string());
     }
-    let mut nodes = cluster.nodes.clone();
-    nodes.iter_mut().enumerate().for_each(|(j, node)| node.member = j != i);
-    // The work is done from the first control server, so one that leaves cannot be it.
-    let leaving = nodes.remove(i);
-    nodes.push(leaving);
-    nodes.sort_by_key(|node| node.role == Role::Worker);
-    let mut change = change_record(cluster, nodes, true);
+    let mut change = without(cluster, i);
     if start_empty {
         change.lost_claims = serde_json::to_string(&crate::k8s::volumes::lost_claims(&conn.client, &node).await?).map_err(crate::error::map_err)?;
     }
