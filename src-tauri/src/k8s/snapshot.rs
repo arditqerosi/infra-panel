@@ -336,240 +336,189 @@ fn replica_status(desired: i32, ready: i32, updated: i32, instances: &[Instance]
     ("progressing".to_string(), Some(format!("{ready} of {desired} ready")))
 }
 
-pub fn build(inputs: &Inputs, namespaces: Option<&[String]>, errors: Vec<String>) -> Snapshot {
-    let wanted = |namespace: &str| namespaces.is_none_or(|list| list.iter().any(|n| n == namespace));
-    let rs_owners = replicaset_owners(&inputs.replicasets);
+type Scalers = HashMap<(String, String, String), Autoscaler>;
+
+/// The pods by workload. What is left at the end belongs to none.
+struct Pods(HashMap<String, Vec<Instance>>);
+
+impl Pods {
+    fn new(inputs: &Inputs, wanted: &dyn Fn(&str) -> bool) -> Self {
+        let owners = replicaset_owners(&inputs.replicasets);
+        let mut by_workload: HashMap<String, Vec<Instance>> = HashMap::new();
+        for pod in inputs.pods.iter().filter(|p| wanted(&ns(&p.metadata))) {
+            by_workload.entry(pod_workload_id(pod, &owners)).or_default().push(instance(pod));
+        }
+        for instances in by_workload.values_mut() {
+            instances.sort_by(|a, b| a.name.cmp(&b.name));
+        }
+        Self(by_workload)
+    }
+
+    fn take(&mut self, id: &str) -> Vec<Instance> {
+        self.0.remove(id).unwrap_or_default()
+    }
+}
+
+/// What every kind of workload has.
+fn workload(kind: &str, meta: &ObjectMeta, spec: Option<&PodSpec>, pods: &mut Pods) -> Workload {
+    let (namespace, name) = (ns(meta), name(meta));
+    let id = workload_id(kind, &namespace, &name);
+    let instances = pods.take(&id);
+    Workload {
+        kind: kind.to_string(),
+        images: images(spec),
+        restarts: instances.iter().map(|i| i.restarts).sum(),
+        created_at: time(&meta.creation_timestamp),
+        instances,
+        id,
+        namespace,
+        name,
+        ..Default::default()
+    }
+}
+
+struct Replicas {
+    desired: i32,
+    ready: i32,
+    updated: i32,
+    available: i32,
+}
+
+/// What keeps a number of pods running.
+fn replicated(base: Workload, replicas: Replicas) -> Workload {
+    let Replicas { desired, ready, updated, available } = replicas;
+    let (status, status_detail) = replica_status(desired, ready, updated, &base.instances);
+    Workload { desired, ready, updated, available, status, status_detail, restartable: true, ..base }
+}
+
+fn scalable(base: Workload, scalers: &Scalers) -> Workload {
+    let autoscaler = scalers.get(&(base.namespace.clone(), base.kind.clone(), base.name.clone())).cloned();
+    Workload { scalable: true, autoscaler, ..base }
+}
+
+fn deployment(d: &Deployment, pods: &mut Pods, scalers: &Scalers) -> Workload {
+    let status = d.status.as_ref();
+    let replicas = Replicas {
+        desired: d.spec.replicas.unwrap_or(1),
+        ready: status.and_then(|s| s.ready_replicas).unwrap_or(0),
+        updated: status.and_then(|s| s.updated_replicas).unwrap_or(0),
+        available: status.and_then(|s| s.available_replicas).unwrap_or(0),
+    };
+    let base = workload("Deployment", &d.metadata, d.spec.template.spec.as_ref(), pods);
+    scalable(replicated(base, replicas), scalers)
+}
+
+fn statefulset(s: &StatefulSet, pods: &mut Pods, scalers: &Scalers) -> Workload {
+    let status = s.status.as_ref();
+    let ready = status.and_then(|s| s.ready_replicas).unwrap_or(0);
+    let replicas = Replicas {
+        desired: s.spec.replicas.unwrap_or(1),
+        ready,
+        updated: status.and_then(|s| s.updated_replicas).unwrap_or(ready),
+        available: status.and_then(|s| s.available_replicas).unwrap_or(0),
+    };
+    let base = workload("StatefulSet", &s.metadata, s.spec.template.spec.as_ref(), pods);
+    scalable(replicated(base, replicas), scalers)
+}
+
+fn daemonset(d: &DaemonSet, pods: &mut Pods) -> Workload {
+    let status = d.status.as_ref();
+    let ready = status.map(|s| s.number_ready).unwrap_or(0);
+    let replicas = Replicas {
+        desired: status.map(|s| s.desired_number_scheduled).unwrap_or(0),
+        ready,
+        updated: status.and_then(|s| s.updated_number_scheduled).unwrap_or(ready),
+        available: status.and_then(|s| s.number_available).unwrap_or(0),
+    };
+    replicated(workload("DaemonSet", &d.metadata, d.spec.template.spec.as_ref(), pods), replicas)
+}
+
+fn job_status(job: &Job, succeeded: i32, desired: i32) -> (String, Option<String>) {
+    let mut conditions = job.status.iter().flat_map(|s| s.conditions.iter().flatten());
+    if let Some(failed) = conditions.find(|c| c.type_ == "Failed" && c.status == "True") {
+        return ("failed".to_string(), Some(failed.message.clone().unwrap_or_else(|| "failed".to_string())));
+    }
+    if succeeded >= desired {
+        return ("completed".to_string(), None);
+    }
+    ("progressing".to_string(), Some(format!("{succeeded} of {desired} done")))
+}
+
+fn job(j: &Job, pods: &mut Pods) -> Workload {
+    let status = j.status.as_ref();
+    let desired = j.spec.as_ref().and_then(|s| s.completions).unwrap_or(1);
+    let succeeded = status.and_then(|s| s.succeeded).unwrap_or(0);
+    let (state, status_detail) = job_status(j, succeeded, desired);
+    Workload {
+        desired,
+        ready: succeeded,
+        updated: succeeded,
+        available: status.and_then(|s| s.active).unwrap_or(0),
+        status: state,
+        status_detail,
+        owner: owner(&j.metadata, "CronJob").map(|c| workload_id("CronJob", &ns(&j.metadata), &c)),
+        ..workload("Job", &j.metadata, j.spec.as_ref().and_then(|s| s.template.spec.as_ref()), pods)
+    }
+}
+
+fn cronjob(c: &CronJob, pods: &mut Pods) -> Workload {
+    let status = c.status.as_ref();
+    let spec = c.spec.job_template.spec.as_ref().and_then(|s| s.template.spec.as_ref());
+    Workload {
+        available: status.and_then(|s| s.active.as_ref()).map_or(0, |a| a.len() as i32),
+        status: if c.spec.suspend.unwrap_or(false) { "suspended" } else { "scheduled" }.to_string(),
+        status_detail: status.and_then(|s| time(&s.last_schedule_time)).map(|at| format!("last run {at}")),
+        schedule: Some(c.spec.schedule.clone()),
+        ..workload("CronJob", &c.metadata, spec, pods)
+    }
+}
+
+/// Pods that nothing else claimed: bare pods, or pods of a ReplicaSet without a Deployment.
+fn unclaimed(id: String, instances: Vec<Instance>) -> Workload {
+    let mut parts = id.splitn(3, '/').map(str::to_string);
+    let mut part = || parts.next().unwrap_or_default();
+    let (kind, namespace, name) = (part(), part(), part());
+    let ready = instances.iter().filter(|i| i.ready).count() as i32;
+    let desired = instances.len() as i32;
+    let (status, status_detail) = match instances.first() {
+        Some(first) if kind == "Pod" && first.status == "Completed" => ("completed".to_string(), None),
+        _ => replica_status(desired, ready, desired, &instances),
+    };
+    let first = instances.first();
+    Workload {
+        desired,
+        ready,
+        updated: desired,
+        available: ready,
+        status,
+        status_detail,
+        images: first.map(|i| i.containers.iter().map(|c| c.image.clone()).collect()).unwrap_or_default(),
+        restarts: instances.iter().map(|i| i.restarts).sum(),
+        created_at: first.and_then(|i| i.started_at.clone()),
+        instances,
+        id,
+        kind,
+        namespace,
+        name,
+        ..Default::default()
+    }
+}
+
+fn workloads(inputs: &Inputs, wanted: &dyn Fn(&str) -> bool) -> Vec<Workload> {
+    let mut pods = Pods::new(inputs, wanted);
     let scalers = autoscalers(inputs);
+    let mut all = Vec::new();
+    all.extend(inputs.deployments.iter().filter(|d| wanted(&ns(&d.metadata))).map(|d| deployment(d, &mut pods, &scalers)));
+    all.extend(inputs.statefulsets.iter().filter(|s| wanted(&ns(&s.metadata))).map(|s| statefulset(s, &mut pods, &scalers)));
+    all.extend(inputs.daemonsets.iter().filter(|d| wanted(&ns(&d.metadata))).map(|d| daemonset(d, &mut pods)));
+    all.extend(inputs.jobs.iter().filter(|j| wanted(&ns(&j.metadata))).map(|j| job(j, &mut pods)));
+    all.extend(inputs.cronjobs.iter().filter(|c| wanted(&ns(&c.metadata))).map(|c| cronjob(c, &mut pods)));
+    all.extend(pods.0.into_iter().map(|(id, instances)| unclaimed(id, instances)));
+    all.sort_by(|a, b| (&a.namespace, &a.name, &a.kind).cmp(&(&b.namespace, &b.name, &b.kind)));
+    all
+}
 
-    let mut pods_by_workload: HashMap<String, Vec<Instance>> = HashMap::new();
-    for pod in inputs.pods.iter().filter(|p| wanted(&ns(&p.metadata))) {
-        pods_by_workload
-            .entry(pod_workload_id(pod, &rs_owners))
-            .or_default()
-            .push(instance(pod));
-    }
-    let mut take = |id: &str| -> Vec<Instance> {
-        let mut instances = pods_by_workload.remove(id).unwrap_or_default();
-        instances.sort_by(|a, b| a.name.cmp(&b.name));
-        instances
-    };
-    let scaler = |namespace: &str, kind: &str, name: &str| {
-        scalers
-            .get(&(namespace.to_string(), kind.to_string(), name.to_string()))
-            .cloned()
-    };
-
-    let mut workloads = Vec::new();
-
-    for d in inputs.deployments.iter().filter(|d| wanted(&ns(&d.metadata))) {
-        let (namespace, name) = (ns(&d.metadata), name(&d.metadata));
-        let id = workload_id("Deployment", &namespace, &name);
-        let instances = take(&id);
-        let status = d.status.as_ref();
-        let desired = d.spec.replicas.unwrap_or(1);
-        let ready = status.and_then(|s| s.ready_replicas).unwrap_or(0);
-        let updated = status.and_then(|s| s.updated_replicas).unwrap_or(0);
-        let (state, detail) = replica_status(desired, ready, updated, &instances);
-        workloads.push(Workload {
-            kind: "Deployment".to_string(),
-            desired,
-            ready,
-            updated,
-            available: status.and_then(|s| s.available_replicas).unwrap_or(0),
-            status: state,
-            status_detail: detail,
-            images: images(d.spec.template.spec.as_ref()),
-            restarts: instances.iter().map(|i| i.restarts).sum(),
-            created_at: time(&d.metadata.creation_timestamp),
-            scalable: true,
-            restartable: true,
-            autoscaler: scaler(&namespace, "Deployment", &name),
-            instances,
-            id,
-            namespace,
-            name,
-            ..Default::default()
-        });
-    }
-
-    for s in inputs.statefulsets.iter().filter(|s| wanted(&ns(&s.metadata))) {
-        let (namespace, name) = (ns(&s.metadata), name(&s.metadata));
-        let id = workload_id("StatefulSet", &namespace, &name);
-        let instances = take(&id);
-        let status = s.status.as_ref();
-        let desired = s.spec.replicas.unwrap_or(1);
-        let ready = status.and_then(|s| s.ready_replicas).unwrap_or(0);
-        let updated = status.and_then(|s| s.updated_replicas).unwrap_or(ready);
-        let (state, detail) = replica_status(desired, ready, updated, &instances);
-        workloads.push(Workload {
-            kind: "StatefulSet".to_string(),
-            desired,
-            ready,
-            updated,
-            available: status.and_then(|s| s.available_replicas).unwrap_or(0),
-            status: state,
-            status_detail: detail,
-            images: images(s.spec.template.spec.as_ref()),
-            restarts: instances.iter().map(|i| i.restarts).sum(),
-            created_at: time(&s.metadata.creation_timestamp),
-            scalable: true,
-            restartable: true,
-            autoscaler: scaler(&namespace, "StatefulSet", &name),
-            instances,
-            id,
-            namespace,
-            name,
-            ..Default::default()
-        });
-    }
-
-    for d in inputs.daemonsets.iter().filter(|d| wanted(&ns(&d.metadata))) {
-        let (namespace, name) = (ns(&d.metadata), name(&d.metadata));
-        let id = workload_id("DaemonSet", &namespace, &name);
-        let instances = take(&id);
-        let status = d.status.as_ref();
-        let desired = status.map(|s| s.desired_number_scheduled).unwrap_or(0);
-        let ready = status.map(|s| s.number_ready).unwrap_or(0);
-        let updated = status.and_then(|s| s.updated_number_scheduled).unwrap_or(ready);
-        let (state, detail) = replica_status(desired, ready, updated, &instances);
-        workloads.push(Workload {
-            kind: "DaemonSet".to_string(),
-            desired,
-            ready,
-            updated,
-            available: status.and_then(|s| s.number_available).unwrap_or(0),
-            status: state,
-            status_detail: detail,
-            images: images(d.spec.template.spec.as_ref()),
-            restarts: instances.iter().map(|i| i.restarts).sum(),
-            created_at: time(&d.metadata.creation_timestamp),
-            scalable: false,
-            restartable: true,
-            instances,
-            id,
-            namespace,
-            name,
-            ..Default::default()
-        });
-    }
-
-    for j in inputs.jobs.iter().filter(|j| wanted(&ns(&j.metadata))) {
-        let (namespace, name) = (ns(&j.metadata), name(&j.metadata));
-        let id = workload_id("Job", &namespace, &name);
-        let instances = take(&id);
-        let status = j.status.as_ref();
-        let desired = j.spec.as_ref().and_then(|s| s.completions).unwrap_or(1);
-        let succeeded = status.and_then(|s| s.succeeded).unwrap_or(0);
-        let failed_condition = status
-            .and_then(|s| s.conditions.as_ref())
-            .and_then(|c| c.iter().find(|c| c.type_ == "Failed" && c.status == "True"))
-            .map(|c| c.message.clone().unwrap_or_else(|| "failed".to_string()));
-        let (state, detail) = if let Some(message) = failed_condition {
-            ("failed".to_string(), Some(message))
-        } else if succeeded >= desired {
-            ("completed".to_string(), None)
-        } else {
-            ("progressing".to_string(), Some(format!("{succeeded} of {desired} done")))
-        };
-        workloads.push(Workload {
-            kind: "Job".to_string(),
-            desired,
-            ready: succeeded,
-            updated: succeeded,
-            available: status.and_then(|s| s.active).unwrap_or(0),
-            status: state,
-            status_detail: detail,
-            images: images(j.spec.as_ref().and_then(|s| s.template.spec.as_ref())),
-            restarts: instances.iter().map(|i| i.restarts).sum(),
-            created_at: time(&j.metadata.creation_timestamp),
-            owner: owner(&j.metadata, "CronJob").map(|c| workload_id("CronJob", &namespace, &c)),
-            instances,
-            id,
-            namespace,
-            name,
-            ..Default::default()
-        });
-    }
-
-    for c in inputs.cronjobs.iter().filter(|c| wanted(&ns(&c.metadata))) {
-        let (namespace, name) = (ns(&c.metadata), name(&c.metadata));
-        let spec = &c.spec;
-        let suspended = spec.suspend.unwrap_or(false);
-        let active = c
-            .status
-            .as_ref()
-            .and_then(|s| s.active.as_ref())
-            .map(|a| a.len() as i32)
-            .unwrap_or(0);
-        workloads.push(Workload {
-            id: workload_id("CronJob", &namespace, &name),
-            kind: "CronJob".to_string(),
-            available: active,
-            status: if suspended { "suspended" } else { "scheduled" }.to_string(),
-            status_detail: c
-                .status
-                .as_ref()
-                .and_then(|s| time(&s.last_schedule_time))
-                .map(|at| format!("last run {at}")),
-            images: images(
-                spec.job_template
-                    .spec
-                    .as_ref()
-                    .and_then(|s| s.template.spec.as_ref()),
-            ),
-            created_at: time(&c.metadata.creation_timestamp),
-            schedule: Some(spec.schedule.clone()),
-            namespace,
-            name,
-            ..Default::default()
-        });
-    }
-
-    // Pods nothing above claimed: bare pods, or pods of a ReplicaSet without a Deployment.
-    for (id, mut instances) in pods_by_workload {
-        instances.sort_by(|a, b| a.name.cmp(&b.name));
-        let mut parts = id.splitn(3, '/');
-        let (kind, namespace, name) = (
-            parts.next().unwrap_or("Pod").to_string(),
-            parts.next().unwrap_or("").to_string(),
-            parts.next().unwrap_or("").to_string(),
-        );
-        let ready = instances.iter().filter(|i| i.ready).count() as i32;
-        let desired = instances.len() as i32;
-        let (state, detail) = match instances.first() {
-            Some(first) if kind == "Pod" && first.status == "Completed" => ("completed".to_string(), None),
-            _ => replica_status(desired, ready, desired, &instances),
-        };
-        workloads.push(Workload {
-            desired,
-            ready,
-            updated: desired,
-            available: ready,
-            status: state,
-            status_detail: detail,
-            images: instances
-                .first()
-                .map(|i| i.containers.iter().map(|c| c.image.clone()).collect())
-                .unwrap_or_default(),
-            restarts: instances.iter().map(|i| i.restarts).sum(),
-            created_at: instances.first().and_then(|i| i.started_at.clone()),
-            instances,
-            id,
-            kind,
-            namespace,
-            name,
-            ..Default::default()
-        });
-    }
-
-    workloads.sort_by(|a, b| {
-        (a.namespace.as_str(), a.name.as_str(), a.kind.as_str()).cmp(&(
-            b.namespace.as_str(),
-            b.name.as_str(),
-            b.kind.as_str(),
-        ))
-    });
-
+fn events(inputs: &Inputs, wanted: &dyn Fn(&str) -> bool) -> Vec<EventInfo> {
     let mut events: Vec<EventInfo> = inputs
         .events
         .iter()
@@ -589,89 +538,89 @@ pub fn build(inputs: &Inputs, namespaces: Option<&[String]>, errors: Vec<String>
         .collect();
     events.sort_by(|a, b| b.at.cmp(&a.at));
     events.truncate(MAX_EVENTS);
+    events
+}
 
-    let mut pods_per_node: HashMap<String, i32> = HashMap::new();
-    for pod in &inputs.pods {
-        if let Some(node) = pod.spec.as_ref().and_then(|s| s.node_name.clone()) {
-            *pods_per_node.entry(node).or_default() += 1;
-        }
-    }
-    let mut nodes: Vec<NodeInfo> = inputs
-        .nodes
-        .iter()
-        .map(|n| {
-            let node_name = name(&n.metadata);
-            let status = n.status.as_ref();
-            let capacity = status.and_then(|s| s.capacity.as_ref());
-            let roles = n
-                .metadata
-                .labels
-                .as_ref()
-                .map(|labels| {
-                    labels
-                        .keys()
-                        .filter_map(|k| k.strip_prefix("node-role.kubernetes.io/"))
-                        .map(str::to_string)
-                        .collect()
-                })
-                .unwrap_or_default();
-            NodeInfo {
-                ready: status
-                    .and_then(|s| s.conditions.as_ref())
-                    .is_some_and(|c| c.iter().any(|c| c.type_ == "Ready" && c.status == "True")),
-                pressure: status
-                    .and_then(|s| s.conditions.as_ref())
-                    .into_iter()
-                    .flatten()
-                    .filter(|c| c.status == "True")
-                    .filter_map(|c| match c.type_.as_str() {
-                        "MemoryPressure" => Some("memory"),
-                        "DiskPressure" => Some("disk"),
-                        "PIDPressure" => Some("processes"),
-                        _ => None,
-                    })
-                    .map(str::to_string)
-                    .collect(),
-                schedulable: !n.spec.as_ref().and_then(|s| s.unschedulable).unwrap_or(false),
-                roles,
-                version: status
-                    .and_then(|s| s.node_info.as_ref())
-                    .map(|i| i.kubelet_version.clone())
-                    .unwrap_or_default(),
-                cpu_capacity_m: capacity
-                    .and_then(|c| c.get("cpu"))
-                    .and_then(|q| quantity::cpu_millis(&q.0)),
-                mem_capacity: capacity
-                    .and_then(|c| c.get("memory"))
-                    .and_then(|q| quantity::bytes(&q.0)),
-                cpu_requested_m: requested(&inputs.pods, &node_name, "cpu", quantity::cpu_millis),
-                mem_requested: requested(&inputs.pods, &node_name, "memory", quantity::bytes),
-                taints: n
-                    .spec
-                    .iter()
-                    .flat_map(|s| s.taints.iter().flatten())
-                    .map(|t| match &t.value {
-                        Some(value) => format!("{}={value}: {}", t.key, t.effect),
-                        None => format!("{}: {}", t.key, t.effect),
-                    })
-                    .collect(),
-                system: status.and_then(|s| s.node_info.as_ref()).map(|i| format!("{}, kernel {}", i.os_image, i.kernel_version)).unwrap_or_default(),
-                pods: pods_per_node.get(&node_name).copied().unwrap_or(0),
-                created_at: time(&n.metadata.creation_timestamp),
-                name: node_name,
-            }
+fn node(n: &Node, pods: &[Arc<Pod>]) -> NodeInfo {
+    let node_name = name(&n.metadata);
+    let on_it = pods.iter().filter(|p| p.spec.as_ref().and_then(|s| s.node_name.as_ref()) == Some(&node_name)).count() as i32;
+    let status = n.status.as_ref();
+    let capacity = status.and_then(|s| s.capacity.as_ref());
+    let roles = n
+        .metadata
+        .labels
+        .as_ref()
+        .map(|labels| {
+            labels
+                .keys()
+                .filter_map(|k| k.strip_prefix("node-role.kubernetes.io/"))
+                .map(str::to_string)
+                .collect()
         })
-        .collect();
+        .unwrap_or_default();
+    NodeInfo {
+        ready: status
+            .and_then(|s| s.conditions.as_ref())
+            .is_some_and(|c| c.iter().any(|c| c.type_ == "Ready" && c.status == "True")),
+        pressure: status
+            .and_then(|s| s.conditions.as_ref())
+            .into_iter()
+            .flatten()
+            .filter(|c| c.status == "True")
+            .filter_map(|c| match c.type_.as_str() {
+                "MemoryPressure" => Some("memory"),
+                "DiskPressure" => Some("disk"),
+                "PIDPressure" => Some("processes"),
+                _ => None,
+            })
+            .map(str::to_string)
+            .collect(),
+        schedulable: !n.spec.as_ref().and_then(|s| s.unschedulable).unwrap_or(false),
+        roles,
+        version: status
+            .and_then(|s| s.node_info.as_ref())
+            .map(|i| i.kubelet_version.clone())
+            .unwrap_or_default(),
+        cpu_capacity_m: capacity
+            .and_then(|c| c.get("cpu"))
+            .and_then(|q| quantity::cpu_millis(&q.0)),
+        mem_capacity: capacity
+            .and_then(|c| c.get("memory"))
+            .and_then(|q| quantity::bytes(&q.0)),
+        cpu_requested_m: requested(pods, &node_name, "cpu", quantity::cpu_millis),
+        mem_requested: requested(pods, &node_name, "memory", quantity::bytes),
+        taints: n
+            .spec
+            .iter()
+            .flat_map(|s| s.taints.iter().flatten())
+            .map(|t| match &t.value {
+                Some(value) => format!("{}={value}: {}", t.key, t.effect),
+                None => format!("{}: {}", t.key, t.effect),
+            })
+            .collect(),
+        system: status.and_then(|s| s.node_info.as_ref()).map(|i| format!("{}, kernel {}", i.os_image, i.kernel_version)).unwrap_or_default(),
+        pods: on_it,
+        created_at: time(&n.metadata.creation_timestamp),
+        name: node_name,
+    }
+}
+
+pub fn build(inputs: &Inputs, namespaces: Option<&[String]>, errors: Vec<String>) -> Snapshot {
+    let wanted = |namespace: &str| namespaces.is_none_or(|list| list.iter().any(|n| n == namespace));
+    let workloads = workloads(inputs, &wanted);
+    let mut nodes: Vec<NodeInfo> = inputs.nodes.iter().map(|n| node(n, &inputs.pods)).collect();
     nodes.sort_by(|a, b| a.name.cmp(&b.name));
-
     let namespaces: BTreeSet<String> = workloads.iter().map(|w| w.namespace.clone()).collect();
-
     Snapshot {
         at: chrono::Utc::now().to_rfc3339(),
         workloads,
-        events,
+        events: events(inputs, &wanted),
         nodes,
         namespaces: namespaces.into_iter().collect(),
         errors,
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/k8s/snapshot.rs"]
+mod tests;

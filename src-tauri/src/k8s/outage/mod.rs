@@ -2,6 +2,7 @@
 
 mod apps;
 mod aside;
+mod checks;
 mod commands;
 mod domains;
 mod facts;

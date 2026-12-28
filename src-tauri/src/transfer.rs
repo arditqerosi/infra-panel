@@ -224,6 +224,120 @@ impl Import<'_> {
             }
         }
     }
+
+    /// For what belongs to a row that was added.
+    fn note<T>(&mut self, name: &str, written: Result<T, String>) {
+        if let Err(e) = written {
+            self.result.errors.push(format!("{name}: {e}"));
+        }
+    }
+
+    async fn servers(&mut self, servers: Vec<Item<Server>>, own_limits: &BTreeMap<String, Limits>) {
+        for Item { mut row, secrets } in servers {
+            if self.is_here("servers", &row.id).await {
+                continue;
+            }
+            // As for a server that is added by hand: without a keychain the database keeps them.
+            let stashed = |account: String| secrets.get(&account).and_then(|value| stash(&account, value.as_bytes().to_vec()));
+            row.ssh_key_encrypted = stashed(key_account(&row.id));
+            row.password_encrypted = stashed(password_account(&row.id));
+            let written = insert_server(self.pool, &row).await;
+            self.finish("servers", &row.id, &row.name, written, &[], &secrets).await;
+            if let Some(own) = own_limits.get(&row.id) {
+                self.note(&row.name, limits::save(self.pool, Owner::Server, &row.id, own).await);
+            }
+        }
+    }
+
+    async fn projects(&mut self, projects: Vec<Item<Project>>) {
+        for Item { mut row, secrets } in projects {
+            if self.is_here("projects", &row.id).await {
+                continue;
+            }
+            // Two computers must not both deploy the next commit.
+            let auto_deploy = std::mem::take(&mut row.auto_deploy);
+            let written = insert_project(self.pool, &row).await;
+            let errors = self.result.errors.len();
+            self.finish("projects", &row.id, &row.name, written, &project_accounts(&row.id), &secrets).await;
+            if auto_deploy && self.result.errors.len() == errors {
+                self.result.auto_deploy_off.push(row.name);
+            }
+        }
+    }
+
+    /// The ids of those that were not here.
+    async fn clusters(&mut self, items: Vec<Item<Cluster>>, own_limits: &BTreeMap<String, Limits>) -> Vec<String> {
+        let mut new = Vec::new();
+        for Item { row, secrets } in items {
+            if self.is_here("clusters", &row.id).await {
+                continue;
+            }
+            let written = clusters::save(self.pool, &row).await;
+            self.finish("clusters", &row.id, &row.name, written, &cluster_accounts(&row.id), &secrets).await;
+            if let Some(own) = own_limits.get(&row.id) {
+                self.note(&row.name, limits::save(self.pool, Owner::Cluster, &row.id, own).await);
+            }
+            new.push(row.id);
+        }
+        new
+    }
+
+    async fn git_accounts(&mut self, accounts: Vec<Item<GitAccount>>) {
+        for Item { row, secrets } in accounts {
+            if self.is_here("git_accounts", &row.id).await {
+                continue;
+            }
+            let written = crate::git::commands::insert(self.pool, &row).await;
+            self.finish("git_accounts", &row.id, &row.name, written, &git_accounts(&row.id), &secrets).await;
+        }
+    }
+
+    async fn dns_providers(&mut self, providers: Vec<Item<Provider>>) {
+        for Item { row, secrets } in providers {
+            if self.is_here("dns_providers", &row.id).await {
+                continue;
+            }
+            let provider = DnsProvider {
+                id: row.id,
+                name: row.name,
+                provider: row.provider,
+                api_key: String::new(),
+                api_secret: String::new(),
+                created_at: row.created_at,
+            };
+            let written = dns::insert(self.pool, &provider).await;
+            self.finish("dns_providers", &provider.id, &provider.name, written, &[dns_account(&provider.id)], &secrets).await;
+        }
+    }
+
+    async fn commands(&mut self, commands: Vec<SavedCommand>) {
+        for command in commands {
+            if self.is_here("saved_commands", &command.id).await {
+                continue;
+            }
+            let (id, name) = (command.id.clone(), command.name.clone());
+            let written = saved_commands::save(self.pool, command.into()).await.map(|_| ());
+            self.finish("saved_commands", &id, &name, written, &[], &BTreeMap::new()).await;
+        }
+    }
+
+    async fn sites(&mut self, sites: Vec<(String, i64)>, pages: &[(String, i64, String)]) {
+        for (host, port) in sites {
+            let page = pages.iter().find(|(h, p, _)| *h == host && *p == port).map_or("/", |(_, _, path)| path);
+            let added = sqlx::query("INSERT OR IGNORE INTO watched_sites (id, host, port, path) VALUES (?, ?, ?, ?)")
+                .bind(uuid::Uuid::new_v4().to_string())
+                .bind(&host)
+                .bind(port)
+                .bind(page)
+                .execute(self.pool)
+                .await;
+            match added {
+                Ok(done) if done.rows_affected() > 0 => self.result.added += 1,
+                Ok(_) => self.result.skipped += 1,
+                Err(e) => self.result.errors.push(format!("{host}: {e}")),
+            }
+        }
+    }
 }
 
 async fn insert_server(pool: &DbPool, server: &Server) -> Result<(), String> {
@@ -285,112 +399,23 @@ async fn add(pool: &DbPool, contents: Contents) -> Result<Imported, String> {
         return Err("The file was made by a newer version of the app. Update this one first.".to_string());
     }
     let mut import = Import { pool, result: Imported::default() };
-    for Item { mut row, secrets } in contents.servers {
-        if import.is_here("servers", &row.id).await {
-            continue;
-        }
-        // As for a server that is added by hand: without a keychain the database keeps them.
-        let stashed = |account: String| secrets.get(&account).and_then(|value| stash(&account, value.as_bytes().to_vec()));
-        row.ssh_key_encrypted = stashed(key_account(&row.id));
-        row.password_encrypted = stashed(password_account(&row.id));
-        let written = insert_server(pool, &row).await;
-        import.finish("servers", &row.id, &row.name, written, &[], &secrets).await;
-        if let Some(own) = contents.limits.get(&row.id) {
-            if let Err(e) = limits::save(pool, Owner::Server, &row.id, own).await {
-                import.result.errors.push(format!("{}: {e}", row.name));
-            }
-        }
+    import.servers(contents.servers, &contents.limits).await;
+    import.projects(contents.projects).await;
+    // Only a cluster that came with this file: another one keeps its own settings.
+    let new = import.clusters(contents.clusters, &contents.cluster_limits).await;
+    for (id, backups) in contents.cluster_backups.iter().filter(|(id, _)| new.contains(id)) {
+        import.note("Backups of a cluster", crate::backup::cluster::save(pool, id, backups).await);
     }
-    for Item { mut row, secrets } in contents.projects {
-        if import.is_here("projects", &row.id).await {
-            continue;
-        }
-        // Two computers must not both deploy the next commit.
-        let auto_deploy = std::mem::take(&mut row.auto_deploy);
-        let written = insert_project(pool, &row).await;
-        let errors = import.result.errors.len();
-        import.finish("projects", &row.id, &row.name, written, &project_accounts(&row.id), &secrets).await;
-        if auto_deploy && import.result.errors.len() == errors {
-            import.result.auto_deploy_off.push(row.name);
-        }
+    for (id, states) in contents.cluster_states.iter().filter(|(id, _)| new.contains(id)) {
+        import.note("Copies of a cluster's state", state::save(pool, id, states).await);
     }
-    let mut new_clusters = Vec::new();
-    for Item { row, secrets } in contents.clusters {
-        if import.is_here("clusters", &row.id).await {
-            continue;
-        }
-        let written = clusters::save(pool, &row).await;
-        import.finish("clusters", &row.id, &row.name, written, &cluster_accounts(&row.id), &secrets).await;
-        new_clusters.push(row.id.clone());
-        if let Some(own) = contents.cluster_limits.get(&row.id) {
-            if let Err(e) = limits::save(pool, Owner::Cluster, &row.id, own).await {
-                import.result.errors.push(format!("{}: {e}", row.name));
-            }
-        }
+    for setup in contents.cluster_setups.iter().filter(|setup| new.contains(&setup.id)) {
+        import.note(&format!("Servers of {}", setup.name), setups::save(pool, setup).await);
     }
-    for (id, backups) in &contents.cluster_backups {
-        // Only for a cluster that came with this file: another one keeps its own settings.
-        if new_clusters.contains(id) {
-            if let Err(e) = crate::backup::cluster::save(pool, id, backups).await {
-                import.result.errors.push(format!("Backups of a cluster: {e}"));
-            }
-        }
-    }
-    for (id, states) in contents.cluster_states.iter().filter(|(id, _)| new_clusters.contains(id)) {
-        if let Err(e) = state::save(pool, id, states).await {
-            import.result.errors.push(format!("Copies of a cluster's state: {e}"));
-        }
-    }
-    for setup in contents.cluster_setups.iter().filter(|setup| new_clusters.contains(&setup.id)) {
-        if let Err(e) = setups::save(pool, setup).await {
-            import.result.errors.push(format!("Servers of {}: {e}", setup.name));
-        }
-    }
-    for Item { row, secrets } in contents.git_accounts {
-        if import.is_here("git_accounts", &row.id).await {
-            continue;
-        }
-        let written = crate::git::commands::insert(pool, &row).await;
-        import.finish("git_accounts", &row.id, &row.name, written, &git_accounts(&row.id), &secrets).await;
-    }
-    for Item { row, secrets } in contents.dns_providers {
-        if import.is_here("dns_providers", &row.id).await {
-            continue;
-        }
-        let provider = DnsProvider {
-            id: row.id,
-            name: row.name,
-            provider: row.provider,
-            api_key: String::new(),
-            api_secret: String::new(),
-            created_at: row.created_at,
-        };
-        let written = dns::insert(pool, &provider).await;
-        import.finish("dns_providers", &provider.id, &provider.name, written, &[dns_account(&provider.id)], &secrets).await;
-    }
-    for command in contents.commands {
-        if import.is_here("saved_commands", &command.id).await {
-            continue;
-        }
-        let (id, name) = (command.id.clone(), command.name.clone());
-        let written = saved_commands::save(pool, command.into()).await.map(|_| ());
-        import.finish("saved_commands", &id, &name, written, &[], &BTreeMap::new()).await;
-    }
-    for (host, port) in contents.sites {
-        let page = contents.pages.iter().find(|(h, p, _)| *h == host && *p == port).map_or("/", |(_, _, path)| path);
-        let added = sqlx::query("INSERT OR IGNORE INTO watched_sites (id, host, port, path) VALUES (?, ?, ?, ?)")
-            .bind(uuid::Uuid::new_v4().to_string())
-            .bind(&host)
-            .bind(port)
-            .bind(page)
-            .execute(pool)
-            .await;
-        match added {
-            Ok(done) if done.rows_affected() > 0 => import.result.added += 1,
-            Ok(_) => import.result.skipped += 1,
-            Err(e) => import.result.errors.push(format!("{host}: {e}")),
-        }
-    }
+    import.git_accounts(contents.git_accounts).await;
+    import.dns_providers(contents.dns_providers).await;
+    import.commands(contents.commands).await;
+    import.sites(contents.sites, &contents.pages).await;
     known_hosts::add_missing(&contents.known_hosts);
     Ok(import.result)
 }

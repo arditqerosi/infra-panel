@@ -88,6 +88,25 @@ impl Step {
         self.name.as_deref().unwrap_or(&self.id)
     }
 
+    fn validate_id(&self) -> Result<(), String> {
+        if !is_identifier(&self.id) {
+            return Err(format!("Step id '{}' may only hold letters, digits, - and _", self.id));
+        }
+        if self.id == "checkout" {
+            return Err("'checkout' is the panel's own step; choose another id".to_string());
+        }
+        Ok(())
+    }
+
+    fn validate_run(&self) -> Result<(), String> {
+        if self.run.trim().is_empty() {
+            return Err(format!("Step '{}' has nothing to run", self.id));
+        }
+        if self.rollback.as_deref().is_some_and(|rollback| rollback != "none") {
+            return Err(format!("Step '{}': rollback can only be 'none'", self.id));
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
@@ -176,58 +195,58 @@ impl Profile {
 
     pub fn validate(&self) -> Result<(), String> {
         if let Some(versions) = &self.versions {
-            if versions.source != "commits" && versions.source != "tags" {
-                return Err(format!("versions.source must be commits or tags, not '{}'", versions.source));
-            }
+            versions.validate()?;
         }
-
         if let Some(pipeline) = &self.pipeline {
-            let mut seen = HashSet::new();
-            for step in &pipeline.steps {
-                if !is_identifier(&step.id) {
-                    return Err(format!("Step id '{}' may only hold letters, digits, - and _", step.id));
-                }
-                if step.id == "checkout" {
-                    return Err("'checkout' is the panel's own step; choose another id".to_string());
-                }
-                if !seen.insert(&step.id) {
-                    return Err(format!("Step id '{}' is used twice", step.id));
-                }
-                if step.run.trim().is_empty() {
-                    return Err(format!("Step '{}' has nothing to run", step.id));
-                }
-                if let Some(rollback) = &step.rollback {
-                    if rollback != "none" {
-                        return Err(format!("Step '{}': rollback can only be 'none'", step.id));
-                    }
-                }
-            }
-            let names = pipeline
-                .env
-                .keys()
-                .chain(pipeline.steps.iter().flat_map(|s| s.env.keys()))
-                .chain(pipeline.version_env.iter());
-            for name in names {
-                if !is_env_name(name) {
-                    return Err(format!("'{name}' is not a valid environment variable name"));
-                }
-            }
+            pipeline.validate()?;
         }
-
         let mut seen = HashSet::new();
         for action in &self.data {
             if !is_identifier(&action.id) || !seen.insert(&action.id) {
                 return Err(format!("Data action id '{}' is empty, invalid or used twice", action.id));
             }
-            match action.kind.as_str() {
-                "command" if action.run.as_deref().is_some_and(|r| !r.trim().is_empty()) => {}
-                "exec" if action.target.is_some() && !action.command.is_empty() => {}
-                "command" => return Err(format!("Data action '{}' needs `run`", action.id)),
-                "exec" => return Err(format!("Data action '{}' needs `target` and `command`", action.id)),
-                other => return Err(format!("Data action '{}': unknown kind '{other}'", action.id)),
-            }
+            action.validate()?;
         }
         Ok(())
+    }
+}
+
+impl Versions {
+    fn validate(&self) -> Result<(), String> {
+        match self.source.as_str() {
+            "commits" | "tags" => Ok(()),
+            other => Err(format!("versions.source must be commits or tags, not '{other}'")),
+        }
+    }
+}
+
+impl Pipeline {
+    fn validate(&self) -> Result<(), String> {
+        let mut seen = HashSet::new();
+        for step in &self.steps {
+            step.validate_id()?;
+            if !seen.insert(&step.id) {
+                return Err(format!("Step id '{}' is used twice", step.id));
+            }
+            step.validate_run()?;
+        }
+        let mut names = self.env.keys().chain(self.steps.iter().flat_map(|s| s.env.keys())).chain(&self.version_env);
+        match names.find(|name| !is_env_name(name)) {
+            Some(name) => Err(format!("'{name}' is not a valid environment variable name")),
+            None => Ok(()),
+        }
+    }
+}
+
+impl DataAction {
+    fn validate(&self) -> Result<(), String> {
+        match self.kind.as_str() {
+            "command" if self.run.as_deref().is_some_and(|r| !r.trim().is_empty()) => Ok(()),
+            "exec" if self.target.is_some() && !self.command.is_empty() => Ok(()),
+            "command" => Err(format!("Data action '{}' needs `run`", self.id)),
+            "exec" => Err(format!("Data action '{}' needs `target` and `command`", self.id)),
+            other => Err(format!("Data action '{}': unknown kind '{other}'", self.id)),
+        }
     }
 }
 

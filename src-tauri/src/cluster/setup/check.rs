@@ -1,9 +1,15 @@
 //! Looks at the servers a new cluster is made of. It only reads: nothing is installed, started or
 //! changed on them.
 
+mod server;
+mod together;
+
+use server::judge_server;
+use together::judge_together;
+
 use crate::cluster::setup::firewall::Firewall;
 use crate::cluster::setup::repository::ClusterSetup;
-use crate::cluster::setup::network::{self, Addresses, Kind, Net, Network, Port, Role, CLUSTER_PORTS, PODS, SERVICES};
+use crate::cluster::setup::network::{self, Addresses, Kind, Net, Network, Port, Role};
 use crate::db::DbPool;
 use crate::error::CmdResult;
 use crate::server::model::Server;
@@ -19,13 +25,6 @@ use tauri::State;
 const ANSWER_WITHIN: Duration = Duration::from_secs(45);
 const GB: u64 = 1024 * 1024 * 1024;
 const MB: u64 = 1024 * 1024;
-/// A server that is sold with 2 GB reports a little less.
-const CONTROL_MEMORY: u64 = 1750 * MB;
-const WORKER_MEMORY: u64 = 450 * MB;
-const COMFORTABLE_CONTROL_MEMORY: u64 = 3500 * MB;
-const FREE_DISK: u64 = 10 * GB;
-const CLOCKS_APART: f64 = 5.0;
-const SLOW_CONTROL: f64 = 10.0;
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct ChosenServer {
@@ -165,74 +164,6 @@ fn gb(bytes: u64) -> String {
     format!("{:.1} GB", bytes as f64 / GB as f64)
 }
 
-/// What can be said about a server without looking at the others.
-fn judge_server(facts: &Facts, role: Role, user: &str) -> Vec<Finding> {
-    let mut found = Vec::new();
-    let mut bad = |title: &str, detail: String, items: Vec<String>| found.push(finding(Level::Bad, title, detail, items));
-
-    if !matches!(facts.id.as_str(), "debian" | "ubuntu") {
-        let system = if facts.system.is_empty() { "an unknown system" } else { &facts.system };
-        bad("Not Debian or Ubuntu", format!("The server runs {system}. The app can only install a cluster on Debian and Ubuntu."), vec![]);
-    }
-    if !matches!(facts.arch.as_str(), "x86_64" | "aarch64") {
-        bad("The processor is not supported", format!("It is {}. k3s needs x86_64 or arm64.", facts.arch), vec![]);
-    }
-    if !facts.systemd {
-        bad("No systemd", "The cluster runs as a systemd service, and this system does not use systemd.".into(), vec![]);
-    }
-    if !facts.root {
-        bad("No root", format!("Installing needs root. The user {user} may not use sudo without a password: allow that in /etc/sudoers.d, or let the app sign in as root."), vec![]);
-    }
-    let (cores, memory) = if role == Role::Control { (2, CONTROL_MEMORY) } else { (1, WORKER_MEMORY) };
-    if facts.cores < cores || facts.memory < memory {
-        let (what, needs) = if role == Role::Control { ("a control server", "2 cores and 2 GB of memory") } else { ("a worker", "1 core and 512 MB of memory") };
-        let plural = if facts.cores == 1 { "" } else { "s" };
-        bad("Too small", format!("It has {} core{plural} and {}. As {what} it needs at least {needs}.", facts.cores, gb(facts.memory)), vec![]);
-    }
-    if facts.free_disk < FREE_DISK {
-        bad("Too little free disk space", format!("{} are free. At least 10 GB are needed for the cluster and the images of your apps.", gb(facts.free_disk)), vec![]);
-    }
-    if facts.hostname.is_empty() || !facts.hostname.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '.')) {
-        bad("The host name cannot be used", format!("It is \"{}\". Kubernetes allows only letters, digits, dots and dashes.", facts.hostname), vec![]);
-    }
-    if !facts.kubernetes.is_empty() {
-        bad("Kubernetes is already there", "The app does not install over it. If you no longer need it, uninstall it first.".into(), facts.kubernetes.clone());
-    } else {
-        let taken: Vec<String> = CLUSTER_PORTS.iter().filter(|port| facts.listening.contains(port)).map(|port| format!("TCP {port}")).collect();
-        if !taken.is_empty() {
-            bad("Something uses the ports of the cluster", "These ports must be free.".into(), taken);
-        }
-        let inside = |net: &&Net| PODS.contains(net) || SERVICES.contains(net);
-        let overlap: Vec<String> = facts.networks.iter().chain(&facts.routes).filter(inside).map(Net::to_string).collect();
-        if !overlap.is_empty() {
-            bad("Its network overlaps the cluster's", format!("k3s uses {PODS} and {SERVICES} for apps. This server already uses a part of them."), overlap);
-        }
-    }
-
-    let mut warn = |title: &str, detail: String| found.push(finding(Level::Warning, title, detail, vec![]));
-    if role == Role::Control && facts.memory >= memory && facts.memory < COMFORTABLE_CONTROL_MEMORY {
-        warn("Little memory for a control server", format!("It has {}. It works, but 4 GB leave room for apps.", gb(facts.memory)));
-    }
-    let web: Vec<String> = [80, 443].iter().filter(|port| facts.listening.contains(port)).map(|port| port.to_string()).collect();
-    if !web.is_empty() && facts.kubernetes.is_empty() {
-        warn(
-            "A web server is running",
-            format!("Port {} is in use. The cluster wants ports 80 and 443 for its websites. Stop the web server first, or websites of the cluster do not open through this server.", web.join(" and ")),
-        );
-    }
-    if facts.containers > 0 {
-        let containers = if facts.containers == 1 { "1 container".to_string() } else { format!("{} containers", facts.containers) };
-        warn("Docker runs containers here", format!("{containers} would share the server with the cluster, and Kubernetes does not know what they use."));
-    }
-    if !facts.nft {
-        warn("nftables will be installed", "The app closes the ports of the cluster for everybody else with it. It comes from the system's own packages.".into());
-    }
-    if facts.synchronised == Some(false) {
-        warn("The clock is not synchronised", "It can drift, and then the servers stop trusting each other. Turn on time synchronisation: sudo timedatectl set-ntp true".into());
-    }
-    found
-}
-
 fn list(names: &[&str]) -> String {
     match names {
         [] => String::new(),
@@ -245,69 +176,6 @@ struct Candidate<'a> {
     name: &'a str,
     role: Role,
     facts: Facts,
-}
-
-/// What only shows when the servers are compared. The first part is per server.
-fn judge_together(servers: &[Candidate], addresses: &[Addresses], network: &Network) -> (Vec<Vec<Finding>>, Vec<Finding>) {
-    let mut each: Vec<Vec<Finding>> = vec![Vec::new(); servers.len()];
-    let mut all = Vec::new();
-    let names = |who: &[usize]| list(&who.iter().map(|i| servers[*i].name).collect::<Vec<_>>());
-
-    for (i, server) in servers.iter().enumerate() {
-        let same: Vec<usize> = (0..servers.len()).filter(|j| *j != i && servers[*j].facts.hostname == server.facts.hostname).collect();
-        if !same.is_empty() {
-            let detail = format!("It is called \"{}\", like {}. Kubernetes tells servers apart by their host name: sudo hostnamectl set-hostname <name>", server.facts.hostname, names(&same));
-            each[i].push(finding(Level::Bad, "The host name is not unique", detail, vec![]));
-        }
-        let others: Vec<_> = addresses.iter().enumerate().filter(|(j, _)| *j != i).filter_map(|(_, a)| a.of(network.kind)).collect();
-        if let Some(firewall) = &server.facts.firewall {
-            let missing = firewall.missing(&others);
-            if !missing.is_empty() {
-                let detail = format!("{} is on and would keep the servers and apps of the cluster apart. Run these lines on this server, then check again.", firewall.name());
-                each[i].push(finding(Level::Bad, "The firewall needs rules for the cluster", detail, missing));
-            }
-        }
-        if network.kind == Kind::Public && !server.facts.wireguard {
-            each[i].push(finding(Level::Warning, "WireGuard was not found", "Without a private network the cluster needs it. Most systems have it in their kernel, but it could not be confirmed here.", vec![]));
-        }
-    }
-
-    for (to, from) in &network.unreachable {
-        let detail = match addresses[*to].of(network.kind) {
-            Some(address) => format!("{} got no answer from {address}. Look at the network and the firewall at your provider.", names(from)),
-            None => "It has no address that the others could use.".to_string(),
-        };
-        each[*to].push(finding(Level::Bad, "The other servers do not reach it", detail, vec![]));
-    }
-    for blocked in &network.blocked {
-        // The lines for its own firewall solve this first.
-        if each[blocked.to].iter().any(|f| f.title == "The firewall needs rules for the cluster") {
-            continue;
-        }
-        let lines = |udp: bool| -> Vec<String> {
-            let kind = |port: &Port| matches!(port, Port::Udp(_)) == udp;
-            blocked.ports.iter().filter(|(port, _)| kind(port)).map(|(port, from)| format!("{port}, from {}", names(from))).collect()
-        };
-        let (tcp, udp) = (lines(false), lines(true));
-        let whose = if network.kind == Kind::Private { "for the private addresses of the other servers" } else { "for the addresses of the other servers" };
-        if !tcp.is_empty() {
-            let detail = format!("Something drops them, most likely the firewall at your provider. Open them there {whose} only, never for everybody.");
-            each[blocked.to].push(finding(Level::Bad, "Ports between the servers are closed", detail, tcp.into_iter().chain(udp).collect()));
-        } else {
-            let detail = format!("Apps on different servers talk through it. It is closed, or the answer was kept back. Make sure that it is open {whose}.");
-            each[blocked.to].push(finding(Level::Warning, "A port could not be confirmed", detail, udp));
-        }
-    }
-
-    let clocks = servers.iter().map(|s| s.facts.ahead);
-    let apart = clocks.clone().fold(f64::MIN, f64::max) - clocks.fold(f64::MAX, f64::min);
-    if apart > CLOCKS_APART {
-        all.push(finding(Level::Bad, "The clocks differ", format!("They are up to {apart:.0} seconds apart. On each server: sudo timedatectl set-ntp true"), vec![]));
-    }
-    if let Some(slowest) = network.slowest_control.filter(|ms| *ms > SLOW_CONTROL) {
-        all.push(finding(Level::Warning, "The control servers are far apart", format!("An answer takes up to {slowest:.0} ms. They agree on every change, so more than 10 ms makes the cluster slow or unstable."), vec![]));
-    }
-    (each, all)
 }
 
 /// etcd needs a majority, so an even number protects no better than one less.

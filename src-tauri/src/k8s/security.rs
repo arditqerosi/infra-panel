@@ -79,9 +79,27 @@ fn is_running(pod: &Pod) -> bool {
     !matches!(pod.status.as_ref().and_then(|s| s.phase.as_deref()), Some("Succeeded" | "Failed"))
 }
 
-fn workloads(inputs: &Inputs, wanted: &dyn Fn(&str) -> bool) -> Vec<Finding> {
+/// An application, by one of its pods: those of one workload are alike.
+struct Running<'a> {
+    kind: String,
+    /// With its namespace.
+    name: String,
+    spec: &'a PodSpec,
+}
+
+impl Running<'_> {
+    fn all_containers(&self) -> impl Iterator<Item = &Container> {
+        self.spec.containers.iter().chain(self.spec.init_containers.iter().flatten())
+    }
+
+    /// Folders of the node that it mounts.
+    fn node_paths(&self) -> impl Iterator<Item = &str> {
+        self.spec.volumes.iter().flatten().filter_map(|v| v.host_path.as_ref()).map(|h| h.path.as_str())
+    }
+}
+
+fn running<'a>(inputs: &'a Inputs, wanted: &dyn Fn(&str) -> bool) -> Vec<Running<'a>> {
     let owners = replicaset_owners(&inputs.replicasets);
-    // The pods of one workload are alike.
     let mut specs: BTreeMap<String, &PodSpec> = BTreeMap::new();
     for pod in inputs.pods.iter().filter(|p| is_running(p)) {
         let namespace = pod.metadata.namespace.as_deref().unwrap_or_default();
@@ -89,92 +107,98 @@ fn workloads(inputs: &Inputs, wanted: &dyn Fn(&str) -> bool) -> Vec<Finding> {
             specs.insert(pod_workload_id(pod, &owners), spec);
         }
     }
-    let (mut node, mut host, mut paths, mut own_node_paths) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new(), false);
-    let (mut root, mut memory, mut ready, mut tags) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
-    for (id, spec) in &specs {
-        let Ok((kind, namespace, name)) = split_id(id) else { continue };
-        let name = format!("{namespace}/{name}");
-        for container in spec.containers.iter().chain(spec.init_containers.iter().flatten()) {
-            if owns_node(container) {
-                node.insert(format!("{name}: {}", container.name));
-            }
-            if let Some(why) = may_be_root(spec, container) {
-                root.insert(format!("{name}: {} ({why})", container.name));
-            }
-            if let Some(image) = container.image.as_deref().filter(|image| unpinned(image)) {
-                tags.insert(format!("{name}: {image}"));
-            }
-        }
-        for container in &spec.containers {
-            if container.resources.as_ref().and_then(|r| r.limits.as_ref()).is_none_or(|l| !l.contains_key("memory")) {
-                memory.insert(format!("{name}: {}", container.name));
-            }
-        }
-        if matches!(kind, "Deployment" | "StatefulSet") && spec.containers.iter().all(|c| c.readiness_probe.is_none()) {
-            ready.insert(name.clone());
-        }
-        let shares: Vec<&str> = [(spec.host_network, "network"), (spec.host_pid, "processes"), (spec.host_ipc, "shared memory")]
-            .into_iter()
-            .filter_map(|(on, what)| (on == Some(true)).then_some(what))
-            .collect();
-        if !shares.is_empty() {
-            host.insert(format!("{name}: {}", shares.join(", ")));
-        }
-        for path in spec.volumes.iter().flatten().filter_map(|v| v.host_path.as_ref()).map(|h| h.path.as_str()) {
-            let trimmed = if path == "/" { path } else { path.trim_end_matches('/') };
-            own_node_paths |= NODE_PATHS.contains(&trimmed) || trimmed.ends_with(".sock");
-            paths.insert(format!("{name}: {path}"));
-        }
-    }
+    let named = specs.iter().filter_map(|(id, spec)| Some((split_id(id).ok()?, *spec)));
+    named.map(|((kind, namespace, name), spec)| Running { kind: kind.to_string(), name: format!("{namespace}/{name}"), spec }).collect()
+}
+
+fn full_power(app: &Running) -> Vec<String> {
+    app.all_containers().filter(|c| owns_node(c)).map(|c| format!("{}: {}", app.name, c.name)).collect()
+}
+
+fn owns_node_path(path: &str) -> bool {
+    let trimmed = if path == "/" { path } else { path.trim_end_matches('/') };
+    NODE_PATHS.contains(&trimmed) || trimmed.ends_with(".sock")
+}
+
+fn shares_node(app: &Running) -> Vec<String> {
+    let shares: Vec<&str> = [(app.spec.host_network, "network"), (app.spec.host_pid, "processes"), (app.spec.host_ipc, "shared memory")]
+        .into_iter()
+        .filter_map(|(on, what)| (on == Some(true)).then_some(what))
+        .collect();
+    if shares.is_empty() { Vec::new() } else { vec![format!("{}: {}", app.name, shares.join(", "))] }
+}
+
+fn may_run_as_root(app: &Running) -> Vec<String> {
+    app.all_containers().filter_map(|c| Some(format!("{}: {} ({})", app.name, c.name, may_be_root(app.spec, c)?))).collect()
+}
+
+fn no_memory_limit(app: &Running) -> Vec<String> {
+    let limited = |c: &Container| c.resources.as_ref().and_then(|r| r.limits.as_ref()).is_some_and(|l| l.contains_key("memory"));
+    app.spec.containers.iter().filter(|c| !limited(c)).map(|c| format!("{}: {}", app.name, c.name)).collect()
+}
+
+fn no_readiness_check(app: &Running) -> Vec<String> {
+    let lacks = matches!(app.kind.as_str(), "Deployment" | "StatefulSet") && app.spec.containers.iter().all(|c| c.readiness_probe.is_none());
+    if lacks { vec![app.name.clone()] } else { Vec::new() }
+}
+
+fn no_fixed_version(app: &Running) -> Vec<String> {
+    app.all_containers().filter_map(|c| c.image.as_deref()).filter(|image| unpinned(image)).map(|image| format!("{}: {image}", app.name)).collect()
+}
+
+fn workloads(inputs: &Inputs, wanted: &dyn Fn(&str) -> bool) -> Vec<Finding> {
+    let apps = running(inputs, wanted);
+    let every = |check: fn(&Running) -> Vec<String>| -> BTreeSet<String> { apps.iter().flat_map(check).collect() };
+    let own_node_paths = apps.iter().flat_map(Running::node_paths).any(owns_node_path);
     vec![
         listed(
             Level::Bad,
             "Containers with full power over their node",
             "Privileged, or with a right that comes to the same. Whoever breaks into one has the node and everything on it.",
             "No application runs privileged.",
-            node,
+            every(full_power),
         ),
         listed(
             if own_node_paths { Level::Bad } else { Level::Warning },
             "Folders of the node inside containers",
             "A hostPath volume reaches out of the container. A socket or a system folder is as good as the whole node.",
             "No application mounts a folder of the node.",
-            paths,
+            every(|w| w.node_paths().map(|path| format!("{}: {path}", w.name)).collect()),
         ),
         listed(
             Level::Warning,
             "Containers that share the node's network or processes",
             "They pass by the network policies and see what others on the node do.",
             "Every application keeps to its own network and processes.",
-            host,
+            every(shares_node),
         ),
         listed(
             Level::Warning,
             "Containers that run as root, or may",
             "Set runAsNonRoot: true, or a runAsUser above 0. Without either the image decides.",
             "No application runs as root.",
-            root,
+            every(may_run_as_root),
         ),
         listed(
             Level::Warning,
             "Containers without a memory limit",
             "One leak can take the memory of the whole node, and others are stopped for it.",
             "Every container has a memory limit.",
-            memory,
+            every(no_memory_limit),
         ),
         listed(
             Level::Warning,
             "Workloads without a readiness check",
             "A new version gets visitors before it can answer, and a broken one counts as rolled out.",
             "Every workload says when it is ready.",
-            ready,
+            every(no_readiness_check),
         ),
         listed(
             Level::Warning,
             "Images without a fixed version",
             "latest or no tag: a restart can bring another version, and a rollback brings back the same one.",
             "Every image names its version.",
-            tags,
+            every(no_fixed_version),
         ),
     ]
 }
