@@ -1,6 +1,6 @@
 # API Commands
 
-All Tauri commands called from frontend via `invoke()`. Every command returns `Result<T, String>`.
+The Tauri commands for servers, projects, deployments and clusters of several servers. The full list is `generate_handler!` in `src-tauri/src/lib.rs`. Every command returns `Result<T, String>`.
 
 ## Server Commands
 
@@ -54,7 +54,37 @@ All Tauri commands called from frontend via `invoke()`. Every command returns `R
 | `run_command` | `server_id: String, command: String, session_id: String` | `()` | Output arrives as `command-output-{session_id}` |
 | `container_history` | `server_id: String, minutes: i64` | `ContainerHistory` | CPU and memory of each container |
 | `disk_forecast` | `server_id: String` | `Option<f64>` | Days until the disk is full |
-| `server_limits`, `set_server_limits` | `server_id: String` (`limits: Limits`) | `Limits` | From how much use to notify |
+| `get_limits`, `set_limits` | `owner: Owner, id: String` (`limits: Limits`) | `Limits`, `()` | From how much use of a server or cluster to notify |
+
+## Cluster Server Commands
+
+For clusters of several servers, see [clusters.md](clusters.md). `node` is the name in Kubernetes. `typed` is the name the person typed to confirm.
+
+| Command | Parameters | Returns | Description |
+|---------|-----------|---------|-------------|
+| `check_cluster_servers` | `chosen: Vec<ChosenServer>` | `ClusterCheck` | Can these servers become a cluster? Only reads |
+| `preview_cluster` | `servers: Vec<PlannedServer>, network: Option<Kind>` | `ClusterPreview` | What each server will get |
+| `create_cluster` | `data: NewCluster` | `String` | Start the installation; returns its id |
+| `cluster_setup`, `unfinished_clusters` | `id: String`, — | `Option<ClusterSetup>`, `Vec<ClusterSetup>` | Progress, step by step |
+| `stop_cluster_setup`, `continue_cluster_setup` | `id: String` | `()` | Stop after the current step; go on |
+| `take_back_cluster_setup` | `id: String, typed: String` | `()` | Remove what this installation made |
+| `check_added_servers`, `add_cluster_servers` | `cluster_id: String, chosen: Vec<ChosenServer>` | `ClusterCheck`, `String` | Check more servers, add them |
+| `plan_server_removal` | `cluster_id: String, node: String` | `RemovalPlan` | What moves and which data is lost |
+| `remove_cluster_server` | `cluster_id, node, typed: String, start_empty: bool` | `String` | Empty the server and take it out |
+| `plan_gone_server` | `cluster_id: String, node: String` | `GonePlan` | What a dead server left behind, or why it cannot be given up |
+| `free_gone_server` | `cluster_id, node, typed: String, start_empty: bool` | `Vec<String>` | Let its apps start elsewhere; returns the claims that got an empty volume |
+| `take_back_gone_server` | `cluster_id: String, node: String` | `()` | It came back: use it again |
+| `remove_gone_server` | `cluster_id, node, typed: String` | `String` | Take it out of the cluster |
+| `cluster_way_in` | `cluster_id: String` | `Option<WayIn>` | The server the app goes through now |
+| `check_deploy_server`, `change_deploy_server` | `cluster_id: String, server_id: String` | `Vec<Finding>`, `()` | Can deploys run on this server? Use it |
+| `cluster_outage` | `cluster_id: String` | `Report` | What stops when a server dies |
+| `put_outage_aside` | `cluster_id: String, key: String, reason: Option<String>` | `()` | Put a point aside; without a reason it comes back |
+| `keep_alive_guide` | `cluster_id: String, key: String` | `KeepAlive` | How the data of a workload survives a dead server |
+| `list_state_copies`, `copy_state_now` | `cluster_id: String` | `StateCopies`, `()` | Copies of the cluster's state |
+| `set_state_settings` | `cluster_id: String, settings: Settings` | `()` | When to copy, and where to |
+| `delete_state_copy` | `cluster_id: String, file: String` | `()` | Delete a copy |
+| `plan_state_restore`, `put_state_copy` | `cluster_id: String, file: String` | `RestorePlan`, `()` | The commands for a restore; bring the copy to the server. Neither restores |
+| `prepare_state_server`, `use_state_server` | `cluster_id: String, file: String, server_id: String` | `Prepared`, `()` | Restore onto a new server when all control servers are lost |
 
 ## App Commands
 
@@ -77,6 +107,8 @@ All Tauri commands called from frontend via `invoke()`. Every command returns `R
 PTY output is streamed via Tauri events on channel `pty-output-{server_id}`.
 
 ## Frontend Usage
+
+Components do not do this themselves: they take a service from `src/services/` with `useService()`.
 
 ```typescript
 // Invoke a command

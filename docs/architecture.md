@@ -1,6 +1,6 @@
 # Architecture
 
-Tauri v2 desktop app for managing Docker deployments on remote servers via SSH.
+Tauri v2 desktop app for servers, Docker Compose projects, Kubernetes clusters and DNS. The folders are described in the [README](../README.md#project-layout).
 
 ## Tech Stack
 
@@ -10,69 +10,9 @@ Tauri v2 desktop app for managing Docker deployments on remote servers via SSH.
 | Backend | Rust (Tauri v2) |
 | Database | SQLite (sqlx) |
 | SSH | russh + russh-keys |
+| Kubernetes | kube |
+| Credentials | OS keychain (keyring) |
 | Styling | Tailwind CSS |
-
-## Project Structure
-
-```
-deployment/
-├── src/                          # Frontend (React)
-│   ├── main.tsx                  # React entry point
-│   ├── App.tsx                   # Root component
-│   ├── types/                    # Shared TypeScript types, by topic
-│   ├── routes/
-│   │   └── routes.tsx            # React Router config
-│   ├── layouts/
-│   │   └── MainLayout.tsx        # App shell + navigation
-│   ├── pages/
-│   │   ├── ServersPage.tsx       # Server list
-│   │   ├── AddServerPage.tsx     # Add new server
-│   │   ├── EditServerPage.tsx    # Edit server
-│   │   ├── ServerDetailPage.tsx  # Server detail + projects
-│   │   └── EditProjectPage.tsx   # Edit project
-│   └── components/
-│       ├── Button.tsx            # Multi-variant button
-│       ├── Card.tsx              # Glass-style card
-│       ├── Spinner.tsx           # Loading spinner
-│       ├── StatusDot.tsx         # Status indicator
-│       ├── ConfirmModal.tsx      # Confirmation dialog
-│       ├── ServerIcon.tsx        # Server avatar
-│       ├── ServerList.tsx        # Server card list
-│       ├── AddServerForm.tsx     # Server creation form
-│       ├── AddProjectForm.tsx    # Project creation form
-│       ├── ProjectList.tsx       # Project cards with actions
-│       ├── DiscoverProjectsModal.tsx  # Auto-discover compose projects
-│       ├── Terminal.tsx          # Command output terminal
-│       └── InteractiveTerminal.tsx    # Full PTY terminal (xterm.js)
-│
-├── src-tauri/                    # Backend (Rust)
-│   ├── src/
-│   │   ├── main.rs              # Binary entry point
-│   │   ├── lib.rs               # Tauri setup, command registration, state
-│   │   ├── commands/
-│   │   │   ├── mod.rs           # CmdResult type + re-exports
-│   │   │   ├── server.rs        # Server CRUD + SSH commands
-│   │   │   ├── project.rs       # Project CRUD + discovery
-│   │   │   ├── deployment.rs    # Deploy trigger + history
-│   │   │   └── pty.rs           # Interactive terminal session
-│   │   ├── models/
-│   │   │   ├── mod.rs           # Re-exports
-│   │   │   ├── server.rs        # Server, CreateServer, UpdateServer, AuthType
-│   │   │   ├── project.rs       # Project, CreateProject, UpdateProject, DiscoveredProject
-│   │   │   └── deployment.rs    # Deployment, DeploymentStatus
-│   │   ├── db/
-│   │   │   ├── mod.rs           # DB init + migration runner
-│   │   │   ├── servers.rs       # Servers table migration
-│   │   │   ├── projects.rs      # Projects table migration
-│   │   │   └── deployments.rs   # Deployments table migration
-│   │   ├── ssh/
-│   │   │   └── mod.rs           # SSH connections (russh)
-│   │   └── session/
-│   │       └── mod.rs           # Session managers (shell + PTY)
-│   └── Cargo.toml
-│
-└── docs/                         # Documentation
-```
 
 ## Data Flow
 
@@ -89,15 +29,31 @@ deployment/
                                 └──────────────┘
 ```
 
-- **invoke()** — Frontend calls Rust commands. Async, returns `Result<T, String>`.
-- **emit()** — Backend pushes events to frontend (used for PTY terminal output).
-- **State** — Tauri managed state: `DbPool`, `SessionManager`, `PtySessionManager`.
+A cluster is reached with its kubeconfig, directly or through a port that is forwarded over SSH to one of its servers (`cluster/service.rs`). When that server does not answer, the next one is tried.
+
+- **invoke()** — Frontend calls Rust commands, through the services in `src/services/`. Async, returns `Result<T, String>`.
+- **emit()** — Backend pushes events to frontend (terminal output, deploy logs, changes in a cluster).
+- **State** — Tauri managed state, set up in `lib.rs`: the database, SSH sessions, clusters, tunnels and the background watches.
 
 ## Authentication
 
 Two SSH auth methods supported:
 
-- **SSH Key** — Private key (including ed25519) with optional passphrase. Key is decrypted with passphrase, then stored as PKCS8 PEM in SQLite.
-- **Password** — Stored as bytes in SQLite.
+- **SSH Key** — Private key (including ed25519) with optional passphrase. It is decrypted once and stored as PKCS8 PEM.
+- **Password**
 
-Credentials are stored in the `ssh_key_encrypted` and `password_encrypted` columns. The `#[serde(skip_serializing)]` attribute prevents them from being sent to the frontend.
+Both are kept in the OS keychain (`src-tauri/src/secrets.rs`), like tokens and kubeconfigs, and never in SQLite. The columns `ssh_key_encrypted` and `password_encrypted` are left from older versions: their values are moved to the keychain at the start, and the columns are emptied. They are never sent to the frontend.
+
+## Several-server clusters
+
+[clusters.md](clusters.md) says what the app does. The code:
+
+| Folder in `src-tauri/src/` | Task |
+|-------|-----------|
+| `cluster/setup/` | Check servers, create a cluster, add and remove servers. Each step is saved in `cluster_setups`, so it can go on after a stop |
+| `cluster/gone/` | Give up a server that died |
+| `cluster/access.rs` | The server that deploys run on, and changing it |
+| `cluster/keep_alive/`, `cluster/new_copies.rs` | The guide for a database, and new copies after a server left |
+| `k8s/outage/` | "If a server dies": `facts` reads, `judge` runs the list of `checks`, `lines` writes the YAML |
+| `k8s/copying.rs` | Databases and volumes with copies on several servers |
+| `backup/state/` | Copies of a cluster's state, and the restore |

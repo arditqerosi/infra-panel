@@ -224,9 +224,17 @@ kubectl apply -f deploy/panel-rbac.yaml
 kubectl -n infra-panel create token infra-panel --duration=720h
 ```
 
-Put the token in a kubeconfig and select that kubeconfig in the app. For a read-only setup, remove the `infra-panel-operate` ClusterRole and its binding from the file before applying it. Six optional roles, `infra-panel-secrets-reader`, `infra-panel-helm-reader`, `infra-panel-roles-reader`, `infra-panel-nodes`, `infra-panel-yaml-editor` and `infra-panel-configmap-editor`, are created but not granted: read their comments before binding them.
+Put the token in a kubeconfig and select that kubeconfig in the app. For a read-only setup, remove the `infra-panel-operate` ClusterRole and its binding from the file before applying it. Seven optional roles, `infra-panel-secrets-reader`, `infra-panel-helm-reader`, `infra-panel-roles-reader`, `infra-panel-nodes`, `infra-panel-gone-servers`, `infra-panel-yaml-editor` and `infra-panel-configmap-editor`, are created but not granted: read their comments before binding them.
 
 After an update of the app, apply the file again: the read role grows with the screens.
+
+## Creating a cluster
+
+**Clusters → Create cluster** makes a k3s cluster from servers you saved: 1, 3 or 5 control servers, and any number of workers. The servers need Debian or Ubuntu and root (or `sudo` without a password). The app checks them first, shows everything it will do, and changes nothing before you confirm.
+
+What it does not do: rent servers, update k3s, install on other systems, or replace a dead server by itself. It was tested on virtual machines, not yet at a real provider.
+
+[docs/clusters.md](docs/clusters.md) has the ports, what happens when a server dies, how to restore a cluster, and how a database survives.
 
 ## Stack profile
 

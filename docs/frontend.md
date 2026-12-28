@@ -4,73 +4,40 @@ React + TypeScript SPA served by Tauri's webview.
 
 ## Routes
 
-| Path | Page | Description |
-|------|------|-------------|
-| `/` | → `/servers` | Redirect to servers |
-| `/servers` | ServersPage | List all servers |
-| `/servers/add` | AddServerPage | Add new server form |
-| `/servers/:id` | ServerDetailPage | Server detail, projects, terminal |
-| `/servers/:id/edit` | EditServerPage | Edit server form |
-| `/servers/:id/projects/:projectId/edit` | EditProjectPage | Edit project form |
+`src/routes/routes.tsx` is the list.
 
-## Pages
+| Path | Description |
+|------|-------------|
+| `/servers`, `/servers/add`, `/servers/:id`, `/servers/:id/edit` | Servers. The page of one server has its projects, terminal, files, cron jobs, images, security and history |
+| `/servers/:id/projects/:projectId/edit` | Edit a project |
+| `/clusters`, `/clusters/add`, `/clusters/:id/edit` | Clusters, and connecting one |
+| `/clusters/create`, `/clusters/setup/:id` | Create a cluster, and its progress |
+| `/clusters/:id/…` | One cluster. Its tabs: overview, `workloads`, `metrics`, `volumes`, `alerts`, `outage`, `security`, `deploy`, `tunnels`, `config`, `data`, `terminal`, `audit` |
+| `/dns`, `/dns/:domain` | Domains and records |
+| `/git`, `/websites`, `/expiry`, `/settings` | Git accounts, watched websites, expiry dates, settings |
 
-### ServersPage
-Lists all servers as cards. Each card shows name, host, port. Click navigates to detail. "Add Server" button at top.
+## Folders
 
-### AddServerPage
-Form with: name, host, port, username, auth type toggle (SSH Key / Password), key textarea with optional passphrase, or password field.
+- `pages/` has one file per route. Parts of a page are in a folder next to it, such as `pages/cluster/outage/`.
+- `components/` has what several pages use.
+- `services/` has one class per topic for the backend calls. A component gets it with `useService()`. Only `di/backend.ts` calls Tauri, so a test can put something else in its place.
+- `types/` mirrors the Rust models, by topic.
 
-### ServerDetailPage
-- Server info header with edit/delete/test connection buttons
-- Interactive terminal (xterm.js PTY)
-- Projects section: list, add form, discover modal
-- Each project card has Deploy, Edit, Delete buttons
+## One source for each piece
 
-### EditServerPage
-Pre-filled form. Credentials fields show "leave empty to keep current" placeholder.
+| Piece | Component |
+|-------|-----------|
+| Form, label, input, choice | `Form`, `FieldLabel`, `TextField`, `Select` |
+| Button | `Button`, with its variants and sizes |
+| Message, loading, dialog | `Notice`, `Loading`, `ConfirmModal` |
+| Commands to copy | `CommandBlock` |
+| Fields of a server or project | `ServerFields`, `ProjectFields`, for adding and editing |
 
-### EditProjectPage
-Pre-filled form with: name, deploy path, repo URL (optional), branch (shown when repo linked), compose file, pre/post deploy commands.
-
-## Components
-
-### UI Primitives
-- **Button** — Variants: primary, secondary, ghost, danger. Props: size, loading, active, icon.
-- **Card** — Glass-morphism card with optional className.
-- **Spinner** — Loading spinner with size prop (sm, md, lg).
-- **StatusDot** — Color dot for status indication.
-- **ConfirmModal** — Modal dialog with confirm/cancel. Supports danger variant.
-- **ServerIcon** — Gradient avatar for server cards.
-
-### Domain Components
-- **ServerList** — Renders server cards with click navigation.
-- **AddServerForm** — Server creation form with auth type switching.
-- **AddProjectForm** — Project creation form. Accepts `initialData` for pre-filling from discovery.
-- **ProjectList** — Project cards with Deploy, Edit, Delete actions.
-- **DiscoverProjectsModal** — Scans server for compose projects. Shows found projects with Import button.
-- **Terminal** — Read-only command output display.
-- **InteractiveTerminal** — Full xterm.js terminal. Connects via PTY commands. Supports resize, Ctrl+C, Ctrl+L.
-
-## Types
-
-All TypeScript types in `src/types/` mirror Rust models:
-
-```typescript
-type AuthType = "key" | "password"
-interface Server { id, name, host, port, username, auth_type, created_at }
-interface CreateServer { name, host, port?, username, auth_type, ssh_private_key?, key_passphrase?, password? }
-interface Project { id, server_id, name, repo_url?, branch, deploy_path, compose_file, pre_deploy?, post_deploy?, auto_deploy, discovered, created_at }
-interface CreateProject { server_id, name, repo_url?, branch?, deploy_path, compose_file?, pre_deploy?, post_deploy? }
-interface UpdateProject { id, name, repo_url?, branch?, deploy_path, compose_file?, pre_deploy?, post_deploy? }
-interface DiscoveredProject { name, deploy_path, compose_file, services[] }
-interface Deployment { id, project_id, status, commit_hash?, log?, started_at, finished_at? }
-```
+ESLint refuses a raw `<form>`, `<label>`, `<button>` and `<input>`.
 
 ## Conventions
 
 - Path alias `@/` maps to `src/`
 - Components exported via barrel `index.ts`
 - Pages exported via barrel `index.ts`
-- Glass-morphism styling with `glass-input` CSS class
-- Dark mode support throughout
+- Every screen works in light and dark

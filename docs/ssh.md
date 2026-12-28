@@ -72,4 +72,4 @@ Supported private key formats (via `russh-keys`):
 
 ## Server Key Verification
 
-Currently accepts all server host keys (`check_server_key` returns `true`). No known_hosts verification.
+Trust on first use, in `ssh/known_hosts.rs`: the app saves the fingerprint of a server's key in `known_hosts` in the app data directory when it first connects, and refuses a different key later. Removing a server from the app forgets its key. Nobody checks the key of the very first connection, so make that one from a network you trust.

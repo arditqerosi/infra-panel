@@ -14,8 +14,9 @@ SSH connection configuration for a remote server.
 | `port` | INTEGER | Yes | SSH port (default: 22) |
 | `username` | TEXT | Yes | SSH username |
 | `auth_type` | TEXT | Yes | `"key"` or `"password"` |
-| `ssh_key_encrypted` | BLOB | If key auth | Private key stored as PKCS8 PEM bytes |
-| `password_encrypted` | BLOB | If password auth | Password stored as bytes |
+| `ssh_key_encrypted`, `password_encrypted` | BLOB | No | From older versions, now empty. Credentials are in the OS keychain |
+| `monitored` | INTEGER | Yes | Watched in the background (default: 1) |
+| `jump_server_id` | TEXT | No | The server this one is reached through |
 | `created_at` | TEXT | Yes | ISO 8601 timestamp |
 
 ### DTOs
@@ -34,7 +35,7 @@ SSH connection configuration for a remote server.
 1. User provides SSH key (any format: OpenSSH, PEM) with optional passphrase
 2. Backend decodes key with `russh_keys::decode_secret_key(key, passphrase)`
 3. Key is re-encoded as PKCS8 PEM via `russh_keys::encode_pkcs8_pem()`
-4. Stored as bytes in `ssh_key_encrypted` column
+4. Stored in the OS keychain (`secrets.rs`), under `server:<id>:key`
 5. On connect, key is read and used directly (no passphrase needed)
 
 ---
@@ -58,17 +59,21 @@ Deployment configuration tied to a server.
 | `post_deploy` | TEXT | No | Command to run after deploy |
 | `auto_deploy` | INTEGER | Yes | Auto-deploy enabled (default: 0) |
 | `discovered` | INTEGER | Yes | Was auto-discovered (default: 0) |
+| `environment` | TEXT | No | `staging`, `production` … |
+| `backup_before_deploy` | INTEGER | Yes | Back up the databases before each deploy (default: 0) |
+| `backup_schedule`, `backup_hour`, `backup_copy_to` | | No | `daily` or `weekly`, the hour, and where copies go: `local` or a server's id |
+| `deployed_by` | TEXT | Yes | `"app"` or `"ci"` |
+| `only_when_ci_passed` | INTEGER | Yes | Only deploy a commit whose CI passed (default: 0) |
 | `created_at` | TEXT | Yes | ISO 8601 timestamp |
 
 ### DTOs
 
 **CreateProject** — New project:
 - `server_id`, `name`, `deploy_path` (required)
-- `repo_url`, `branch`, `compose_file`, `pre_deploy`, `post_deploy` (optional)
+- `repo_url`, `branch`, `compose_file`, `pre_deploy`, `post_deploy`, `environment` (optional)
 
 **UpdateProject** — Edit project:
-- `id`, `name`, `deploy_path` (required)
-- `repo_url`, `branch`, `compose_file`, `pre_deploy`, `post_deploy` (optional)
+- The fields of CreateProject without `server_id`, plus `id`, `auto_deploy`, `deployed_by`, `only_when_ci_passed` and the backup fields
 
 **DiscoveredProject** — Returned from server scan:
 - `name` — Directory name
@@ -101,7 +106,7 @@ Record of a deploy execution.
 | `id` | TEXT (UUID) | PK | Unique identifier |
 | `project_id` | TEXT | FK → projects | Parent project |
 | `status` | TEXT | Yes | `"pending"`, `"running"`, `"success"`, or `"failed"` |
-| `commit_hash` | TEXT | No | Git commit hash (not yet implemented) |
+| `commit_hash` | TEXT | No | Git commit hash |
 | `log` | TEXT | No | Full command output |
 | `started_at` | TEXT | Yes | ISO 8601 timestamp |
 | `finished_at` | TEXT | No | ISO 8601 timestamp |

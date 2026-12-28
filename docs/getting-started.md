@@ -2,9 +2,9 @@
 
 ## Prerequisites
 
-- [Node.js](https://nodejs.org/) (v18+)
+- [Node.js](https://nodejs.org/) (LTS)
 - [Rust](https://rustup.rs/) (stable)
-- Tauri CLI: `npm install -g @tauri-apps/cli`
+- The [Tauri v2 system dependencies](https://v2.tauri.app/start/prerequisites/) for your OS
 
 ## Development
 
@@ -72,3 +72,7 @@ SQLite database auto-created on first launch:
 2. Click "Deploy" on a project card
 3. App runs the deploy pipeline via SSH (see [Deploy Pipeline](deploy-pipeline.md))
 4. Result shown as success or failure with logs
+
+## Clusters
+
+To connect a cluster you have, see [Connecting a cluster](../README.md#connecting-a-cluster). To make one from your servers, see [Clusters of several servers](clusters.md).
