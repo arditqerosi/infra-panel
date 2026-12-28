@@ -306,3 +306,23 @@ async fn live_19_local_steps_use_this_clusters_context() {
     executor.stream(command, |chunk| seen.push_str(&chunk)).await.unwrap();
     assert_eq!(seen.trim(), cluster.context.unwrap());
 }
+
+/// Needs only a server to sign in to: PANEL_TEST_DOCKER_SSH_PORT, _KEY and _USER.
+#[tokio::test]
+#[ignore]
+async fn live_49_steps_on_a_server_use_the_clusters_kubeconfig() {
+    let pool = pool().await;
+    let Some(server) = docker_server(&pool).await else { return };
+    let mut cluster = cluster();
+    cluster.access_kind = crate::cluster::model::ACCESS_SSH_TUNNEL.to_string();
+    cluster.server_id = Some(server.id);
+    let command = "printf %s \"${KUBECONFIG:-default}\"";
+    for (path, expected) in [(Some("/root/my cluster.yaml"), "/root/my cluster.yaml"), (None, "default")] {
+        cluster.remote_kubeconfig_path = path.map(Into::into);
+        let executor = crate::pipeline::executor::Executor::for_cluster(&pool, &cluster).await.unwrap();
+        assert_eq!(executor.run(command).await.unwrap().stdout, expected);
+        let mut seen = String::new();
+        executor.stream(command, |chunk| seen.push_str(&chunk)).await.unwrap();
+        assert_eq!(seen, expected);
+    }
+}

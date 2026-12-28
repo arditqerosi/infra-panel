@@ -32,7 +32,7 @@ fn remote_paths_keep_home_expandable() {
         monitored: false,
         jump_server_id: None,
         created_at: String::new(),
-    }));
+    }), None);
     assert_eq!(ssh.path("~/platform"), "\"$HOME\"/'platform'");
     assert_eq!(ssh.path("/srv/my app"), "'/srv/my app'");
     assert_eq!(ssh.describe(), "deploy@h");
@@ -87,4 +87,13 @@ async fn a_cluster_without_a_context_still_uses_its_own_kubeconfig() {
     let pool = sqlx::SqlitePool::connect("sqlite::memory:").await.unwrap();
     let executor = Executor::for_cluster(&pool, &local_cluster("/tmp/other", None)).await.unwrap();
     assert_eq!(executor.run("printf %s \"$KUBECONFIG\"").await.unwrap().stdout, "/tmp/other");
+}
+
+#[test]
+fn remote_commands_get_the_clusters_kubeconfig() {
+    assert_eq!(remote_shell("cd '/srv' && ./deploy.sh", None), "cd '/srv' && ./deploy.sh");
+    assert_eq!(
+        remote_shell("cd '/srv' && ./deploy.sh", Some("/etc/my k3s.yaml")),
+        "export KUBECONFIG='/etc/my k3s.yaml'; cd '/srv' && ./deploy.sh"
+    );
 }

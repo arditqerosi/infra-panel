@@ -12,7 +12,8 @@ use tokio::io::AsyncReadExt;
 use uuid::Uuid;
 
 pub enum Executor {
-    Ssh(Box<Server>),
+    /// The server, and the kubeconfig file on it that the cluster is set up with.
+    Ssh(Box<Server>, Option<String>),
     Local(LocalKubectl),
 }
 
@@ -48,7 +49,8 @@ impl Executor {
     pub async fn for_cluster(pool: &DbPool, cluster: &Cluster) -> Result<Self, String> {
         match (cluster.access_kind.as_str(), cluster.server_id.as_deref()) {
             (ACCESS_SSH_TUNNEL, Some(server_id)) => {
-                Ok(Executor::Ssh(Box::new(server_service::find(pool, server_id).await?)))
+                let kubeconfig = cluster.remote_kubeconfig_path.clone().filter(|p| !p.is_empty());
+                Ok(Executor::Ssh(Box::new(server_service::find(pool, server_id).await?), kubeconfig))
             }
             (ACCESS_SSH_TUNNEL, None) => Err("This cluster has no server".to_string()),
             _ => Ok(Executor::Local(LocalKubectl::for_cluster(cluster)?)),
@@ -61,7 +63,7 @@ impl Executor {
 
     pub fn describe(&self) -> String {
         match self {
-            Executor::Ssh(server) => format!("{}@{}", server.username, server.host),
+            Executor::Ssh(server, _) => format!("{}@{}", server.username, server.host),
             Executor::Local(_) => "this machine".to_string(),
         }
     }
@@ -69,8 +71,8 @@ impl Executor {
     /// A path as the shell must see it: quoted, with a leading `~/` still meaning home.
     pub fn path(&self, path: &str) -> String {
         match (self, path.strip_prefix("~/")) {
-            (Executor::Ssh(_), Some(rest)) => format!("\"$HOME\"/{}", shell_quote(rest)),
-            (Executor::Ssh(_), None) if path == "~" => "\"$HOME\"".to_string(),
+            (Executor::Ssh(..), Some(rest)) => format!("\"$HOME\"/{}", shell_quote(rest)),
+            (Executor::Ssh(..), None) if path == "~" => "\"$HOME\"".to_string(),
             (Executor::Local(_), _) => shell_quote(&expand_home(path).to_string_lossy()),
             _ => shell_quote(path),
         }
@@ -78,9 +80,9 @@ impl Executor {
 
     pub async fn run(&self, command: &str) -> Result<Output, String> {
         match self {
-            Executor::Ssh(server) => {
+            Executor::Ssh(server, kubeconfig) => {
                 let conn = server_service::ssh_connect(server).await?;
-                let output = conn.execute_full(command).await.map_err(|e| e.to_string())?;
+                let output = conn.execute_full(&remote_shell(command, kubeconfig.as_deref())).await.map_err(|e| e.to_string())?;
                 Ok(Output {
                     ok: output.status == 0,
                     stdout: output.stdout,
@@ -107,9 +109,9 @@ impl Executor {
         F: FnMut(String) + Send,
     {
         match self {
-            Executor::Ssh(server) => {
+            Executor::Ssh(server, kubeconfig) => {
                 let conn = server_service::ssh_connect(server).await?;
-                conn.execute_streaming(command, on_chunk)
+                conn.execute_streaming(&remote_shell(command, kubeconfig.as_deref()), on_chunk)
                     .await
                     .map_err(|e| e.to_string())
             }
@@ -139,6 +141,15 @@ impl Executor {
                 }
             }
         }
+    }
+}
+
+/// Points `kubectl` on the server at the cluster's own kubeconfig. Also when the user cannot read
+/// that file: `kubectl` then fails, where its default file could name another cluster.
+fn remote_shell(command: &str, kubeconfig: Option<&str>) -> String {
+    match kubeconfig {
+        Some(path) => format!("export KUBECONFIG={}; {command}", shell_quote(path)),
+        None => command.to_string(),
     }
 }
 

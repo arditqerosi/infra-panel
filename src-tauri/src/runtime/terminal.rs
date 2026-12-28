@@ -125,7 +125,7 @@ pub async fn start(
     let executor = Executor::for_cluster(pool, cluster).await?;
     let repo = cluster.repo_path.as_deref().filter(|p| !p.is_empty());
     match &executor {
-        Executor::Ssh(server) => {
+        Executor::Ssh(server, _) => {
             let command = remote_command(
                 repo.map(|repo| executor.path(repo)),
                 cluster.remote_kubeconfig_path.as_deref(),
