@@ -3,7 +3,7 @@ import { useParams, useNavigate } from "react-router-dom";
 import { useService } from "@/di";
 import { ProjectService } from "@/services/project.service";
 import { ServerService } from "@/services/server.service";
-import type { Server } from "@/types";
+import { useCachedList } from "@/lib/cachedList";
 import { Loading } from "@/components/Loading";
 import { PageHeader, Button, Card, TextField } from "@/components";
 import { Form } from "@/components/Form";
@@ -22,12 +22,8 @@ export function EditProjectPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState<ProjectForm>(EMPTY_PROJECT);
-  const [servers, setServers] = useState<Server[]>([]);
+  const { items: servers } = useCachedList(serverService.servers);
   const byCi = form.deployed_by === "ci" && !!form.repo_url;
-
-  useEffect(() => {
-    serverService.listServers().then(setServers).catch(() => {});
-  }, []);
 
   useEffect(() => {
     async function load() {

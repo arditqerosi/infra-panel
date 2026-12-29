@@ -8,7 +8,8 @@ import { Button, Card, ConfirmModal, PageHeader, Select, TextField } from "@/com
 import { FieldLabel } from "@/components/FieldLabel";
 import { fieldHint } from "@/components/TextField";
 import { Notice } from "@/components/infra/bits";
-import type { Cluster, KubeContext, SaveCluster, Server } from "@/types";
+import { useCachedList } from "@/lib/cachedList";
+import type { Cluster, KubeContext, SaveCluster } from "@/types";
 
 const EMPTY: SaveCluster = {
   name: "",
@@ -29,14 +30,13 @@ export function ClusterFormPage() {
   const [owner, setOwner] = useState<Cluster | null>(null);
   const [contexts, setContexts] = useState<KubeContext[]>([]);
   const [contextsError, setContextsError] = useState<string | null>(null);
-  const [servers, setServers] = useState<Server[]>([]);
+  const { items: servers } = useCachedList(serverService.servers);
   const [keychain, setKeychain] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   useEffect(() => {
-    serverService.listServers().then(setServers).catch(() => {});
     clusterService.secretStoreAvailable().then(setKeychain).catch(() => setKeychain(false));
     if (id) {
       clusterService

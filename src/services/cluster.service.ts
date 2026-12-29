@@ -1,4 +1,5 @@
 import { IBackend, Injectable } from "@/di";
+import { CachedList } from "@/lib/cachedList";
 import type { ActionOutput, ChosenServer, Cluster, ClusterCheck, ClusterHealth, ClusterHistory, ClusterPreview, ClusterSetup, ClusterStatus, ImageScan, KeepAlive, KubeContext, LoadedProfile, LogHits, MetricsSnapshot, NewClusterRequest, OutageReport, RemovalPlan, SaveCluster, SecurityFinding, Snapshot, WayIn } from "@/types";
 
 /** Saved clusters, what they report and how safe they are. */
@@ -6,10 +7,11 @@ import type { ActionOutput, ChosenServer, Cluster, ClusterCheck, ClusterHealth, 
 export class ClusterService {
   constructor(private readonly backend: IBackend) {}
 
-  readonly listClusters = () => this.backend.call<Cluster[]>("list_clusters");
+  /** Clusters and their projects. */
+  readonly clusters = new CachedList(() => this.backend.call<Cluster[]>("list_clusters"));
   readonly getCluster = (id: string) => this.backend.call<Cluster>("get_cluster", { id });
-  readonly saveCluster = (data: SaveCluster) => this.backend.call<Cluster>("save_cluster", { data });
-  readonly deleteCluster = (id: string) => this.backend.call<void>("delete_cluster", { id });
+  readonly saveCluster = (data: SaveCluster) => this.clusters.reloadAfter(this.backend.call<Cluster>("save_cluster", { data }));
+  readonly deleteCluster = (id: string) => this.clusters.reloadAfter(this.backend.call<void>("delete_cluster", { id }));
   readonly disconnectCluster = (id: string) => this.backend.call<void>("disconnect_cluster", { id });
   readonly testCluster = (id: string) => this.backend.call<ClusterStatus>("test_cluster", { id });
   /** Only looks at the servers a new cluster would be made of. */
@@ -44,7 +46,8 @@ export class ClusterService {
   /** Whether deploys would work from this server. Empty without a repository. */
   readonly checkDeployServer = (clusterId: string, serverId: string) =>
     this.backend.call<SecurityFinding[]>("check_deploy_server", { clusterId, serverId });
-  readonly changeDeployServer = (clusterId: string, serverId: string) => this.backend.call<void>("change_deploy_server", { clusterId, serverId });
+  readonly changeDeployServer = (clusterId: string, serverId: string) =>
+    this.clusters.reloadAfter(this.backend.call<void>("change_deploy_server", { clusterId, serverId }));
   readonly watchCluster = (clusterId: string) => this.backend.call<Snapshot>("watch_cluster", { clusterId });
   readonly clusterMetrics = (clusterId: string) =>
     this.backend.call<MetricsSnapshot | null>("cluster_metrics", { clusterId });
@@ -55,7 +58,7 @@ export class ClusterService {
   readonly clusterTerminalStart = (clusterId: string, sessionId: string, cols: number, rows: number) =>
     this.backend.call<void>("cluster_terminal_start", { clusterId, sessionId, cols, rows });
   readonly setClusterMonitored = (clusterId: string, monitored: boolean) =>
-    this.backend.call<void>("set_cluster_monitored", { clusterId, monitored });
+    this.clusters.reloadAfter(this.backend.call<void>("set_cluster_monitored", { clusterId, monitored }));
   readonly clusterHealth = (clusterId: string) => this.backend.call<ClusterHealth>("cluster_health", { clusterId });
   readonly clusterSecurity = (clusterId: string) => this.backend.call<SecurityFinding[]>("cluster_security", { clusterId });
   /** What stops when one server dies. */

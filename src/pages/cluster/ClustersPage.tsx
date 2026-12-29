@@ -9,6 +9,7 @@ import { EnvironmentTag, Notice, ReadOnlyTag, StatusBadge } from "@/components/i
 import { ClusterHealthSummary, isDegraded } from "@/pages/cluster/ClusterHealthSummary";
 import { OutageLine } from "@/pages/cluster/outage/OutageLine";
 import { serious } from "@/pages/cluster/outage/serious";
+import { useCachedList } from "@/lib/cachedList";
 import { withProjects, worstStatus } from "@/lib/clusterProjects";
 import type { Cluster, ClusterHealth, ClusterSetup, ClusterStatus, OutageReport } from "@/types";
 
@@ -19,7 +20,7 @@ const RECHECK_EVERY = 30_000;
 export function ClustersPage() {
   const clusterService = useService(ClusterService);
   const navigate = useNavigate();
-  const [clusters, setClusters] = useState<Cluster[] | null>(null);
+  const { items: clusters, loaded, error: loadError } = useCachedList(clusterService.clusters);
   /** Clusters that are being created, or stopped on the way. */
   const [unfinished, setUnfinished] = useState<ClusterSetup[]>([]);
   const [tests, setTests] = useState<Record<string, Test>>({});
@@ -64,19 +65,15 @@ export function ClustersPage() {
   }
 
   useEffect(() => {
-    clusterService
-      .listClusters()
-      .then((list) => {
-        setClusters(list);
-        checkAll(list);
-      })
-      .catch((e) => setError(String(e)));
+    if (loaded) checkAll(clusters);
+  }, [clusters, loaded]);
+
+  useEffect(() => {
     clusterService.unfinishedClusters().then(setUnfinished).catch((e) => setError(String(e)));
   }, []);
 
   // No watch runs for a cluster that was not opened, so the cards ask on a timer.
   useEffect(() => {
-    if (!clusters) return;
     const recheck = () => {
       if (!document.hidden && running.current === 0) refresh(clusters);
     };
@@ -99,8 +96,8 @@ export function ClustersPage() {
   }
 
   if (error) return <Notice kind="error">{error}</Notice>;
-  if (!clusters) {
-    return <Loading />;
+  if (!loaded) {
+    return loadError ? <Notice kind="error">{loadError}</Notice> : <Loading />;
   }
 
   const isWeak = ({ id }: Cluster) => outages[id] !== undefined && (outages[id].only_server !== null || serious(outages[id]) > 0);

@@ -2,12 +2,12 @@ import { ReactNode, useCallback, useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { IBackend, useService } from "@/di";
 import { ClusterService } from "@/services/cluster.service";
+import { ServerService } from "@/services/server.service";
 import { Button } from "@/components/Button";
 import { CommandPalette } from "@/components/CommandPalette";
 import { Notifications } from "@/components/Notifications";
 import { Sidebar } from "@/layouts/Sidebar";
-import { onInventoryChanged } from "@/lib/inventory";
-import type { Cluster } from "@/types";
+import { useCachedList } from "@/lib/cachedList";
 
 interface Props {
   child: ReactNode;
@@ -16,9 +16,10 @@ interface Props {
 export function MainLayout({ child }: Props) {
   const backend = useService(IBackend);
   const clusterService = useService(ClusterService);
+  const serverService = useService(ServerService);
   const { pathname } = useLocation();
   const navigate = useNavigate();
-  const [clusters, setClusters] = useState<Cluster[]>([]);
+  const { items: clusters } = useCachedList(clusterService.clusters);
   const [searching, setSearching] = useState(false);
   /** The sidebar on a narrow window, where it slides over the page. */
   const [menu, setMenu] = useState(false);
@@ -37,9 +38,9 @@ export function MainLayout({ child }: Props) {
 
   useEffect(() => {
     setMenu(false);
-    const load = () => clusterService.listClusters().then(setClusters).catch(() => {});
-    load();
-    return onInventoryChanged(load);
+    // Writes reload the lists themselves. This finds what the backend changed on its own.
+    serverService.servers.reload();
+    clusterService.clusters.reload();
   }, [pathname]);
 
   useEffect(() => {

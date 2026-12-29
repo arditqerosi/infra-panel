@@ -6,7 +6,6 @@ import { Form } from "@/components/Form";
 import { Button, Card, PageHeader, TextField } from "@/components";
 import { Modal } from "@/components/infra/Modal";
 import { AppLockSettings } from "@/components/AppLockSettings";
-import { inventoryChanged } from "@/lib/inventory";
 import { useStore } from "@/lib/store";
 import type { ImportResult } from "@/types";
 
@@ -55,7 +54,6 @@ export function SettingsPage() {
     run(kind, "Not imported", async () => {
       const result = await appService.importSettings(secret);
       if (!result) return;
-      inventoryChanged();
       showImport(result);
     });
   }

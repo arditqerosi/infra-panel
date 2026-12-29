@@ -10,7 +10,8 @@ import { CheckStep } from "@/pages/vpn/gateway/CheckStep";
 import { ConfirmStep } from "@/pages/vpn/gateway/ConfirmStep";
 import { InstallStep } from "@/pages/vpn/gateway/InstallStep";
 import { ServerStep } from "@/pages/vpn/gateway/ServerStep";
-import type { GatewayCheck, Server, WantedGateway } from "@/types";
+import { useCachedList } from "@/lib/cachedList";
+import type { GatewayCheck, VpnGateway, WantedGateway } from "@/types";
 
 type Step = "server" | "check" | "confirm" | "install";
 
@@ -20,7 +21,10 @@ export function GatewayWizard() {
   const vpnService = useService(VpnService);
   const navigate = useNavigate();
   const [params] = useSearchParams();
-  const [servers, setServers] = useState<Server[] | null>(null);
+  const { items: saved, loaded, error: loadError } = useCachedList(serverService.servers);
+  const [gateways, setGateways] = useState<VpnGateway[] | null>(null);
+  const servers = loaded && gateways ? saved.filter(({ id }) => !gateways.some(({ server_id }) => server_id === id)) : null;
+  const ready = servers !== null;
   const [error, setError] = useState<string | null>(null);
   const [step, setStep] = useState<Step>("server");
   const [wanted, setWanted] = useState<WantedGateway>({ server_id: "", endpoint: "", port: 1194, subnet: "", routes: [] });
@@ -28,18 +32,16 @@ export function GatewayWizard() {
   const [gatewayId, setGatewayId] = useState("");
 
   useEffect(() => {
-    Promise.all([serverService.listServers(), vpnService.listGateways()])
-      .then(([all, gateways]) => {
-        const free = all.filter(({ id }) => !gateways.some(({ server_id }) => server_id === id));
-        const chosen = free.find(({ id }) => id === params.get("server"));
-        setServers(free);
-        if (chosen) setWanted((before) => ({ ...before, server_id: chosen.id, endpoint: chosen.jump_server_id ? "" : chosen.host }));
-      })
-      .catch((e) => setError(String(e)));
+    vpnService.listGateways().then(setGateways).catch((e) => setError(String(e)));
   }, []);
 
+  useEffect(() => {
+    const chosen = servers?.find(({ id }) => id === params.get("server"));
+    if (chosen) setWanted((before) => ({ ...before, server_id: chosen.id, endpoint: chosen.jump_server_id ? "" : chosen.host }));
+  }, [ready]);
+
   if (error) return <Notice kind="error">{error}</Notice>;
-  if (!servers) return <Loading />;
+  if (!servers) return loadError ? <Notice kind="error">{loadError}</Notice> : <Loading />;
 
   const server = servers.find(({ id }) => id === wanted.server_id);
   const leave = () => navigate(backPath(params.get("back"), "/vpn"));

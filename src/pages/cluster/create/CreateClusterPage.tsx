@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useService } from "@/di";
 import { ServerService } from "@/services/server.service";
 import { Loading } from "@/components/Loading";
@@ -7,7 +7,8 @@ import { CheckStep } from "@/pages/cluster/create/CheckStep";
 import { ConfirmStep } from "@/pages/cluster/create/ConfirmStep";
 import { ServersStep } from "@/pages/cluster/create/ServersStep";
 import { recommendedControls, withRoles } from "@/pages/cluster/create/roles";
-import type { ClusterCheck, Environment, Server } from "@/types";
+import { useCachedList } from "@/lib/cachedList";
+import type { ClusterCheck, Environment } from "@/types";
 
 export interface NewCluster {
   name: string;
@@ -20,19 +21,13 @@ export interface NewCluster {
 
 export function CreateClusterPage() {
   const serverService = useService(ServerService);
-  const [servers, setServers] = useState<Server[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { items: servers, loaded, error } = useCachedList(serverService.servers);
   const [checking, setChecking] = useState(false);
   /** The check that found all servers fit. */
   const [passed, setPassed] = useState<ClusterCheck | null>(null);
   const [cluster, setCluster] = useState<NewCluster>({ name: "", environment: "production", serverIds: [], controls: null });
 
-  useEffect(() => {
-    serverService.listServers().then(setServers).catch((e) => setError(String(e)));
-  }, []);
-
-  if (error) return <Notice kind="error">{error}</Notice>;
-  if (!servers) return <Loading />;
+  if (!loaded) return error ? <Notice kind="error">{error}</Notice> : <Loading />;
 
   const count = cluster.serverIds.length;
   const controls = cluster.controls !== null && cluster.controls <= count ? cluster.controls : recommendedControls(count);

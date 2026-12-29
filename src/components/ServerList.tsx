@@ -14,7 +14,6 @@ type ConnectionStatus = "success" | "failed" | "pending" | "unknown";
 
 interface Props {
   servers: Server[];
-  onRefresh: () => void;
   onSelectServer: (server: Server) => void;
   onEditServer?: (server: Server) => void;
 }
@@ -37,7 +36,7 @@ const TrashIcon = (
   </svg>
 );
 
-export function ServerList({ servers, onRefresh, onSelectServer, onEditServer }: Props) {
+export function ServerList({ servers, onSelectServer, onEditServer }: Props) {
   const serverService = useService(ServerService);
   const health = useServerHealth();
   const [testing, setTesting] = useState<string | null>(null);
@@ -81,7 +80,6 @@ export function ServerList({ servers, onRefresh, onSelectServer, onEditServer }:
     setDeleteError(null);
     try {
       await serverService.deleteServer(deleteTarget.id);
-      onRefresh();
     } catch (e) {
       setDeleteError(`${deleteTarget.name} was not deleted: ${e}`);
     } finally {

@@ -5,6 +5,7 @@ import { ClusterService } from "@/services/cluster.service";
 import { Loading } from "@/components/Loading";
 import { Button, Card, PageHeader, Spinner } from "@/components";
 import { EnvironmentTag, Notice, ReadOnlyTag } from "@/components/infra/bits";
+import { useCachedList } from "@/lib/cachedList";
 import { ClusterLive, useClusterLive } from "@/lib/useClusterLive";
 import { OtherWayNotice } from "@/pages/cluster/OtherWayNotice";
 import { StateCard } from "@/pages/cluster/state/StateCard";
@@ -30,7 +31,7 @@ export function ClusterLayout() {
   const navigate = useNavigate();
   // The terminal is most needed when the cluster itself does not answer.
   const onTerminal = useLocation().pathname.endsWith("/terminal");
-  const [clusters, setClusters] = useState<Cluster[]>([]);
+  const { items: clusters, error: loadError } = useCachedList(clusterService.clusters);
   const [profile, setProfile] = useState<LoadedProfile | null>(null);
   const [profileError, setProfileError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -38,10 +39,6 @@ export function ClusterLayout() {
   const cluster = clusters.find((c) => c.id === id);
   const owner = clusters.find((c) => c.id === cluster?.part_of);
   const projects = clusters.filter((c) => c.part_of === id);
-
-  useEffect(() => {
-    clusterService.listClusters().then(setClusters).catch((e) => setError(String(e)));
-  }, []);
 
   useEffect(() => {
     setProfile(null);
@@ -54,16 +51,12 @@ export function ClusterLayout() {
 
   function toggleMonitored() {
     if (!cluster) return;
-    const monitored = !cluster.monitored;
-    clusterService
-      .setClusterMonitored(cluster.id, monitored)
-      .then(() => setClusters((all) => all.map((c) => (c.id === cluster.id ? { ...c, monitored } : c))))
-      .catch((e) => setError(String(e)));
+    clusterService.setClusterMonitored(cluster.id, !cluster.monitored).catch((e) => setError(String(e)));
   }
 
   if (error) return <Notice kind="error">{error}</Notice>;
   if (!cluster) {
-    return <Loading />;
+    return loadError ? <Notice kind="error">{loadError}</Notice> : <Loading />;
   }
 
   return (
@@ -105,10 +98,7 @@ export function ClusterLayout() {
       <OtherWayNotice
         cluster={cluster}
         snapshot={live.snapshot}
-        onChanged={() => {
-          clusterService.listClusters().then(setClusters).catch((e) => setError(String(e)));
-          live.reconnect();
-        }}
+        onChanged={live.reconnect}
       />
       <section className="min-w-0">
         {onTerminal ? (

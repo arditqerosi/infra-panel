@@ -1,36 +1,20 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useService } from "@/di";
 import { ServerService } from "@/services/server.service";
-import { inventoryChanged } from "@/lib/inventory";
-import type { Server } from "@/types";
+import { useCachedList } from "@/lib/cachedList";
 import { RunOnServersModal } from "@/components/RunOnServersModal";
+import { Notice } from "@/components/infra/bits";
 import { ServerList, Button, Card, PageHeader, Spinner } from "@/components";
 
 export function ServersPage() {
   const serverService = useService(ServerService);
   const navigate = useNavigate();
-  const [servers, setServers] = useState<Server[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { items: servers, loaded, error } = useCachedList(serverService.servers);
   const [running, setRunning] = useState(false);
 
-  async function loadServers() {
-    setLoading(true);
-    try {
-      const list = await serverService.listServers();
-      setServers(list);
-    } catch (e) {
-      console.error("Failed to load servers:", e);
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  useEffect(() => {
-    loadServers();
-  }, []);
-
-  if (loading) {
+  if (error && !loaded) return <Notice kind="error">{error}</Notice>;
+  if (!loaded) {
     return (
       <Card className="p-12 text-center">
         <Spinner size="lg" />
@@ -52,10 +36,6 @@ export function ServersPage() {
       {running && <RunOnServersModal servers={servers} onClose={() => setRunning(false)} />}
       <ServerList
         servers={servers}
-        onRefresh={() => {
-          loadServers();
-          inventoryChanged();
-        }}
         onSelectServer={(server) => {
           navigate(`/servers/${server.id}`);
         }}

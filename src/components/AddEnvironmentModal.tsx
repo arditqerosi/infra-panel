@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useService } from "@/di";
 import { ProjectService } from "@/services/project.service";
 import { ServerService } from "@/services/server.service";
@@ -8,7 +8,8 @@ import { Select } from "@/components/Select";
 import { TextField } from "@/components/TextField";
 import { Modal } from "@/components/infra/Modal";
 import { Notice } from "@/components/infra/bits";
-import type { Project, Server } from "@/types";
+import { useCachedList } from "@/lib/cachedList";
+import type { Project } from "@/types";
 
 interface Props {
   project: Project;
@@ -20,7 +21,7 @@ interface Props {
 export function AddEnvironmentModal({ project, onAdded, onClose }: Props) {
   const projectService = useService(ProjectService);
   const serverService = useService(ServerService);
-  const [servers, setServers] = useState<Server[]>([]);
+  const { items: servers, error: loadError } = useCachedList(serverService.servers);
   const [form, setForm] = useState({
     environment: "",
     server_id: project.server_id,
@@ -31,10 +32,6 @@ export function AddEnvironmentModal({ project, onAdded, onClose }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const samePlace = form.server_id === project.server_id && form.deploy_path.trim() === project.deploy_path;
-
-  useEffect(() => {
-    serverService.listServers().then(setServers).catch((e) => setError(String(e)));
-  }, []);
 
   async function add() {
     setBusy(true);
@@ -88,7 +85,7 @@ export function AddEnvironmentModal({ project, onAdded, onClose }: Props) {
           onChange={(compose_file) => setForm({ ...form, compose_file })}
           required
         />
-        {error && <Notice kind="error">{error}</Notice>}
+        {(error ?? loadError) && <Notice kind="error">{error ?? loadError}</Notice>}
         <Button type="submit" loading={busy} disabled={samePlace}>
           Add environment
         </Button>

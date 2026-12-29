@@ -1,4 +1,4 @@
-import { ReactNode, useEffect, useState } from "react";
+import { ReactNode, useEffect } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import { useService } from "@/di";
 import { AppService } from "@/services/app.service";
@@ -6,12 +6,12 @@ import { ServerService } from "@/services/server.service";
 import { Button } from "@/components/Button";
 import { Icon, IconTile, type Kind } from "@/components/Icon";
 import { Logo } from "@/components/Logo";
+import { useCachedList } from "@/lib/cachedList";
 import { withProjects } from "@/lib/clusterProjects";
-import { onInventoryChanged } from "@/lib/inventory";
 import { isMac } from "@/lib/platform";
 import { CLUSTER_TABS } from "@/pages/cluster/tabs";
 import { useStore } from "@/lib/store";
-import type { Cluster, Server } from "@/types";
+import type { Cluster } from "@/types";
 
 const UPDATE_CHECK_EVERY = 6 * 60 * 60 * 1000;
 
@@ -88,8 +88,7 @@ interface Props {
 export function Sidebar({ clusters, dark, onToggleTheme, onSearch }: Props) {
   const appService = useService(AppService);
   const serverService = useService(ServerService);
-  const { pathname } = useLocation();
-  const [servers, setServers] = useState<Server[]>([]);
+  const { items: servers } = useCachedList(serverService.servers);
   const { found: update } = useStore(appService.updates);
 
   useEffect(() => {
@@ -99,12 +98,6 @@ export function Sidebar({ clusters, dark, onToggleTheme, onSearch }: Props) {
     const timer = setInterval(check, UPDATE_CHECK_EVERY);
     return () => clearInterval(timer);
   }, []);
-
-  useEffect(() => {
-    const load = () => serverService.listServers().then(setServers).catch(() => {});
-    load();
-    return onInventoryChanged(load);
-  }, [pathname]);
 
   return (
     <div className="flex min-h-full flex-col gap-4 px-2 py-4">

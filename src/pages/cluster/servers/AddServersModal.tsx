@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useService } from "@/di";
 import { ClusterService } from "@/services/cluster.service";
@@ -10,27 +10,21 @@ import { CheckResult, CopyLines } from "@/components/infra/CheckResult";
 import { Modal } from "@/components/infra/Modal";
 import { Notice, SectionTitle, td, th } from "@/components/infra/bits";
 import { controlsToAdd, recommendedToAdd, survives, withRoles } from "@/pages/cluster/create/roles";
-import type { ClusterCheck, ClusterSetup, Server } from "@/types";
+import { useCachedList } from "@/lib/cachedList";
+import type { ClusterCheck, ClusterSetup } from "@/types";
 
 /** Adds saved servers to a cluster this app made. */
 export function AddServersModal({ setup, onClose }: { setup: ClusterSetup; onClose: () => void }) {
   const clusterService = useService(ClusterService);
   const serverService = useService(ServerService);
   const navigate = useNavigate();
-  const [servers, setServers] = useState<Server[]>([]);
+  const { items: saved, error: loadError } = useCachedList(serverService.servers);
+  const servers = saved.filter(({ id }) => !setup.nodes.some(({ server_id }) => server_id === id));
   const [ids, setIds] = useState<string[]>([]);
   const [wanted, setWanted] = useState<number | null>(null);
   const [check, setCheck] = useState<ClusterCheck | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    const members = setup.nodes.map(({ server_id }) => server_id);
-    serverService
-      .listServers()
-      .then((all) => setServers(all.filter(({ id }) => !members.includes(id))))
-      .catch((e) => setError(String(e)));
-  }, [setup]);
 
   const now = setup.nodes.filter(({ role }) => role === "control").length;
   const possible = controlsToAdd(now, ids.length);
@@ -53,7 +47,7 @@ export function AddServersModal({ setup, onClose }: { setup: ClusterSetup; onClo
   return (
     <Modal title={`Add servers to ${setup.name}`} onClose={onClose} wide>
       <div className="flex flex-col gap-6">
-        {error && <Notice kind="error">{error}</Notice>}
+        {(error ?? loadError) && <Notice kind="error">{error ?? loadError}</Notice>}
         <section>
           <SectionTitle>Servers</SectionTitle>
           <div className="flex flex-wrap gap-2">

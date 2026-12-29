@@ -8,7 +8,6 @@ import { Form } from "@/components/Form";
 import { Loading } from "@/components/Loading";
 import { Modal } from "@/components/infra/Modal";
 import { EnvironmentTag, Notice, SectionTitle, td, th } from "@/components/infra/bits";
-import { inventoryChanged } from "@/lib/inventory";
 import { CreateSteps } from "@/pages/cluster/create/CreateSteps";
 import type { ClusterSetup, SetupNode } from "@/types";
 
@@ -92,7 +91,7 @@ export function ClusterSetupPage() {
     const end = backend.listen<string>("cluster-setup-ended", ({ payload }) => {
       if (payload !== id) return;
       setStopping(false);
-      inventoryChanged();
+      clusterService.clusters.reload();
       load();
     });
     // Only once somebody listens, or a change in between is lost.

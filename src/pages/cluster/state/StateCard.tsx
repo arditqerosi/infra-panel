@@ -10,10 +10,11 @@ import { Pagination } from "@/components/Pagination";
 import { ScheduleFields } from "@/components/ScheduleFields";
 import { Spinner } from "@/components/Spinner";
 import { Notice, SectionTitle, td, th } from "@/components/infra/bits";
+import { useCachedList } from "@/lib/cachedList";
 import { formatAge, formatBytes, formatTime } from "@/lib/format";
 import { usePaged } from "@/lib/usePaged";
 import { RestoreStateModal } from "@/pages/cluster/state/RestoreStateModal";
-import type { Backup, Cluster, Server, StateCopies, StateSettings } from "@/types";
+import type { Backup, Cluster, StateCopies, StateSettings } from "@/types";
 
 const kept = ({ on_server, copied }: Backup) => (!on_server ? "copy only" : copied ? "here and copy" : "this computer");
 
@@ -22,7 +23,7 @@ export function StateCard({ cluster }: { cluster: Cluster }) {
   const stateService = useService(StateService);
   const serverService = useService(ServerService);
   const [list, setList] = useState<StateCopies | null>(null);
-  const [servers, setServers] = useState<Server[]>([]);
+  const { items: servers } = useCachedList(serverService.servers);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [deleting, setDeleting] = useState<Backup | null>(null);
@@ -32,7 +33,6 @@ export function StateCard({ cluster }: { cluster: Cluster }) {
   const load = useCallback(() => stateService.list(cluster.id).then(setList), [cluster.id]);
   useEffect(() => {
     load().catch((e) => setError(String(e)));
-    serverService.listServers().then(setServers).catch(() => {});
   }, [load]);
 
   async function run(work: Promise<void>) {

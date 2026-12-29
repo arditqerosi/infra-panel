@@ -1,6 +1,8 @@
 import { IBackend, Injectable } from "@/di";
 import { Store } from "@/lib/store";
+import { ClusterService } from "@/services/cluster.service";
 import { NotificationService } from "@/services/notification.service";
+import { ServerService } from "@/services/server.service";
 import type { AppUpdate, AuditPage, ImportResult, LockState } from "@/types";
 
 export interface UpdateState {
@@ -9,7 +11,7 @@ export interface UpdateState {
 }
 
 /** The app itself: its lock, updates, settings and audit log. */
-@Injectable([IBackend, NotificationService])
+@Injectable([IBackend, NotificationService, ServerService, ClusterService])
 export class AppService {
   /** Kept here and not in a page, so that it outlives leaving the page. */
   readonly updates = new Store<UpdateState>({ found: null, installing: false });
@@ -18,6 +20,8 @@ export class AppService {
   constructor(
     private readonly backend: IBackend,
     private readonly notifications: NotificationService,
+    private readonly serverService: ServerService,
+    private readonly clusterService: ClusterService,
   ) {}
 
   readonly lockState = () => this.backend.call<LockState>("lock_state");
@@ -49,7 +53,10 @@ export class AppService {
   /** Asks where to save; false = the dialog was closed. */
   readonly exportSettings = (passphrase: string) => this.backend.call<boolean>("export_settings", { passphrase });
   /** Asks for the file; null = the dialog was closed. */
-  readonly importSettings = (passphrase: string) => this.backend.call<ImportResult | null>("import_settings", { passphrase });
+  readonly importSettings = (passphrase: string) =>
+    this.serverService.servers.reloadAfter(
+      this.clusterService.clusters.reloadAfter(this.backend.call<ImportResult | null>("import_settings", { passphrase })),
+    );
   /** Asks where to save; false = the dialog was closed. */
   readonly saveTextFile = (suggestedName: string, contents: string) =>
     this.backend.call<boolean>("save_text_file", { suggestedName, contents });

@@ -21,6 +21,7 @@ React + TypeScript SPA served by Tauri's webview.
 - `pages/` has one file per route. Parts of a page are in a folder next to it, such as `pages/cluster/outage/`.
 - `components/` has what several pages use.
 - `services/` has one class per topic for the backend calls. A component gets it with `useService()`. Only `di/backend.ts` calls Tauri, so a test can put something else in its place.
+- The lists of servers and clusters exist once, as a `CachedList` in `ServerService` and `ClusterService`. Read them with `useCachedList(serverService.servers)`. A service method that changes one wraps its call in `reloadAfter`, and then every screen has the new list. `MainLayout` also reloads both on navigation, for what the backend changed on its own.
 - `types/` mirrors the Rust models, by topic.
 
 ## One source for each piece

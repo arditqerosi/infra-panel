@@ -6,10 +6,11 @@ import { CommandService } from "@/services/command.service";
 import { ServerService } from "@/services/server.service";
 import { RunCommandModal } from "@/components/RunCommandModal";
 import { SearchInput } from "@/components/SearchInput";
+import { useCachedList } from "@/lib/cachedList";
 import { knownWorkloads, type KnownWorkload } from "@/lib/knownWorkloads";
 import { isMac } from "@/lib/platform";
 import { CLUSTER_TABS } from "@/pages/cluster/tabs";
-import type { Cluster, SavedCommand, Server } from "@/types";
+import type { SavedCommand } from "@/types";
 
 interface Item {
   id: string;
@@ -40,8 +41,8 @@ export function CommandPalette({ open, setOpen, onToggleTheme }: Props) {
   const navigate = useNavigate();
   const [search, setSearch] = useState("");
   const [active, setActive] = useState(0);
-  const [servers, setServers] = useState<Server[]>([]);
-  const [clusters, setClusters] = useState<Cluster[]>([]);
+  const { items: servers } = useCachedList(serverService.servers);
+  const { items: clusters } = useCachedList(clusterService.clusters);
   const [workloads, setWorkloads] = useState<KnownWorkload[]>([]);
   const [commands, setCommands] = useState<SavedCommand[]>([]);
   const [running, setRunning] = useState<SavedCommand | null>(null);
@@ -68,8 +69,6 @@ export function CommandPalette({ open, setOpen, onToggleTheme }: Props) {
     setSearch("");
     setActive(0);
     setWorkloads(knownWorkloads());
-    serverService.listServers().then(setServers).catch(() => {});
-    clusterService.listClusters().then(setClusters).catch(() => {});
     commandService.listSavedCommands().then(setCommands).catch(() => {});
     box.current?.querySelector("input")?.focus();
   }, [open]);

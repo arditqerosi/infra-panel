@@ -8,14 +8,15 @@ import { Card } from "@/components/Card";
 import { ScheduleFields } from "@/components/ScheduleFields";
 import { Spinner } from "@/components/Spinner";
 import { Notice, SectionTitle } from "@/components/infra/bits";
+import { useCachedList } from "@/lib/cachedList";
 import { formatTime } from "@/lib/format";
-import type { Backup, Cluster, ClusterBackups, ClusterBackupSettings, Server } from "@/types";
+import type { Backup, Cluster, ClusterBackups, ClusterBackupSettings } from "@/types";
 
 export function ClusterBackupsCard({ cluster }: { cluster: Cluster }) {
   const backupService = useService(BackupService);
   const serverService = useService(ServerService);
   const [list, setList] = useState<ClusterBackups | null>(null);
-  const [servers, setServers] = useState<Server[]>([]);
+  const { items: servers } = useCachedList(serverService.servers);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -24,7 +25,6 @@ export function ClusterBackupsCard({ cluster }: { cluster: Cluster }) {
 
   useEffect(() => {
     load().catch((e) => setError(String(e)));
-    serverService.listServers().then(setServers).catch(() => {});
   }, [load]);
 
   async function run(name: string, action: () => Promise<string | null>) {

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useService } from "@/di";
 import { ClusterService } from "@/services/cluster.service";
 import { ServerService } from "@/services/server.service";
@@ -6,18 +6,14 @@ import { ImageScanCard } from "@/components/ImageScanCard";
 import { SecurityCheckCard } from "@/components/SecurityCheckCard";
 import { Select } from "@/components/Select";
 import { useCluster } from "@/pages/cluster/ClusterLayout";
-import type { Server } from "@/types";
+import { useCachedList } from "@/lib/cachedList";
 
 export function SecurityTab() {
   const clusterService = useService(ClusterService);
   const serverService = useService(ServerService);
   const { cluster } = useCluster();
-  const [servers, setServers] = useState<Server[]>([]);
+  const { items: servers } = useCachedList(serverService.servers);
   const [serverId, setServerId] = useState(cluster.server_id ?? "");
-
-  useEffect(() => {
-    serverService.listServers().then(setServers).catch(() => {});
-  }, []);
 
   return (
     <div className="flex flex-col gap-4">
