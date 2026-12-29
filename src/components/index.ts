@@ -19,4 +19,5 @@ export { Select } from "@/components/Select";
 export { TextField } from "@/components/TextField";
 export { PageHeader } from "@/components/PageHeader";
 export { Tabs } from "@/components/Tabs";
+export { Notifications } from "@/components/Notifications";
 export { Pagination } from "@/components/Pagination";

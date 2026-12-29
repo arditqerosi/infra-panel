@@ -4,6 +4,7 @@ import { IBackend, useService } from "@/di";
 import { ClusterService } from "@/services/cluster.service";
 import { Button } from "@/components/Button";
 import { CommandPalette } from "@/components/CommandPalette";
+import { Notifications } from "@/components/Notifications";
 import { Sidebar } from "@/layouts/Sidebar";
 import { onInventoryChanged } from "@/lib/inventory";
 import type { Cluster } from "@/types";
@@ -64,6 +65,7 @@ export function MainLayout({ child }: Props) {
   return (
     <div className="min-h-screen bg-ground lg:flex">
       <CommandPalette open={searching} setOpen={setSearching} onToggleTheme={toggleTheme} />
+      <Notifications />
 
       <div className="sticky top-0 z-30 flex items-center gap-2 bg-ground px-3 py-2 lg:hidden">
         <Button variant="plain" aria-expanded={menu} onClick={() => setMenu(true)} className="flex min-h-10 items-center gap-2.5 rounded-full px-3 text-sm text-ink hover:bg-soft">

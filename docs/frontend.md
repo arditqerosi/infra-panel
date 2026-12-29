@@ -30,6 +30,7 @@ React + TypeScript SPA served by Tauri's webview.
 | Form, label, input, choice | `Form`, `FieldLabel`, `TextField`, `Select` |
 | Button | `Button`, with its variants and sizes |
 | Message, loading, dialog | `Notice`, `Loading`, `ConfirmModal` |
+| Result of an action, shown over every page | `Notifications`: push with `success`, `warning` or `error` of `NotificationService` |
 | Commands to copy | `CommandBlock` |
 | How far a wizard is | `Steps` |
 | Log of work that a server does by itself | `RunCard`, with `useServerRun` |

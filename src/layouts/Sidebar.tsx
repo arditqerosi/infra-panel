@@ -10,6 +10,7 @@ import { withProjects } from "@/lib/clusterProjects";
 import { onInventoryChanged } from "@/lib/inventory";
 import { isMac } from "@/lib/platform";
 import { CLUSTER_TABS } from "@/pages/cluster/tabs";
+import { useStore } from "@/lib/store";
 import type { Cluster, Server } from "@/types";
 
 const UPDATE_CHECK_EVERY = 6 * 60 * 60 * 1000;
@@ -89,11 +90,11 @@ export function Sidebar({ clusters, dark, onToggleTheme, onSearch }: Props) {
   const serverService = useService(ServerService);
   const { pathname } = useLocation();
   const [servers, setServers] = useState<Server[]>([]);
-  const [update, setUpdate] = useState(false);
+  const { found: update } = useStore(appService.updates);
 
   useEffect(() => {
     // Quiet when it fails: being offline is not worth a message here.
-    const check = () => appService.checkUpdate().then((found) => setUpdate(!!found)).catch(() => {});
+    const check = () => appService.checkUpdate().catch(() => {});
     check();
     const timer = setInterval(check, UPDATE_CHECK_EVERY);
     return () => clearInterval(timer);

@@ -55,9 +55,10 @@ export function UsageBar({ value, label }: { value: number | null; label: string
   );
 }
 
-export function Notice({ kind = "info", children }: { kind?: "info" | "error" | "warning"; children: ReactNode }) {
+export function Notice({ kind = "info", children }: { kind?: "info" | "success" | "error" | "warning"; children: ReactNode }) {
   const classes = {
     info: "bg-busybg text-busyink",
+    success: "bg-finebg text-fineink",
     error: "bg-badbg text-badink",
     warning: "bg-warnbg text-warnink",
   }[kind];

@@ -12,3 +12,4 @@ export * from "@/types/preview";
 export * from "@/types/project";
 export * from "@/types/server";
 export * from "@/types/workload";
+export * from "@/types/notification";

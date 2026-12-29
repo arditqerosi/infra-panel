@@ -1,10 +1,24 @@
 import { IBackend, Injectable } from "@/di";
+import { Store } from "@/lib/store";
+import { NotificationService } from "@/services/notification.service";
 import type { AppUpdate, AuditPage, ImportResult, LockState } from "@/types";
 
+export interface UpdateState {
+  found: AppUpdate | null;
+  installing: boolean;
+}
+
 /** The app itself: its lock, updates, settings and audit log. */
-@Injectable([IBackend])
+@Injectable([IBackend, NotificationService])
 export class AppService {
-  constructor(private readonly backend: IBackend) {}
+  /** Kept here and not in a page, so that it outlives leaving the page. */
+  readonly updates = new Store<UpdateState>({ found: null, installing: false });
+  private installError: number | null = null;
+
+  constructor(
+    private readonly backend: IBackend,
+    private readonly notifications: NotificationService,
+  ) {}
 
   readonly lockState = () => this.backend.call<LockState>("lock_state");
   readonly unlockApp = () => this.backend.call<void>("unlock_app");
@@ -14,9 +28,24 @@ export class AppService {
   readonly setAppLock = (minutes: number | null) => this.backend.call<void>("set_app_lock", { minutes });
   readonly appVersion = () => this.backend.call<string>("app_version");
   /** null = this is the newest version. */
-  readonly checkUpdate = () => this.backend.call<AppUpdate | null>("check_update");
-  /** The app starts again when it is done. */
-  readonly installUpdate = () => this.backend.call<void>("install_update");
+  readonly checkUpdate = async () => {
+    const found = await this.backend.call<AppUpdate | null>("check_update");
+    this.updates.set({ ...this.updates.get(), found });
+    return found;
+  };
+  /** The app starts again when it is done. A failure is a notification, because any page can be open by then. */
+  readonly installUpdate = async () => {
+    if (this.updates.get().installing) return;
+    if (this.installError !== null) this.notifications.dismiss(this.installError);
+    this.updates.set({ ...this.updates.get(), installing: true });
+    try {
+      await this.backend.call<void>("install_update");
+    } catch (e) {
+      this.installError = this.notifications.error("Update not installed", String(e));
+    } finally {
+      this.updates.set({ ...this.updates.get(), installing: false });
+    }
+  };
   /** Asks where to save; false = the dialog was closed. */
   readonly exportSettings = (passphrase: string) => this.backend.call<boolean>("export_settings", { passphrase });
   /** Asks for the file; null = the dialog was closed. */
