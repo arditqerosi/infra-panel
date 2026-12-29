@@ -20,6 +20,7 @@ fn remote() -> Remote {
     )
 }
 
+#[cfg(unix)]
 #[test]
 fn every_script_is_valid_and_looks_whose_gateway_it_is() {
     let remote = remote();
@@ -42,6 +43,7 @@ fn every_script_is_valid_and_looks_whose_gateway_it_is() {
 }
 
 /// Runs `sync` for real, with a firewall that is a file.
+#[cfg(unix)]
 #[test]
 fn only_lines_that_the_app_added_are_taken_away() {
     let folder = std::env::temp_dir().join(format!("vpn-sync-{}", uuid::Uuid::new_v4()));

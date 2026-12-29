@@ -97,6 +97,7 @@ fn ssh_that_would_go_through_the_vpn() {
     assert!(!warned(&Server { jump_server_id: Some("s2".into()), ..inside }));
 }
 
+#[cfg(unix)]
 #[test]
 fn the_script_is_valid() {
     let output = std::process::Command::new("sh").args(["-n", "-c", &facts_command()]).output().unwrap();

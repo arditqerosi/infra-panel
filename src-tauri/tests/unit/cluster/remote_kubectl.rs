@@ -30,8 +30,10 @@ mod in_a_shell {
     }
 
     fn start(folder: &Path, command: &str, input: &[u8]) -> Child {
+        // With `exec` the child is the command itself. Without it, the `sh` of Linux stays around it
+        // and would be the one that gets the signals.
         let mut child = Command::new("sh")
-            .args(["-c", command])
+            .args(["-c", &format!("exec {command}")])
             .env("TMPDIR", folder)
             .env("SHELL", "/bin/sh")
             .stdin(Stdio::piped())

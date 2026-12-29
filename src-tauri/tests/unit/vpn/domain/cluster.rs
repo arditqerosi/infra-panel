@@ -73,6 +73,7 @@ fn who_writes_the_ingress() {
     assert_eq!(of(json!({ "managedFields": [{ "manager": "kubectl-client-side-apply" }] })), None);
 }
 
+#[cfg(unix)]
 #[test]
 fn only_addresses_with_a_route_are_ways() {
     let chosen = ingress("blog", Some(DOMAIN), json!({}));

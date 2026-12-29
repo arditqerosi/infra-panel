@@ -44,6 +44,7 @@ fn what_it_does_not_understand_is_left_alone() {
     assert_eq!(add("server { server_name *.example.com ~^staging; }", DOMAIN, RANGE, &|_| false).unwrap().changed, 0);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_plan_for_the_files_of_the_server() {
     let file = |path: &str, text: &str| File { path: path.into(), loaded_as: path.into(), sha: "s".into(), text: text.into() };
@@ -82,6 +83,7 @@ fn the_lines_of_an_earlier_gateway_can_be_taken_away() {
 }
 
 /// Runs the script itself, with an `nginx` and a `systemctl` that only pretend.
+#[cfg(unix)]
 #[test]
 fn a_change_that_was_cut_off_can_run_again() {
     let folder = std::env::temp_dir().join(format!("nginx-rule-{}", uuid::Uuid::new_v4()));

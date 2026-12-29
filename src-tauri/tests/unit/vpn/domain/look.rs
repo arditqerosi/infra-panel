@@ -62,6 +62,7 @@ fn published_ports() {
     assert!(public_ports("127.0.0.1:1->1/tcp, 10.8.0.1:2->2/tcp, [::1]:3->3/tcp").is_empty());
 }
 
+#[cfg(unix)]
 #[test]
 fn the_script_is_valid_and_its_answer_must_be_whole() {
     for folder in [None, Some("~/my app"), Some("/srv/it's")] {

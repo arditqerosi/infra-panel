@@ -26,6 +26,7 @@ fn passwords_fit_the_login_page() {
 }
 
 /// Names of branches and folders come from others.
+#[cfg(unix)]
 #[test]
 fn the_script_that_sends_the_files_quotes_what_it_is_given() {
     let script = send_script("'/srv/my shop'", "shop-pr-a", "abc'; rm -rf /");

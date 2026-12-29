@@ -1,0 +1,3 @@
+# Scripts and manifests are built into the app and sent to Linux servers, so a build on Windows
+# must not turn their line ends into those of Windows.
+* text=auto eol=lf

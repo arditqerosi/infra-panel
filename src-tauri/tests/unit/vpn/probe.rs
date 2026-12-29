@@ -108,6 +108,7 @@ fn answers_of_curl() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn the_script_is_valid_with_any_path() {
     let paths = ["/a'b".to_string(), "/x?a=[1]&b={2}".to_string(), "/$(id)`id`\"".to_string()];
