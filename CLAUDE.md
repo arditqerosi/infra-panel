@@ -37,15 +37,15 @@ Tauri v2 desktop app. Manages servers + Docker deployments via SSH.
 ### Backend (Rust)
 
 - `src-tauri/src/lib.rs` — Tauri setup, command registration, state management
-- `src-tauri/src/commands/mod.rs` — All Tauri invoke handlers
-- `src-tauri/src/models/mod.rs` — Data structures (Server, Project, Deployment)
-- `src-tauri/src/db/mod.rs` — SQLite via sqlx, migrations
-- `src-tauri/src/ssh/mod.rs` — SSH connections via async-ssh2-lite
-- `src-tauri/src/session/mod.rs` — Persistent SSH session manager
+- `src-tauri/src/<domain>/` — One folder per domain: `commands.rs` (invoke handlers), `service.rs`, `model.rs`, `repository.rs` (tables + migration). List in `README.md`, Project layout
+- `src-tauri/src/db.rs` — SQLite via sqlx, runs each module's migration
+- `src-tauri/src/secrets.rs` — Credentials in OS keychain
+- `src-tauri/src/ssh/` — SSH connections via russh
+- `src-tauri/src/session/` — Persistent SSH session manager
 
 ### Data Flow
 
-Frontend calls Rust through `src/services/` (made by `src/di/`), which use `invoke()`. DB = SQLite in app data dir. Credentials encrypted with `age` before storage.
+Frontend calls Rust through `src/services/` (made by `src/di/`), which use `invoke()`. DB = SQLite in app data dir. Credentials live in OS keychain, never in SQLite.
 
 ### Key Entities
 
