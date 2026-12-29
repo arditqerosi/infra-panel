@@ -6,6 +6,7 @@ import { ServerService } from "@/services/server.service";
 import { Button } from "@/components/Button";
 import { Icon, IconTile, type Kind } from "@/components/Icon";
 import { Logo } from "@/components/Logo";
+import { withProjects } from "@/lib/clusterProjects";
 import { onInventoryChanged } from "@/lib/inventory";
 import { isMac } from "@/lib/platform";
 import { CLUSTER_TABS } from "@/pages/cluster/tabs";
@@ -30,19 +31,49 @@ function Section({ to, icon, children }: { to: string; icon: Kind; children: Rea
   );
 }
 
-/** A server, a cluster, or a screen of the open cluster. */
-function Entry({ to, end = false, nested = false, children }: { to: string; end?: boolean; nested?: boolean; children: string }) {
+/** A server, a cluster, one of its projects, or a screen of what is open. */
+function Entry({ to, end = false, nested = false, project = false, children }: { to: string; end?: boolean; nested?: boolean; project?: boolean; children: string }) {
   return (
     <NavLink
       to={to}
       end={end}
       title={children}
       className={({ isActive }) =>
-        `flex min-h-8 items-center rounded-full pr-3 text-sm transition-colors duration-200 ${nested ? "ml-9 pl-4" : "pl-11"} ${isActive ? active : "text-muted hover:bg-soft hover:text-softink"}`
+        `flex min-h-8 items-center rounded-full pr-3 text-sm transition-colors duration-200 ${nested ? "ml-9 pl-4" : "pl-11"} ${isActive ? active : `${project ? "font-medium text-ink" : "text-muted"} hover:bg-soft hover:text-softink`}`
       }
     >
       <span className="truncate">{children}</span>
     </NavLink>
+  );
+}
+
+/** A cluster or one of its projects, with its screens while it is open. */
+function ClusterEntry({ cluster }: { cluster: Cluster }) {
+  const { pathname } = useLocation();
+  const root = `/clusters/${cluster.id}`;
+  const open = pathname === root || pathname.startsWith(`${root}/`);
+  const nested = !!cluster.part_of;
+  return (
+    <div className={`flex flex-col gap-0.5 ${nested ? "mt-1" : ""}`}>
+      {open ? (
+        <p className={`flex min-h-8 items-center pr-3 text-sm font-semibold text-ink ${nested ? "ml-9 pl-4" : "pl-11"}`} title={cluster.name}>
+          <span className="truncate">{cluster.name}</span>
+        </p>
+      ) : (
+        <Entry nested={nested} project={nested} to={root}>
+          {cluster.name}
+        </Entry>
+      )}
+      {open && (
+        <div className={`flex flex-col gap-0.5 ${nested ? "ml-4" : ""}`}>
+          {CLUSTER_TABS.map(([path, name]) => (
+            <Entry key={path} nested end={path === ""} to={path ? `${root}/${path}` : root}>
+              {name}
+            </Entry>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -95,27 +126,11 @@ export function Sidebar({ clusters, dark, onToggleTheme, onSearch }: Props) {
           <Section to="/clusters" icon="clusters">
             Clusters
           </Section>
-          {clusters.map((cluster) => {
-            const root = `/clusters/${cluster.id}`;
-            const open = pathname === root || pathname.startsWith(`${root}/`);
-            return (
-              <div key={cluster.id} className="flex flex-col gap-0.5">
-                {open ? (
-                  <p className="flex min-h-8 items-center pl-11 pr-3 text-sm font-semibold text-ink" title={cluster.name}>
-                    <span className="truncate">{cluster.name}</span>
-                  </p>
-                ) : (
-                  <Entry to={root}>{cluster.name}</Entry>
-                )}
-                {open &&
-                  CLUSTER_TABS.map(([path, name]) => (
-                    <Entry key={path} nested end={path === ""} to={path ? `${root}/${path}` : root}>
-                      {name}
-                    </Entry>
-                  ))}
-              </div>
-            );
-          })}
+          {withProjects(clusters)
+            .flatMap(({ cluster, projects }) => [cluster, ...projects])
+            .map((entry) => (
+              <ClusterEntry key={entry.id} cluster={entry} />
+            ))}
         </div>
         <div className="flex flex-col gap-0.5">
           <Section to="/servers" icon="servers">

@@ -30,6 +30,10 @@ pub struct Cluster {
     /// `ssh_tunnel` only: servers to go through when `server_id` does not answer, comma-separated.
     #[serde(default)]
     pub more_servers: Option<String>,
+    /// The cluster this is a project of. A project has its own repository, namespaces, deploys and
+    /// backups, and is reached like its cluster: `repository::save` copies the connection.
+    #[serde(default)]
+    pub part_of: Option<String>,
     pub created_at: String,
 }
 
@@ -41,6 +45,29 @@ impl Cluster {
     pub fn namespace_list(&self) -> Option<Vec<String>> {
         let list = parts(self.namespaces.as_deref());
         (!list.is_empty()).then_some(list)
+    }
+
+    /// Whose connection it is, and so whose kubeconfig and servers.
+    pub fn connection_id(&self) -> &str {
+        self.part_of.as_deref().unwrap_or(&self.id)
+    }
+
+    /// A project of `owner` is reached like it. `read_only` stays its own choice here: reading it from
+    /// the database adds that of its cluster.
+    pub fn reached_like(self, owner: &Cluster) -> Self {
+        Self {
+            access_kind: owner.access_kind.clone(),
+            kubeconfig_path: owner.kubeconfig_path.clone(),
+            context: owner.context.clone(),
+            server_id: owner.server_id.clone(),
+            remote_kubeconfig_path: owner.remote_kubeconfig_path.clone(),
+            environment: owner.environment.clone(),
+            more_servers: owner.more_servers.clone(),
+            // Its cluster is watched, with everything in it.
+            monitored: false,
+            part_of: Some(owner.id.clone()),
+            ..self
+        }
     }
 
     pub fn more_server_list(&self) -> Vec<String> {
@@ -68,6 +95,9 @@ pub struct SaveCluster {
     /// Not given = as it was; for a new cluster: only production.
     pub monitored: Option<bool>,
     pub more_servers: Option<String>,
+    /// Only for a new one: a project of this cluster. How to reach it is then not asked.
+    #[serde(default)]
+    pub part_of: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]

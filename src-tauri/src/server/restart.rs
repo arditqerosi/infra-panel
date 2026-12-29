@@ -80,7 +80,7 @@ pub(crate) async fn plan(session: &SshSession, server: &Server, machine: &Machin
 }
 
 async fn clusters_behind(pool: &DbPool, server_id: &str) -> Result<Vec<String>, String> {
-    sqlx::query_scalar("SELECT name FROM clusters WHERE server_id = ? ORDER BY name").bind(server_id).fetch_all(pool).await.map_err(map_err)
+    sqlx::query_scalar("SELECT name FROM clusters WHERE server_id = ? AND part_of IS NULL ORDER BY name").bind(server_id).fetch_all(pool).await.map_err(map_err)
 }
 
 /// Every server that is reached through this one, also through another in between.

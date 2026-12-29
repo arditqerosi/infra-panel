@@ -56,3 +56,16 @@ fn reads_issues_from_sentry_and_glitchtip() {
     assert_eq!((issues[0].id.as_str(), issues[0].count, issues[0].project.as_str()), ("12", 40, "ordering"));
     assert_eq!((issues[1].id.as_str(), issues[1].count, issues[1].level.as_str()), ("13", 3, "error"));
 }
+
+#[test]
+fn a_project_sees_only_the_alerts_of_its_namespaces() {
+    let alerts = || parse_alerts(&json!([
+        { "fingerprint": "a", "labels": { "alertname": "PodDown", "namespace": "shop" }, "annotations": {}, "status": { "state": "active" }, "startsAt": "" },
+        { "fingerprint": "b", "labels": { "alertname": "PodDown", "namespace": "taxi" }, "annotations": {}, "status": { "state": "active" }, "startsAt": "" },
+        { "fingerprint": "c", "labels": { "alertname": "DiskFull" }, "annotations": {}, "status": { "state": "active" }, "startsAt": "" }
+    ]));
+    let owner = Cluster { namespaces: Some("shop".into()), ..crate::live_tests::cluster() };
+    assert_eq!(only_own(&owner, alerts()).len(), 3, "the cluster sees all");
+    let own = only_own(&owner.clone().reached_like(&owner), alerts());
+    assert_eq!(own.iter().map(|a| a.fingerprint.as_str()).collect::<Vec<_>>(), ["a"]);
+}

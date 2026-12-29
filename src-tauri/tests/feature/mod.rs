@@ -8,6 +8,7 @@
 mod backups;
 mod changes;
 mod compose;
+mod projects;
 mod reads;
 mod servers;
 
@@ -63,6 +64,7 @@ pub fn cluster() -> Cluster {
         namespaces: None,
         monitored: false,
         more_servers: None,
+        part_of: None,
         created_at: String::new(),
     }
 }

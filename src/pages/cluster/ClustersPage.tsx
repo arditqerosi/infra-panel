@@ -9,6 +9,7 @@ import { EnvironmentTag, Notice, ReadOnlyTag, StatusBadge } from "@/components/i
 import { ClusterHealthSummary, isDegraded } from "@/pages/cluster/ClusterHealthSummary";
 import { OutageLine } from "@/pages/cluster/outage/OutageLine";
 import { serious } from "@/pages/cluster/outage/serious";
+import { withProjects, worstStatus } from "@/lib/clusterProjects";
 import type { Cluster, ClusterHealth, ClusterSetup, ClusterStatus, OutageReport } from "@/types";
 
 type Test = { state: "testing" } | { state: "ok"; status: ClusterStatus } | { state: "failed"; error: string };
@@ -58,7 +59,7 @@ export function ClustersPage() {
 
   async function checkAll(list: Cluster[]) {
     setChecking(true);
-    await Promise.all([refresh(list), checkOutages(list)]);
+    await Promise.all([refresh(list), checkOutages(list.filter(({ part_of }) => !part_of))]);
     setChecking(false);
   }
 
@@ -103,11 +104,12 @@ export function ClustersPage() {
   }
 
   const isWeak = ({ id }: Cluster) => outages[id] !== undefined && (outages[id].only_server !== null || serious(outages[id]) > 0);
-  const weak = clusters.filter(isWeak).length;
+  const whole = withProjects(clusters);
+  const weak = whole.filter(({ cluster }) => isWeak(cluster)).length;
   return (
     <div>
       <PageHeader title="Clusters" note={clusters.length > 0 && "Each shape is a workload. A longer shape runs more pods."}>
-        {clusters.length > 1 && (weak > 0 || onlyWeak) && (
+        {whole.length > 1 && (weak > 0 || onlyWeak) && (
           <Button variant="secondary" active={onlyWeak} aria-pressed={onlyWeak} onClick={() => setOnlyWeak(!onlyWeak)}>
             Stops if a server dies ({weak})
           </Button>
@@ -139,7 +141,7 @@ export function ClustersPage() {
             </Button>
           </section>
         ))}
-        {clusters.filter((cluster) => !onlyWeak || isWeak(cluster)).map((cluster) => {
+        {whole.filter(({ cluster }) => !onlyWeak || isWeak(cluster)).map(({ cluster, projects }) => {
           const result = tests[cluster.id];
           const state = health[cluster.id];
           return (
@@ -172,6 +174,21 @@ export function ClustersPage() {
                 {outages[cluster.id] && (
                   <div className="mt-3">
                     <OutageLine clusterId={cluster.id} report={outages[cluster.id]} />
+                  </div>
+                )}
+                {projects.length > 0 && (
+                  <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-2">
+                    {projects.map((project) => {
+                      const own = health[project.id];
+                      return (
+                        <span key={project.id} className="inline-flex items-center gap-2 text-sm">
+                          <Link to={`/clusters/${project.id}`} className="font-medium text-ink hover:underline">
+                            {project.name}
+                          </Link>
+                          {own !== undefined && <StatusBadge status={typeof own === "string" ? "failed" : worstStatus(own.shapes)} detail={typeof own === "string" ? own : own.problems.join("\n")} />}
+                        </span>
+                      );
+                    })}
                   </div>
                 )}
                 <div className="mt-4 flex flex-wrap items-center gap-2">

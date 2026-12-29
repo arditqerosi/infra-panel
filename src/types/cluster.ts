@@ -25,6 +25,8 @@ export interface Cluster {
   namespaces?: string | null;
   /** Checked in the background from the start of the app. */
   monitored: boolean;
+  /** The cluster this is a project of: it is reached in the same way. */
+  part_of?: string | null;
   created_at: string;
 }
 
@@ -47,6 +49,8 @@ export interface SaveCluster {
   namespaces?: string | null;
   /** Not given: only a production cluster is watched. */
   monitored?: boolean;
+  /** Only for a new one: a project of this cluster. How to reach it is then not asked. */
+  part_of?: string | null;
 }
 
 export interface ClusterStatus {
@@ -323,4 +327,62 @@ export interface ClusterBackups {
   copies_error: string | null;
   settings: ClusterBackupSettings;
   state: ScheduleState | null;
+}
+
+/** Bytes, and a number of pods. Null = no limit. */
+export interface Amounts {
+  /** All memory requests together. */
+  kept: number | null;
+  /** What it may grow to. */
+  most: number | null;
+  pods: number | null;
+  storage: number | null;
+}
+
+export interface NamespaceUse {
+  namespace: string;
+  exists: boolean;
+  now: Amounts;
+  /** The strictest of all quotas. */
+  allowed: Amounts;
+  /** What this app set. */
+  own: Amounts | null;
+  /** Quotas and limit ranges from somewhere else. */
+  others: string[];
+  /** Workloads with a container that names no memory limit. */
+  no_limit: string[];
+  /** Those of them that could not start again with the limit they would get. */
+  refused: string[];
+  /** Its part of `Capacity.kept`. */
+  counted: number;
+  /** `memory`, `pods`, `storage` */
+  almost_full: string[];
+}
+
+/** Memory for pods, in bytes. */
+export interface Capacity {
+  total: number;
+  /** When the biggest server is off. */
+  one_off: number;
+  /** Asked for by every namespace: its limit, or without one what it uses now. */
+  kept: number;
+}
+
+export interface AddressProblem {
+  namespaces: string[];
+  text: string;
+}
+
+export interface Sharing {
+  namespaces: NamespaceUse[];
+  capacity: Capacity | null;
+  addresses: AddressProblem[];
+  errors: string[];
+}
+
+export interface KeyState {
+  /** When the newest key ends; null = there is none. */
+  until: string | null;
+  /** Namespaces where a pod may take over its server. */
+  open: string[];
 }

@@ -35,10 +35,21 @@ pub async fn save_cluster(
     clusters: State<'_, SharedClusterManager>,
     watches: State<'_, crate::k8s::watch::SharedWatchManager>,
     monitor: State<'_, crate::health::watch::SharedClusterMonitor>,
-    data: SaveCluster,
+    mut data: SaveCluster,
 ) -> CmdResult<Cluster> {
     if data.name.trim().is_empty() {
         return Err("A name is required".to_string());
+    }
+    let existing = match &data.id {
+        Some(id) => Some(repository::find(pool.inner(), id).await?),
+        None => None,
+    };
+    let part_of = match &existing {
+        Some(cluster) => cluster.part_of.clone(),
+        None => clean(data.part_of.take()),
+    };
+    if let Some(owner) = part_of {
+        return save_project(pool.inner(), &clusters, &watches, &owner, existing, data).await;
     }
     if data.access_kind != ACCESS_KUBECONFIG && data.access_kind != ACCESS_SSH_TUNNEL {
         return Err("Unknown access kind".to_string());
@@ -47,10 +58,6 @@ pub async fn save_cluster(
         return Err("Unknown environment".to_string());
     }
 
-    let existing = match &data.id {
-        Some(id) => Some(repository::find(pool.inner(), id).await?),
-        None => None,
-    };
     let id = existing
         .as_ref()
         .map(|c| c.id.clone())
@@ -95,6 +102,7 @@ pub async fn save_cluster(
         namespaces: clean(data.namespaces),
         monitored,
         more_servers: clean(data.more_servers).filter(|_| over_ssh),
+        part_of: None,
         created_at: existing
             .map(|c| c.created_at)
             .unwrap_or_else(|| Utc::now().to_rfc3339()),
@@ -103,10 +111,59 @@ pub async fn save_cluster(
     repository::save(pool.inner(), &cluster).await?;
 
     // Settings changed: the next call connects again with the new ones.
+    for project in repository::projects_of(pool.inner(), &id).await? {
+        watches.stop(&project.id).await;
+        clusters.disconnect(&project.id).await;
+    }
     watches.stop(&id).await;
     clusters.disconnect(&id).await;
     monitor.look_again(&id).await;
     Ok(cluster)
+}
+
+/// Two projects must not take the same namespace: a deploy of one would change the other.
+fn free_namespaces(wanted: &Cluster, others: &[Cluster]) -> Result<(), String> {
+    let wanted_list = wanted.namespace_list().ok_or("Give the namespace of the project")?;
+    for other in others.iter().filter(|other| other.id != wanted.id) {
+        if let Some(taken) = other.namespace_list().unwrap_or_default().into_iter().find(|n| wanted_list.contains(n)) {
+            return Err(format!("The namespace {taken} belongs to the project {}", other.name));
+        }
+    }
+    Ok(())
+}
+
+async fn save_project(
+    pool: &DbPool,
+    clusters: &SharedClusterManager,
+    watches: &crate::k8s::watch::SharedWatchManager,
+    owner: &str,
+    existing: Option<Cluster>,
+    data: SaveCluster,
+) -> CmdResult<Cluster> {
+    let owner = repository::find(pool, owner).await?;
+    if owner.part_of.is_some() {
+        return Err(format!("{} is a project itself", owner.name));
+    }
+    let project = Cluster {
+        id: existing.as_ref().map_or_else(|| Uuid::new_v4().to_string(), |c| c.id.clone()),
+        name: data.name.trim().to_string(),
+        read_only: match &existing {
+            // The form shows that of the cluster then.
+            Some(old) if owner.read_only => repository::own_read_only(pool, &old.id).await?,
+            _ => data.read_only,
+        },
+        repo_path: clean(data.repo_path),
+        profile_path: clean(data.profile_path).unwrap_or_else(|| "infra/panel.yaml".to_string()),
+        namespaces: clean(data.namespaces),
+        created_at: existing.map_or_else(|| Utc::now().to_rfc3339(), |c| c.created_at),
+        ..owner.clone()
+    }
+    .reached_like(&owner);
+    free_namespaces(&project, &repository::projects_of(pool, &owner.id).await?)?;
+    repository::save(pool, &project).await?;
+    watches.stop(&project.id).await;
+    clusters.disconnect(&project.id).await;
+    Ok(project)
 }
 
 #[tauri::command]
@@ -120,9 +177,13 @@ pub async fn delete_cluster(
     if setup::repository::change_of(pool.inner(), &id).await?.is_some() {
         return Err("The servers of this cluster are being changed. Finish that first.".to_string());
     }
-    watches.stop(&id).await;
-    tunnels.close_scope(&id).await;
-    clusters.disconnect(&id).await;
+    let mut ids: Vec<String> = repository::projects_of(pool.inner(), &id).await?.into_iter().map(|p| p.id).collect();
+    ids.push(id.clone());
+    for id in &ids {
+        watches.stop(id).await;
+        tunnels.close_scope(id).await;
+        clusters.disconnect(id).await;
+    }
     sqlx::query("DELETE FROM clusters WHERE id = ?")
         .bind(&id)
         .execute(pool.inner())
@@ -132,8 +193,10 @@ pub async fn delete_cluster(
     let _ = secrets::delete(&kubeconfig_account(&id));
     let _ = secrets::delete(&setup::token_account(&id));
     let _ = secrets::delete(&crate::backup::state::key_account(&id));
-    for suffix in ["registry", "errors-token"] {
-        let _ = secrets::delete(&format!("cluster:{id}:{suffix}"));
+    for id in &ids {
+        for suffix in ["registry", "errors-token"] {
+            let _ = secrets::delete(&format!("cluster:{id}:{suffix}"));
+        }
     }
     Ok(())
 }
@@ -207,3 +270,7 @@ pub async fn secret_store_available() -> CmdResult<bool> {
         .await
         .unwrap_or(false))
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/cluster/projects.rs"]
+mod tests;

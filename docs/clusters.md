@@ -67,6 +67,29 @@ Port 6443 is not open to the internet. The app comes in through SSH.
 
 Secrets are encrypted in the state of the cluster.
 
+## Several projects in one cluster
+
+Several repositories can share one cluster. Save the cluster once, then add each project on its **Overview**, under **Projects**.
+
+| Belongs to the cluster | Belongs to the project |
+| --- | --- |
+| How it is reached, the environment, **Watch** | Repository, profile file, namespaces |
+| Servers, and copies of the cluster's state | Deploys, their lock and history, planned deploys |
+| Alerts that name no namespace, such as a full disk | Alerts of its namespaces, backups, tunnels, data actions |
+
+- A project shows only its own namespaces. Two projects of a cluster cannot have the same one.
+- Projects can be deployed at the same time: each has a lock of its own.
+- Only the cluster is watched in the background. That covers its projects, so nothing is told twice.
+- A read-only cluster makes its projects read-only too.
+- Removing a cluster from the app removes its projects from the app.
+- To use one Alertmanager for all, name it in the profile of the cluster and in those of its projects.
+- **Limits:** the project's Overview sets how much memory, pods and storage it may use, and creates its namespace. The cluster's Overview shows how full each project is, and whether all fit when the biggest server is off.
+- The cluster's Overview warns when two projects want the same web address, or one names none.
+- **Deploy key:** the app reaches every project with the rights of the cluster. For deploys from somewhere else, the project's Overview makes a key that works in its namespaces only.
+- When a project is removed from the app, its limits and keys in the cluster stay. End the keys first.
+
+What the projects share (web traffic, certificates, monitoring, quotas) is best kept in a repository of its own, which is then the **Repository path** of the cluster. Step by step: [Several projects in one cluster](new/shared-cluster.md).
+
 ## Add or remove a server
 
 On the cluster's **Overview**. Before every change the app copies the state of the cluster. Without that copy it changes nothing.

@@ -62,3 +62,19 @@ async fn everything_arrives_once_and_nothing_is_replaced() {
     let newer = Contents { version: VERSION + 1, ..Default::default() };
     assert!(add(&new, newer).await.is_err());
 }
+
+#[tokio::test]
+async fn a_project_that_arrives_is_reached_like_the_cluster_that_is_here() {
+    let here = crate::live_tests::pool().await;
+    let owner = Cluster { id: "c".into(), context: Some("mine".into()), read_only: true, ..crate::live_tests::cluster() };
+    clusters::save(&here, &owner).await.unwrap();
+    let theirs = Cluster { context: Some("theirs".into()), read_only: false, ..owner.clone() };
+    let shop = Cluster { id: "shop".into(), name: "shop".into(), namespaces: Some("shop".into()), ..theirs.clone() }.reached_like(&theirs);
+    let item = |row: Cluster| Item { row, secrets: BTreeMap::new() };
+    let file = Contents { version: VERSION, clusters: vec![item(shop), item(theirs)], ..Default::default() };
+
+    let result = add(&here, file).await.unwrap();
+    assert_eq!((result.added, result.skipped, result.errors.len()), (1, 1, 0));
+    let shop = clusters::find(&here, "shop").await.unwrap();
+    assert_eq!((shop.context.as_deref(), shop.read_only), (Some("mine"), true), "a cluster that is read-only here stays that for its projects");
+}

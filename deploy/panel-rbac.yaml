@@ -6,11 +6,12 @@
 #
 # A read-only panel: delete the `infra-panel-operate` ClusterRole and its binding below.
 #
-# What it can never do, because no rule here grants it: delete a namespace; create workloads from manifests; change RBAC, network policies, services, quotas or
+# What it can never do, because no rule here grants it: delete a namespace; create workloads from manifests; change network policies, services or
 # secrets.
-# Seven optional roles below are created but not granted: reading secrets, reading Helm releases,
+# Eight optional roles below are created but not granted: reading secrets, reading Helm releases,
 # reading who has which rights, emptying nodes, giving up a dead server (which may delete volumes
-# and claims), editing workload YAML, and changing config maps.
+# and claims), editing workload YAML, changing config maps, and sharing the cluster between projects
+# (namespaces, quotas, limits and deploy keys).
 # Until you bind them, the panel cannot do any of that either.
 #
 # One thing to know about `infra-panel-operate`: Kubernetes cannot allow "restart" alone. The
@@ -225,6 +226,96 @@ rules:
     resources: [configmaps]
     verbs: [patch]
 ---
+# What a project's deploy key may do, in that project's namespaces only. The app binds it there; do
+# not bind it for the whole cluster. The app has the same rules (`cluster/sharing/key.rs`).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: infra-panel-project-deploy
+rules:
+  - apiGroups: [""]
+    resources: [configmaps, secrets, services, persistentvolumeclaims, pods]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [""]
+    resources: [pods/exec, pods/portforward]
+    verbs: [get, create]
+  - apiGroups: [""]
+    resources: [pods/log, events, namespaces, resourcequotas, limitranges]
+    verbs: [get, list, watch]
+  - apiGroups: [apps]
+    resources: [deployments, statefulsets, daemonsets, deployments/scale, statefulsets/scale]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [apps]
+    resources: [replicasets]
+    verbs: [get, list, watch]
+  - apiGroups: [batch]
+    resources: [jobs, cronjobs]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [networking.k8s.io]
+    resources: [ingresses, networkpolicies]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [policy]
+    resources: [poddisruptionbudgets]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [autoscaling]
+    resources: [horizontalpodautoscalers]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [traefik.io]
+    resources: [middlewares]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [cert-manager.io]
+    resources: [certificates]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [keda.sh]
+    resources: [scaledobjects]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [postgresql.cnpg.io]
+    resources: [clusters]
+    verbs: [get, list, watch, create, update, patch, delete]
+---
+# OPTIONAL: several projects in one cluster (Overview tab of a project): creating its namespace, its
+# quota and limits, and deploy keys. Think before you bind it: whoever holds this token can give the
+# role above to an account in ANY namespace, also in kube-system, and with it read every secret and
+# run any pod there. From there it can take over the cluster.
+# Without this role the buttons say so.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: infra-panel-projects
+rules:
+  - apiGroups: [""]
+    resources: [namespaces]
+    verbs: [create]
+  - apiGroups: [""]
+    resources: [resourcequotas, limitranges]
+    verbs: [create, patch, delete]
+  - apiGroups: [""]
+    resources: [serviceaccounts]
+    verbs: [list, create]
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [rolebindings]
+    verbs: [list, create]
+  # Only the account with this name. A token for any account could be one for a cluster admin.
+  - apiGroups: [""]
+    resources: [serviceaccounts]
+    resourceNames: [infra-panel-deploy]
+    verbs: [get, patch, delete]
+  - apiGroups: [""]
+    resources: [serviceaccounts/token]
+    resourceNames: [infra-panel-deploy]
+    verbs: [create]
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [rolebindings]
+    resourceNames: [infra-panel-deploy]
+    verbs: [patch, delete]
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [clusterroles]
+    resourceNames: [infra-panel-project-deploy]
+    verbs: [get, bind]
+---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
@@ -242,4 +333,5 @@ subjects:
   - { kind: ServiceAccount, name: infra-panel, namespace: infra-panel }
 # To grant an optional role, add a ClusterRoleBinding like the two above for
 # `infra-panel-secrets-reader`, `infra-panel-helm-reader`, `infra-panel-roles-reader`,
-# `infra-panel-nodes`, `infra-panel-gone-servers`, `infra-panel-yaml-editor` or `infra-panel-configmap-editor`.
+# `infra-panel-nodes`, `infra-panel-gone-servers`, `infra-panel-yaml-editor`,
+# `infra-panel-configmap-editor` or `infra-panel-projects`.

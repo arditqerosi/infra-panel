@@ -30,8 +30,30 @@ pub struct ClusterConn {
     /// client would repeat that for minutes.
     pub client_once: Client,
     pub api_url: String,
+    /// How others reach the API: the address in the kubeconfig, not our end of a tunnel.
+    pub api: ApiAddress,
     /// The SSH tunnel the client talks through, when there is one, and what stops it.
     tunnel: Option<(CancellationToken, Arc<SshForwarder>)>,
+}
+
+#[derive(Clone)]
+pub struct ApiAddress {
+    pub url: String,
+    /// The certificates (DER) that it is checked with.
+    pub authority: Vec<Vec<u8>>,
+    pub tls_server_name: Option<String>,
+    pub unchecked: bool,
+}
+
+impl ApiAddress {
+    fn of(config: &Config) -> Self {
+        Self {
+            url: config.cluster_url.to_string().trim_end_matches('/').to_string(),
+            authority: config.root_cert.clone().unwrap_or_default(),
+            tls_server_name: config.tls_server_name.clone(),
+            unchecked: config.accept_invalid_certs,
+        }
+    }
 }
 
 impl ClusterConn {
@@ -201,11 +223,11 @@ async fn connect(pool: &DbPool, cluster: Cluster) -> Result<ClusterConn, String>
         ..Default::default()
     };
 
-    let (mut config, tunnel) = if cluster.access_kind == ACCESS_SSH_TUNNEL {
+    let (mut config, api, tunnel) = if cluster.access_kind == ACCESS_SSH_TUNNEL {
         let servers = access::ways_in(pool, &cluster).await?;
         let (yaml, at) = match cluster.remote_kubeconfig_path.as_deref().filter(|p| !p.is_empty()) {
             Some(path) => read_from_first(&servers, path).await?,
-            None => (secrets::get_string(&kubeconfig_account(&cluster.id))?.ok_or("No kubeconfig saved for this cluster")?, 0),
+            None => (secrets::get_string(&kubeconfig_account(cluster.connection_id()))?.ok_or("No kubeconfig saved for this cluster")?, 0),
         };
 
         let kubeconfig = Kubeconfig::from_yaml(&yaml).map_err(|e| format!("Bad kubeconfig: {e}"))?;
@@ -230,12 +252,13 @@ async fn connect(pool: &DbPool, cluster: Cluster) -> Result<ClusterConn, String>
         )
         .await?;
 
+        let api = ApiAddress::of(&config);
         // The certificate was issued for the address the server uses, not for our local port.
         if config.tls_server_name.is_none() {
             config.tls_server_name = Some(remote_host);
         }
         config.cluster_url = with_authority(&config.cluster_url, "127.0.0.1", local_port)?;
-        (config, Some((cancel, forwarder)))
+        (config, api, Some((cancel, forwarder)))
     } else {
         let kubeconfig = read_kubeconfig(cluster.kubeconfig_path.as_deref())?;
         let mut config = Config::from_custom_kubeconfig(kubeconfig, &options)
@@ -246,7 +269,8 @@ async fn connect(pool: &DbPool, cluster: Cluster) -> Result<ClusterConn, String>
             let port = api_port(&config.cluster_url);
             config.cluster_url = with_authority(&config.cluster_url, loopback_host(&host), port)?;
         }
-        (config, None)
+        let api = ApiAddress::of(&config);
+        (config, api, None)
     };
 
     config.connect_timeout = Some(Duration::from_secs(10));
@@ -261,6 +285,7 @@ async fn connect(pool: &DbPool, cluster: Cluster) -> Result<ClusterConn, String>
         client,
         client_once,
         api_url,
+        api,
         tunnel,
     };
     tokio::time::timeout(Duration::from_secs(20), conn.client.apiserver_version())

@@ -83,7 +83,7 @@ impl RemoteKubectl {
     pub fn of(cluster: &Cluster) -> Self {
         match cluster.remote_kubeconfig_path.as_deref().filter(|path| !path.is_empty()) {
             Some(path) => Self::File(path.to_string()),
-            None => Self::Pasted(kubeconfig_account(&cluster.id)),
+            None => Self::Pasted(kubeconfig_account(cluster.connection_id())),
         }
     }
 

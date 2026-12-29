@@ -507,6 +507,7 @@ impl Installation {
                 monitored: setup.environment == "production",
                 // Its other control servers are used by themselves.
                 more_servers: None,
+                part_of: None,
                 environment: setup.environment.clone(),
                 read_only: false,
                 repo_path: None,

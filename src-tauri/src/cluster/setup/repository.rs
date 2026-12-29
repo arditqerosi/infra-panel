@@ -217,7 +217,7 @@ pub async fn finish_change(pool: &DbPool, adding: &ClusterSetup) -> Result<(), S
         // The app and the deploys go on through the control server that is the first one now.
         sqlx::query(
             "UPDATE clusters SET server_id = (SELECT server_id FROM cluster_nodes WHERE cluster_id = ?2 AND member = 1 ORDER BY role, position LIMIT 1)
-             WHERE id = ?1 AND server_id IN (SELECT server_id FROM cluster_nodes WHERE cluster_id = ?2 AND member = 0)",
+             WHERE (id = ?1 OR part_of = ?1) AND server_id IN (SELECT server_id FROM cluster_nodes WHERE cluster_id = ?2 AND member = 0)",
         )
         .bind(cluster)
         .bind(&adding.id)
@@ -245,7 +245,7 @@ pub async fn replace_controls(pool: &DbPool, cluster_id: &str, new: &SetupNode) 
         .execute(&mut *change)
         .await
         .map_err(map_err)?;
-    sqlx::query("UPDATE clusters SET server_id = ? WHERE id = ?").bind(&new.server_id).bind(cluster_id).execute(&mut *change).await.map_err(map_err)?;
+    sqlx::query("UPDATE clusters SET server_id = ?1 WHERE id = ?2 OR part_of = ?2").bind(&new.server_id).bind(cluster_id).execute(&mut *change).await.map_err(map_err)?;
     change.commit().await.map_err(map_err)
 }
 

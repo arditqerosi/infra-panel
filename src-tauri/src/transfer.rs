@@ -266,13 +266,22 @@ impl Import<'_> {
     }
 
     /// The ids of those that were not here.
-    async fn clusters(&mut self, items: Vec<Item<Cluster>>, own_limits: &BTreeMap<String, Limits>) -> Vec<String> {
+    async fn clusters(&mut self, mut items: Vec<Item<Cluster>>, own_limits: &BTreeMap<String, Limits>) -> Vec<String> {
         let mut new = Vec::new();
+        // A project can only be written once its cluster is there.
+        items.sort_by_key(|item| item.row.part_of.is_some());
         for Item { row, secrets } in items {
             if self.is_here("clusters", &row.id).await {
                 continue;
             }
-            let written = clusters::save(self.pool, &row).await;
+            // Reached like the cluster on this computer, which can be another way than in the file.
+            let written = match &row.part_of {
+                Some(owner) => match clusters::find(self.pool, owner).await {
+                    Ok(owner) => clusters::save(self.pool, &row.clone().reached_like(&owner)).await,
+                    Err(_) => Err("Its cluster is not here".to_string()),
+                },
+                None => clusters::save(self.pool, &row).await,
+            };
             self.finish("clusters", &row.id, &row.name, written, &cluster_accounts(&row.id), &secrets).await;
             if let Some(own) = own_limits.get(&row.id) {
                 self.note(&row.name, limits::save(self.pool, Owner::Cluster, &row.id, own).await);

@@ -86,6 +86,7 @@ Also: terminals, a file browser, cron jobs, jump servers, DNS records at GoDaddy
 - Config view: secrets, network policies, ingresses, certificates
 - Services: their ports and which pods answer, with the ones that nobody answers for on top
 - View a ConfigMap and edit it: the change is shown as a diff first, and refused when somebody else changed it in between
+- Several projects in one cluster, each with its own repository, deploys, limits and deploy key ([how](docs/new/shared-cluster.md))
 - Quotas and limit ranges per namespace: how much of each quota is used, with the almost full ones marked
 - Installed Helm releases: chart, versions, revision and state, without the values
 - Data actions defined by the stack (list database dumps, show Kafka topics, and so on)

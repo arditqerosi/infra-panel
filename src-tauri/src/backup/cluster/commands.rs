@@ -121,9 +121,7 @@ pub async fn restore_cluster_backup(
     ensure_writable(&conn.cluster)?;
     let _busy = Busy::start(&cluster_id)?;
     // After taking the lock: a deploy looks at the lock after it is registered, so one of them stops.
-    if runs.is_running(&cluster_id).await {
-        return Err("The cluster is being deployed to. Restore when the deploy has ended.".to_string());
-    }
+    crate::pipeline::run::ensure_not_running(&crate::cluster::repository::overlapping(pool.inner(), &conn.cluster).await?, &runs).await?;
     let root = copies_folder(&app);
     let is_it = |b: &&Backup| b.service == service && b.database == database && b.file == file;
     let result = async {

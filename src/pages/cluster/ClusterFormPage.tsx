@@ -8,7 +8,7 @@ import { Button, Card, ConfirmModal, PageHeader, Select, TextField } from "@/com
 import { FieldLabel } from "@/components/FieldLabel";
 import { fieldHint } from "@/components/TextField";
 import { Notice } from "@/components/infra/bits";
-import type { KubeContext, SaveCluster, Server } from "@/types";
+import type { Cluster, KubeContext, SaveCluster, Server } from "@/types";
 
 const EMPTY: SaveCluster = {
   name: "",
@@ -22,9 +22,11 @@ const EMPTY: SaveCluster = {
 export function ClusterFormPage() {
   const clusterService = useService(ClusterService);
   const serverService = useService(ServerService);
-  const { id } = useParams<{ id: string }>();
+  const { id, ownerId } = useParams<{ id: string; ownerId: string }>();
   const navigate = useNavigate();
-  const [form, setForm] = useState<SaveCluster>(EMPTY);
+  const [form, setForm] = useState<SaveCluster>({ ...EMPTY, part_of: ownerId });
+  /** The cluster that this is a project of. */
+  const [owner, setOwner] = useState<Cluster | null>(null);
   const [contexts, setContexts] = useState<KubeContext[]>([]);
   const [contextsError, setContextsError] = useState<string | null>(null);
   const [servers, setServers] = useState<Server[]>([]);
@@ -45,7 +47,12 @@ export function ClusterFormPage() {
   }, [id]);
 
   useEffect(() => {
-    if (form.access_kind !== "kubeconfig") return;
+    if (!form.part_of) return;
+    clusterService.getCluster(form.part_of).then(setOwner).catch((e) => setError(String(e)));
+  }, [form.part_of]);
+
+  useEffect(() => {
+    if (form.part_of || form.access_kind !== "kubeconfig") return;
     setContextsError(null);
     clusterService
       .listKubeContexts(form.kubeconfig_path || undefined)
@@ -54,14 +61,14 @@ export function ClusterFormPage() {
         setContexts([]);
         setContextsError(String(e));
       });
-  }, [form.access_kind, form.kubeconfig_path]);
+  }, [form.part_of, form.access_kind, form.kubeconfig_path]);
 
   function set<K extends keyof SaveCluster>(key: K, value: SaveCluster[K]) {
     setForm((old) => ({ ...old, [key]: value }));
   }
 
   async function submit() {
-    if (form.access_kind === "ssh_tunnel" && !form.server_id) {
+    if (!isProject && form.access_kind === "ssh_tunnel" && !form.server_id) {
       setError("Choose the server the cluster is reached through.");
       return;
     }
@@ -81,7 +88,7 @@ export function ClusterFormPage() {
     if (!id) return;
     try {
       await clusterService.deleteCluster(id);
-      navigate("/clusters");
+      navigate(form.part_of ? `/clusters/${form.part_of}` : "/clusters");
     } catch (e) {
       setError(String(e));
       setConfirmDelete(false);
@@ -96,36 +103,42 @@ export function ClusterFormPage() {
   }
 
   const monitored = form.monitored ?? form.environment === "production";
-  const overSsh = form.access_kind === "ssh_tunnel";
+  const isProject = !!form.part_of;
+  const overSsh = (owner ?? form).access_kind === "ssh_tunnel";
 
   return (
     <div className="max-w-2xl">
       <Button variant="secondary" onClick={() => navigate(-1)} className="mb-6">
         Back
       </Button>
-      <PageHeader title={id ? "Edit cluster" : "Add cluster"} />
+      <PageHeader
+        title={`${id ? "Edit" : "Add"} ${isProject ? "project" : "cluster"}`}
+        note={owner && `In ${owner.name}. It is reached in the same way as the cluster.`}
+      />
       <Card flat>
         <Form onSubmit={submit} className="flex flex-col gap-4">
           <TextField label="Name" required value={form.name} onChange={(name) => set("name", name)} />
 
-          <div>
-            <FieldLabel label="How this machine reaches the cluster" />
-            <div className="flex flex-wrap gap-2">
-              <Button variant="secondary" active={!overSsh} onClick={() => set("access_kind", "kubeconfig")}>
-                Kubeconfig on this machine
-              </Button>
-              <Button variant="secondary" active={overSsh} onClick={() => set("access_kind", "ssh_tunnel")}>
-                Through a server (SSH)
-              </Button>
+          {!isProject && (
+            <div>
+              <FieldLabel label="How this machine reaches the cluster" />
+              <div className="flex flex-wrap gap-2">
+                <Button variant="secondary" active={!overSsh} onClick={() => set("access_kind", "kubeconfig")}>
+                  Kubeconfig on this machine
+                </Button>
+                <Button variant="secondary" active={overSsh} onClick={() => set("access_kind", "ssh_tunnel")}>
+                  Through a server (SSH)
+                </Button>
+              </div>
+              <p className={fieldHint}>
+                {overSsh
+                  ? "The Kubernetes API stays closed to the internet: the panel reaches it through an SSH tunnel to the server."
+                  : "For a local cluster (k3d, kind, minikube) or any cluster your kubeconfig already reaches."}
+              </p>
             </div>
-            <p className={fieldHint}>
-              {overSsh
-                ? "The Kubernetes API stays closed to the internet: the panel reaches it through an SSH tunnel to the server."
-                : "For a local cluster (k3d, kind, minikube) or any cluster your kubeconfig already reaches."}
-            </p>
-          </div>
+          )}
 
-          {!overSsh && (
+          {!isProject && !overSsh && (
             <>
               <TextField
                 label="Kubeconfig file"
@@ -149,7 +162,7 @@ export function ClusterFormPage() {
             </>
           )}
 
-          {overSsh && (
+          {!isProject && overSsh && (
             <>
               <Select
                 label="Server"
@@ -199,15 +212,19 @@ export function ClusterFormPage() {
           )}
 
           <div className="grid gap-4 sm:grid-cols-2">
-            <Select
-              label="Environment"
-              value={form.environment}
-              onChange={(environment) => set("environment", environment as SaveCluster["environment"])}
-              options={["local", "staging", "production"].map((name) => ({ value: name, label: name }))}
-            />
+            {!isProject && (
+              <Select
+                label="Environment"
+                value={form.environment}
+                onChange={(environment) => set("environment", environment as SaveCluster["environment"])}
+                options={["local", "staging", "production"].map((name) => ({ value: name, label: name }))}
+              />
+            )}
             <TextField
               label="Namespaces"
-              placeholder="all (or: platform, monitoring)"
+              required={isProject}
+              placeholder={isProject ? "shop" : "all (or: shop, monitoring)"}
+              hint={isProject && "Only what is in them is shown here. No other project may have the same."}
               value={form.namespaces ?? ""}
               onChange={(namespaces) => set("namespaces", namespaces || null)}
             />
@@ -227,20 +244,22 @@ export function ClusterFormPage() {
           />
 
           <div>
-            <Button variant="secondary" active={form.read_only} onClick={() => set("read_only", !form.read_only)}>
-              {form.read_only ? "Read-only: on" : "Read-only: off"}
+            <Button variant="secondary" active={form.read_only} disabled={owner?.read_only} onClick={() => set("read_only", !form.read_only)}>
+              {form.read_only || owner?.read_only ? "Read-only: on" : "Read-only: off"}
             </Button>
-            <p className={fieldHint}>A read-only cluster can be looked at; nothing can be changed from here.</p>
+            <p className={fieldHint}>{owner?.read_only ? `${owner.name} is read-only, and so are its projects.` : `A read-only ${isProject ? "project" : "cluster"} can be looked at; nothing can be changed from here.`}</p>
           </div>
 
-          <div>
-            <Button variant="secondary" active={monitored} onClick={() => set("monitored", !monitored)}>
-              {monitored ? "Watch: on" : "Watch: off"}
-            </Button>
-            <p className={fieldHint}>
-              Checks the cluster every minute from the start of the app, and notifies you when something breaks. On for production unless you choose otherwise.
-            </p>
-          </div>
+          {!isProject && (
+            <div>
+              <Button variant="secondary" active={monitored} onClick={() => set("monitored", !monitored)}>
+                {monitored ? "Watch: on" : "Watch: off"}
+              </Button>
+              <p className={fieldHint}>
+                Checks the cluster every minute from the start of the app, and notifies you when something breaks. On for production unless you choose otherwise.
+              </p>
+            </div>
+          )}
 
           {error && <Notice kind="error">{error}</Notice>}
 
@@ -259,8 +278,8 @@ export function ClusterFormPage() {
       <ConfirmModal
         open={confirmDelete}
         danger
-        title="Remove this cluster from the panel?"
-        message="Only the panel's entry, its saved kubeconfig and its run history are removed. Nothing in the cluster is touched, and its servers go on running. If the app created it, the key for adding servers is removed here too; the control servers keep it. Copies of its state on this computer can then no longer be opened."
+        title={`Remove this ${isProject ? "project" : "cluster"} from the panel?`}
+        message={isProject ? "Only the panel's entry, its backup settings and its run history are removed. What runs in the cluster goes on running, its limits stay, and its deploy keys go on working: end them first on its Overview." : "Only the panel's entry, its projects, its saved kubeconfig and its run history are removed. Nothing in the cluster is touched, and its servers go on running. If the app created it, the key for adding servers is removed here too; the control servers keep it. Copies of its state on this computer can then no longer be opened."}
         confirmText="Remove"
         onConfirm={remove}
         onCancel={() => setConfirmDelete(false)}

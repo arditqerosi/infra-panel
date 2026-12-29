@@ -218,7 +218,7 @@ async fn certificates(clusters: &SharedClusterManager, watches: &SharedWatchMana
                 let expires = date(certificate.not_after.as_deref()?)?;
                 let from = certificate.not_before.as_deref().and_then(date);
                 Some(ExpiryItem {
-                    key: format!("certificate:{id}:{}/{}", certificate.namespace, certificate.name),
+                    key: format!("certificate:{}:{}/{}", conn.cluster.connection_id(), certificate.namespace, certificate.name),
                     kind: "certificate".to_string(),
                     name: certificate.dns_names.first().cloned().unwrap_or(certificate.name),
                     place: place.clone(),
@@ -230,6 +230,9 @@ async fn certificates(clusters: &SharedClusterManager, watches: &SharedWatchMana
             })),
         }
     }
+    // A project and its cluster, both open, see the same one.
+    let mut seen = std::collections::HashSet::new();
+    items.retain(|item| seen.insert(item.key.clone()));
     items
 }
 

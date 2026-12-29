@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Outlet, useLocation, useNavigate, useOutletContext, useParams } from "react-router-dom";
+import { Link, Outlet, useLocation, useNavigate, useOutletContext, useParams } from "react-router-dom";
 import { useService } from "@/di";
 import { ClusterService } from "@/services/cluster.service";
 import { Loading } from "@/components/Loading";
@@ -12,6 +12,8 @@ import type { Cluster, LoadedProfile } from "@/types";
 
 export interface ClusterContext {
   cluster: Cluster;
+  /** Its projects, when several share it. */
+  projects: Cluster[];
   live: ClusterLive;
   /** The stack's profile; null when the cluster has none (the profile tabs say why). */
   profile: LoadedProfile | null;
@@ -34,6 +36,8 @@ export function ClusterLayout() {
   const [error, setError] = useState<string | null>(null);
   const live = useClusterLive(id!);
   const cluster = clusters.find((c) => c.id === id);
+  const owner = clusters.find((c) => c.id === cluster?.part_of);
+  const projects = clusters.filter((c) => c.part_of === id);
 
   useEffect(() => {
     clusterService.listClusters().then(setClusters).catch((e) => setError(String(e)));
@@ -72,15 +76,28 @@ export function ClusterLayout() {
             {cluster.read_only && <ReadOnlyTag />}
           </>
         }
+        note={
+          owner && (
+            <>
+              A project of{" "}
+              <Link to={`/clusters/${owner.id}`} className="text-ink underline">
+                {owner.name}
+              </Link>
+              , which watches it too.
+            </>
+          )
+        }
       >
-        <Button
-          variant="secondary"
-          aria-pressed={cluster.monitored}
-          title="Checks this cluster every minute, also with the window closed, and notifies you when it does not answer, a workload or a node is in trouble, or an alert fires"
-          onClick={toggleMonitored}
-        >
-          Watch: {cluster.monitored ? "on" : "off"}
-        </Button>
+        {!owner && (
+          <Button
+            variant="secondary"
+            aria-pressed={cluster.monitored}
+            title="Checks this cluster every minute, also with the window closed, and notifies you when it does not answer, a workload or a node is in trouble, or an alert fires"
+            onClick={toggleMonitored}
+          >
+            Watch: {cluster.monitored ? "on" : "off"}
+          </Button>
+        )}
         <Button variant="secondary" onClick={() => navigate(`/clusters/${cluster.id}/edit`)}>
           Settings
         </Button>
@@ -95,7 +112,7 @@ export function ClusterLayout() {
       />
       <section className="min-w-0">
         {onTerminal ? (
-          <Outlet context={{ cluster, live, profile, profileError } satisfies ClusterContext} />
+          <Outlet context={{ cluster, projects, live, profile, profileError } satisfies ClusterContext} />
         ) : live.error ? (
           <div className="flex flex-col gap-10">
             <Notice kind="error">
@@ -107,7 +124,7 @@ export function ClusterLayout() {
               </div>
             </Notice>
             {/* When its control servers are lost, a copy of its state brings it back. */}
-            <StateCard cluster={cluster} />
+            {!owner && <StateCard cluster={cluster} />}
           </div>
         ) : !live.snapshot ? (
           <Card className="p-12 text-center">
@@ -121,7 +138,7 @@ export function ClusterLayout() {
                 <Notice kind="warning">{live.snapshot.errors.join("\n")}</Notice>
               </div>
             )}
-            <Outlet context={{ cluster, live, profile, profileError } satisfies ClusterContext} />
+            <Outlet context={{ cluster, projects, live, profile, profileError } satisfies ClusterContext} />
           </>
         )}
       </section>

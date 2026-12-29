@@ -277,8 +277,7 @@ pub async fn use_state_server(app: AppHandle, pool: State<'_, DbPool>, clusters:
     let result = use_it(pool, &copies_folder(&app), &setup, &file, &server_id).await;
     audit::record(pool, "cluster", &cluster_id, "use-state-server", &server_id, None, &result).await;
     result?;
-    watches.stop(&cluster_id).await;
-    clusters.disconnect(&cluster_id).await;
+    crate::cluster::access::connect_again(pool, &clusters, &watches, &cluster_id).await;
     Ok(())
 }
 

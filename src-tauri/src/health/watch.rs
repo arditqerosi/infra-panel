@@ -187,7 +187,7 @@ async fn connect(pool: &DbPool, clusters: &SharedClusterManager, cluster: &Clust
     // The keychain may wait for the person, so it is asked outside the time limit.
     if cluster.access_kind == ACCESS_SSH_TUNNEL {
         let servers = access::ways_in(pool, cluster).await.map_err(Failure::Refused)?;
-        let account = cluster.remote_kubeconfig_path.is_none().then(|| kubeconfig_account(&cluster.id));
+        let account = cluster.remote_kubeconfig_path.is_none().then(|| kubeconfig_account(cluster.connection_id()));
         tokio::task::spawn_blocking(move || {
             servers.iter().try_for_each(server_service::credential_ready)?;
             account.map_or(Ok(None), |account| secrets::get_string(&account)).map(|_| ())
@@ -308,7 +308,7 @@ pub async fn watch(
         }
         // Not told apart from "none": the next look will.
         let watched: Vec<Cluster> =
-            repository::list(&pool).await.unwrap_or_default().into_iter().filter(|c| c.monitored).collect();
+            repository::list(&pool).await.unwrap_or_default().into_iter().filter(|c| c.monitored && c.part_of.is_none()).collect();
         let known = |id: &String| watched.iter().any(|c| &c.id == id);
         memories.retain(|id, _| known(id));
         monitor.problems.lock().await.retain(|id, _| known(id));

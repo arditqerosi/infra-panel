@@ -74,7 +74,7 @@ CREATE INDEX idx_deployments_project_id ON deployments(project_id);
 
 | Tables | For |
 |--------|-----|
-| `clusters` | Saved clusters. A kubeconfig that was pasted is in the keychain |
+| `clusters` | Saved clusters, and their projects (`part_of` = the cluster). A project keeps a copy of how its cluster is reached. A kubeconfig that was pasted is in the keychain |
 | `cluster_setups`, `cluster_nodes` | Clusters the app created: the state of each step, and which server is which node |
 | `cluster_gone_claims` | Storage that is being replaced after a server died, to go on after a stop |
 | `cluster_outage_aside` | Points of "If a server dies" that were put aside, with the reason |

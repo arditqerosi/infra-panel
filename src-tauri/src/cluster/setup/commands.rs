@@ -384,7 +384,7 @@ pub async fn plan_server_removal(pool: State<'_, DbPool>, clusters: State<'_, Sh
     let (i, mut plan) = removal(&conn, &cluster, &node).await?;
     let next = cluster.nodes.iter().enumerate().find(|(j, n)| *j != i && n.role == Role::Control);
     if let Some((_, next)) = next.filter(|_| conn.cluster.server_id.as_ref() == Some(&cluster.nodes[i].server_id)) {
-        plan.next = Some(Next { server: next.name.clone(), deploys: access::ready_to_deploy(pool.inner(), &conn.cluster, &next.server_id).await? });
+        plan.next = Some(Next { server: next.name.clone(), deploys: access::all_ready_to_deploy(pool.inner(), &cluster_id, &next.server_id).await? });
     }
     Ok(plan)
 }
@@ -451,8 +451,7 @@ fn work(app: AppHandle, pool: DbPool, setup: ClusterSetup, claim: Claim, take_ba
         audit::record(&pool, "cluster", &cluster_id, action, &name, None, &result).await;
         if changes && result.is_ok() {
             // The next call connects again, through the servers there are now.
-            app.state::<crate::k8s::watch::SharedWatchManager>().stop(&cluster_id).await;
-            app.state::<SharedClusterManager>().disconnect(&cluster_id).await;
+            access::connect_again(&pool, &app.state::<SharedClusterManager>(), &app.state::<crate::k8s::watch::SharedWatchManager>(), &cluster_id).await;
         }
         drop(claim);
         match &result {

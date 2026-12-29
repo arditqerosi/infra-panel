@@ -433,13 +433,24 @@ pub(super) async fn lock_spec(pool: &DbPool, cluster: &Cluster) -> Result<Option
 
 /// Refuses while someone deploys to the cluster, from this app or from anywhere that takes the lock.
 pub(crate) async fn ensure_no_deploy(pool: &DbPool, conn: &crate::cluster::service::ClusterConn, runs: &PipelineRegistry) -> Result<(), String> {
-    if runs.is_running(&conn.cluster.id).await {
-        return Err("The cluster is being deployed to".to_string());
+    let entries = crate::cluster::repository::overlapping(pool, &conn.cluster).await?;
+    ensure_not_running(&entries, runs).await?;
+    for entry in &entries {
+        // One without a profile has no lock.
+        let Ok(Some(spec)) = lock_spec(pool, entry).await else { continue };
+        if let Some(lock) = lease::status(&conn.client, &spec.namespace, &spec.name).await?.filter(|lock| !lock.expired) {
+            return Err(format!("{} deploys {} now", lock.holder, entry.name));
+        }
     }
-    // A cluster without a profile has no lock.
-    let Ok(Some(spec)) = lock_spec(pool, &conn.cluster).await else { return Ok(()) };
-    match lease::status(&conn.client, &spec.namespace, &spec.name).await? {
-        Some(lock) if !lock.expired => Err(format!("{} deploys to this cluster now", lock.holder)),
-        _ => Ok(()),
+    Ok(())
+}
+
+/// Only the deploys of this app.
+pub(crate) async fn ensure_not_running(entries: &[Cluster], runs: &PipelineRegistry) -> Result<(), String> {
+    for entry in entries {
+        if runs.is_running(&entry.id).await {
+            return Err(format!("{} is being deployed. Try again when the deploy has ended.", entry.name));
+        }
     }
+    Ok(())
 }

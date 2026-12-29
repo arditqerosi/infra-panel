@@ -53,6 +53,7 @@ pub fn sample() -> Cluster {
         namespaces: None,
         monitored: false,
         more_servers: None,
+        part_of: None,
         created_at: String::new(),
     }
 }

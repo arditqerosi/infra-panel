@@ -22,7 +22,7 @@ const ANSWER_WITHIN: Duration = Duration::from_secs(15);
 /// person added.
 pub async fn ways_in(pool: &DbPool, cluster: &Cluster) -> Result<Vec<Server>, String> {
     let first = cluster.server_id.clone().ok_or("This cluster has no server to tunnel through")?;
-    let made = setups::find(pool, &cluster.id).await?.map(|setup| setup.nodes).unwrap_or_default();
+    let made = setups::find(pool, cluster.connection_id()).await?.map(|setup| setup.nodes).unwrap_or_default();
     // Another kubeconfig than the one of k3s is only known to be on the servers that were named.
     let own = cluster.remote_kubeconfig_path.as_deref() == Some(crate::cluster::setup::config::KUBECONFIG);
     let controls = made.into_iter().filter(|node| own && node.role == Role::Control).map(|node| node.server_id);
@@ -135,10 +135,37 @@ pub async fn ready_to_deploy(pool: &DbPool, cluster: &Cluster, server_id: &str) 
     })
 }
 
+/// The cluster and all its projects, also when a project is given: they are reached in one way.
+async fn same_connection(pool: &DbPool, id: &str) -> Result<Vec<Cluster>, String> {
+    let owner = repository::find(pool, repository::find(pool, id).await?.connection_id()).await?;
+    let projects = repository::projects_of(pool, &owner.id).await?;
+    Ok(std::iter::once(owner).chain(projects).collect())
+}
+
+/// The same for the cluster and each of its projects: they all deploy from there.
+pub async fn all_ready_to_deploy(pool: &DbPool, cluster_id: &str, server_id: &str) -> Result<Vec<Finding>, String> {
+    let mut findings = Vec::new();
+    for entry in same_connection(pool, cluster_id).await? {
+        let found = ready_to_deploy(pool, &entry, server_id).await?;
+        findings.extend(found.into_iter().map(|one| match entry.part_of {
+            Some(_) => Finding { title: format!("{}: {}", entry.name, one.title), ..one },
+            None => one,
+        }));
+    }
+    Ok(findings)
+}
+
+/// After the servers changed: the next call to the cluster, or to one of its projects, connects again.
+pub async fn connect_again(pool: &DbPool, clusters: &SharedClusterManager, watches: &crate::k8s::watch::SharedWatchManager, cluster_id: &str) {
+    for entry in same_connection(pool, cluster_id).await.unwrap_or_default() {
+        watches.stop(&entry.id).await;
+        clusters.disconnect(&entry.id).await;
+    }
+}
+
 #[tauri::command]
 pub async fn check_deploy_server(pool: State<'_, DbPool>, cluster_id: String, server_id: String) -> CmdResult<Vec<Finding>> {
-    let cluster = repository::find(pool.inner(), &cluster_id).await?;
-    ready_to_deploy(pool.inner(), &cluster, &server_id).await
+    all_ready_to_deploy(pool.inner(), &cluster_id, &server_id).await
 }
 
 /// The person decides this: deploys, terminals and data actions then run on the other server.
@@ -146,13 +173,16 @@ pub async fn check_deploy_server(pool: State<'_, DbPool>, cluster_id: String, se
 #[tauri::command]
 pub async fn change_deploy_server(pool: State<'_, DbPool>, clusters: State<'_, SharedClusterManager>, watches: State<'_, crate::k8s::watch::SharedWatchManager>, cluster_id: String, server_id: String) -> CmdResult<()> {
     let pool = pool.inner();
-    let cluster = repository::find(pool, &cluster_id).await?;
-    ensure_writable(&cluster)?;
+    ensure_writable(&repository::find(pool, &cluster_id).await?)?;
+    let entries = same_connection(pool, &cluster_id).await?;
+    let cluster = entries[0].clone();
     let changed = change_over(pool, cluster, &server_id).await;
     crate::audit::record(pool, "cluster", &cluster_id, "change-server", &server_id, None, &changed).await;
     changed?;
-    watches.stop(&cluster_id).await;
-    clusters.disconnect(&cluster_id).await;
+    for entry in entries {
+        watches.stop(&entry.id).await;
+        clusters.disconnect(&entry.id).await;
+    }
     Ok(())
 }
 

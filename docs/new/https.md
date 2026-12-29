@@ -39,7 +39,7 @@ spec:
     email: you@example.com
     privateKeySecretRef: { name: letsencrypt-staging }
     solvers:
-      - http01: { ingress: { ingressClassName: traefik } }
+      - http01: { ingress: { ingressClassName: traefik, serviceType: ClusterIP } }
 ---
 apiVersion: cert-manager.io/v1
 kind: ClusterIssuer
@@ -51,7 +51,7 @@ spec:
     email: you@example.com
     privateKeySecretRef: { name: letsencrypt }
     solvers:
-      - http01: { ingress: { ingressClassName: traefik } }
+      - http01: { ingress: { ingressClassName: traefik, serviceType: ClusterIP } }
 ```
 
 ```bash

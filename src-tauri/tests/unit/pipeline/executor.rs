@@ -54,6 +54,7 @@ fn local_cluster(kubeconfig: &str, context: Option<&str>) -> Cluster {
         namespaces: None,
         monitored: false,
         more_servers: None,
+        part_of: None,
         created_at: String::new(),
     }
 }

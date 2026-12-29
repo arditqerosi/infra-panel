@@ -8,6 +8,8 @@ pub mod remote_kubectl;
 pub mod repository;
 pub mod service;
 pub mod setup;
+pub mod sharing;
 
 pub use commands::*;
 pub use setup::*;
+pub use sharing::*;

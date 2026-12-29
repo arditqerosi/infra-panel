@@ -2,6 +2,7 @@
 //! for alerts, a Sentry-compatible tracker for application errors. The panel stores none of it.
 
 use crate::audit;
+use crate::cluster::model::Cluster;
 use crate::cluster::service::{ensure_writable, ClusterConn, SharedClusterManager};
 use crate::db::DbPool;
 use crate::error::CmdResult;
@@ -217,7 +218,16 @@ pub async fn list_alerts(
         .alertmanager
         .ok_or("The profile names no Alertmanager")?;
     let answer: Value = http::json(&conn.client, &target, "GET", "/api/v2/alerts", &[], None).await?;
-    Ok(parse_alerts(&answer))
+    Ok(only_own(&conn.cluster, parse_alerts(&answer)))
+}
+
+/// The projects of a cluster share one Alertmanager: each sees what is about its own namespaces.
+/// What names no namespace, like a full disk of a server, is seen on the cluster.
+fn only_own(cluster: &Cluster, alerts: Vec<Alert>) -> Vec<Alert> {
+    let Some(own) = cluster.part_of.as_ref().and_then(|_| cluster.namespace_list()) else {
+        return alerts;
+    };
+    alerts.into_iter().filter(|alert| alert.labels.get("namespace").is_some_and(|n| own.contains(n))).collect()
 }
 
 /// The alerts that fire now and are not silenced. `None` = no Alertmanager to ask.
@@ -229,7 +239,7 @@ pub async fn firing(pool: &DbPool, conn: &ClusterConn) -> Result<Option<Vec<Aler
         return Ok(None);
     };
     let answer: Value = http::json(&conn.client, &target, "GET", "/api/v2/alerts", &[], None).await?;
-    Ok(Some(parse_alerts(&answer).into_iter().filter(|a| a.state == "active").collect()))
+    Ok(Some(only_own(&conn.cluster, parse_alerts(&answer)).into_iter().filter(|a| a.state == "active").collect()))
 }
 
 /// Where the stack's Alertmanager is. Kept for a while: this is asked every minute, and reading

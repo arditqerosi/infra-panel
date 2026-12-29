@@ -2,25 +2,31 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useService } from "@/di";
 import { ClusterService } from "@/services/cluster.service";
+import { SharingService } from "@/services/sharing.service";
 import { Button, Card, Pagination } from "@/components";
 import { AddServersModal } from "@/pages/cluster/servers/AddServersModal";
 import { GoneServerModal } from "@/pages/cluster/servers/GoneServerModal";
 import { RemoveServerModal } from "@/pages/cluster/servers/RemoveServerModal";
 import { OutageLine } from "@/pages/cluster/outage/OutageLine";
+import { DeployKeyCard } from "@/pages/cluster/projects/DeployKeyCard";
+import { LimitsCard } from "@/pages/cluster/projects/LimitsCard";
+import { ProjectsCard } from "@/pages/cluster/projects/ProjectsCard";
 import { SearchInput } from "@/components/SearchInput";
 import { Notice, SectionTitle, StatusBadge } from "@/components/infra/bits";
+import { Loading, useLoad } from "@/pages/cluster/config/useLoad";
 import { NodeCard } from "@/components/infra/NodeCard";
 import { WorkloadShapes } from "@/components/infra/WorkloadShapes";
 import { formatAge } from "@/lib/format";
 import { usePaged } from "@/lib/usePaged";
 import { useCluster } from "@/pages/cluster/ClusterLayout";
-import type { ClusterSetup, NodeInfo, OutageReport } from "@/types";
+import type { ClusterSetup, NodeInfo, OutageReport, Sharing } from "@/types";
 
 export function OverviewTab() {
-  const { cluster, live } = useCluster();
+  const { cluster, projects, live } = useCluster();
   const snapshot = live.snapshot!;
   const metrics = live.metrics;
   const clusterService = useService(ClusterService);
+  const sharingService = useService(SharingService);
   const navigate = useNavigate();
   /** Only when this app made the cluster. */
   const [setup, setSetup] = useState<ClusterSetup | null>(null);
@@ -44,6 +50,13 @@ export function OverviewTab() {
     setOutage(null);
     clusterService.clusterOutage(cluster.id).then(setOutage).catch(() => {});
   }, [cluster.id]);
+  const [limitChanges, setLimitChanges] = useState(0);
+  // Only when the cluster is shared.
+  const shared = !!cluster.part_of || projects.length > 0;
+  const { data: sharing, error: sharingError } = useLoad<Sharing | null>(
+    () => (shared ? sharingService.sharing(cluster.id) : Promise.resolve(null)),
+    [cluster.id, shared, limitChanges],
+  );
   const canChange = setup !== null && change === null && !cluster.read_only;
 
   const counts: Record<string, number> = {};
@@ -76,6 +89,18 @@ export function OverviewTab() {
           </div>
         )}
       </Card>
+
+      {cluster.part_of ? (
+        <>
+          {sharing ? <LimitsCard cluster={cluster} sharing={sharing} onChanged={() => setLimitChanges((n) => n + 1)} /> : <Loading error={sharingError} />}
+          <DeployKeyCard cluster={cluster} />
+        </>
+      ) : (
+        <>
+          <ProjectsCard cluster={cluster} projects={projects} snapshot={snapshot} sharing={sharing} />
+          {sharingError && <Notice kind="error">{sharingError}</Notice>}
+        </>
+      )}
 
       <div>
         <SectionTitle
@@ -112,7 +137,8 @@ export function OverviewTab() {
               clusterId={cluster.id}
               node={node}
               usage={metrics?.nodes.find((n) => n.name === node.name)}
-              canWrite={!cluster.read_only}
+              // The servers belong to every project: they are changed on the cluster's own page.
+              canWrite={!cluster.read_only && !cluster.part_of}
               onGone={() => setGone(node.name)}
               onRemove={canChange ? () => setRemoving(node) : undefined}
             />
