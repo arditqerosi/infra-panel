@@ -7,6 +7,7 @@ import { Card } from "@/components/Card";
 import { Button } from "@/components/Button";
 import { ServerHealthInfo } from "@/components/ServerHealthInfo";
 import { ServerIcon } from "@/components/ServerIcon";
+import { Notice } from "@/components/infra/bits";
 import { useServerHealth } from "@/lib/useServerHealth";
 
 type ConnectionStatus = "success" | "failed" | "pending" | "unknown";
@@ -46,6 +47,7 @@ export function ServerList({ servers, onRefresh, onSelectServer, onEditServer }:
     message: string;
   } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Server | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [statusMap, setStatusMap] = useState<Record<string, ConnectionStatus>>({});
 
   function getStatus(serverId: string): ConnectionStatus {
@@ -76,11 +78,12 @@ export function ServerList({ servers, onRefresh, onSelectServer, onEditServer }:
 
   async function confirmDelete() {
     if (!deleteTarget) return;
+    setDeleteError(null);
     try {
       await serverService.deleteServer(deleteTarget.id);
       onRefresh();
     } catch (e) {
-      alert(`Failed to delete: ${e}`);
+      setDeleteError(`${deleteTarget.name} was not deleted: ${e}`);
     } finally {
       setDeleteTarget(null);
     }
@@ -116,6 +119,7 @@ export function ServerList({ servers, onRefresh, onSelectServer, onEditServer }:
 
   return (
     <div className="space-y-4">
+      {deleteError && <Notice kind="error">{deleteError}</Notice>}
       {servers.map((server) => (
         <Card key={server.id} className="p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
