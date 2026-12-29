@@ -1,4 +1,4 @@
-//! A local record of every action the panel takes on a server or cluster.
+//! A local record of every action the panel takes on a server, a cluster or a DNS record.
 
 use crate::db::DbPool;
 use crate::error::{map_err, CmdResult};
@@ -12,7 +12,7 @@ use uuid::Uuid;
 pub struct AuditEntry {
     pub id: String,
     pub at: String,
-    /// `cluster` or `server`
+    /// `cluster`, `server` or `dns`. The id of a `dns` one is the domain.
     pub scope_kind: String,
     pub scope_id: String,
     pub action: String,

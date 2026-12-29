@@ -5,11 +5,14 @@ import { TextField } from "@/components/TextField";
 import type { DnsRecord } from "@/types";
 
 const RECORD_TYPES = ["A", "AAAA", "CNAME", "MX", "TXT", "NS", "SRV", "CAA", "HTTPS"];
+const NAMECHEAP_TYPES = ["A", "AAAA", "ALIAS", "CNAME", "MX", "MXE", "TXT", "NS", "CAA", "URL", "URL301", "FRAME"];
+/** The shortest TTL a provider takes. */
+const MIN_TTL: Record<string, number> = { cloudflare: 1, namecheap: 60 };
 
 interface DnsRecordFormProps {
   form: DnsRecord;
   editing: boolean;
-  cloudflare: boolean;
+  provider: string;
   needsPriority: boolean;
   defaultPriority: number;
   saving: boolean;
@@ -19,7 +22,9 @@ interface DnsRecordFormProps {
 }
 
 /** Adds or changes one record. */
-export function DnsRecordForm({ form, editing, cloudflare, needsPriority, defaultPriority, saving, onChange, onSubmit, onCancel }: DnsRecordFormProps) {
+export function DnsRecordForm({ form, editing, provider, needsPriority, defaultPriority, saving, onChange, onSubmit, onCancel }: DnsRecordFormProps) {
+  const cloudflare = provider === "cloudflare";
+  const types = provider === "namecheap" ? NAMECHEAP_TYPES : RECORD_TYPES;
   return (
     <Card className="p-6">
       <h3 className="text-lg font-semibold text-ink mb-4">
@@ -31,7 +36,7 @@ export function DnsRecordForm({ form, editing, cloudflare, needsPriority, defaul
             label="Type"
             value={form.record_type}
             onChange={(record_type) => onChange({ ...form, record_type })}
-            options={RECORD_TYPES.map((t) => ({ value: t, label: t }))}
+            options={types.map((t) => ({ value: t, label: t }))}
           />
           <TextField
             label="Name"
@@ -64,7 +69,7 @@ export function DnsRecordForm({ form, editing, cloudflare, needsPriority, defaul
           <TextField
             label="TTL (seconds)"
             type="number"
-            min={cloudflare ? 1 : 600}
+            min={MIN_TTL[provider] ?? 600}
             hint={cloudflare ? "1 = automatic" : undefined}
             value={form.ttl ?? 3600}
             onChange={(value) => onChange({ ...form, ttl: Number(value) })}

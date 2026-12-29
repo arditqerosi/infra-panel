@@ -35,7 +35,7 @@ export function ConfirmModal({
         <h3 className="text-lg font-semibold text-ink mb-2">
           {title}
         </h3>
-        <p className="text-muted mb-6">{message}</p>
+        <p className="text-muted mb-6 break-words">{message}</p>
         <div className="flex gap-3 justify-end">
           <Button variant="secondary" onClick={onCancel}>
             {cancelText}

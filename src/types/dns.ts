@@ -5,6 +5,9 @@ export interface DnsProvider {
   created_at: string;
 }
 
+/** An empty key or secret keeps the saved one. */
+export type UpdateDnsProvider = Omit<CreateDnsProvider, "provider">;
+
 export interface CreateDnsProvider {
   name: string;
   provider: string;

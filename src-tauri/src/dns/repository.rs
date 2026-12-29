@@ -32,14 +32,30 @@ pub async fn insert(pool: &DbPool, provider: &DnsProvider) -> Result<(), String>
     Ok(())
 }
 
-/// With its credentials.
-pub async fn fetch_provider(id: &str, pool: &DbPool) -> Result<DnsProvider, String> {
+pub async fn update(pool: &DbPool, provider: &DnsProvider) -> Result<(), String> {
+    sqlx::query("UPDATE dns_providers SET name = ?, api_key = ?, api_secret = ? WHERE id = ?")
+        .bind(&provider.name)
+        .bind(&provider.api_key)
+        .bind(&provider.api_secret)
+        .bind(&provider.id)
+        .execute(pool)
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Without its credentials.
+pub async fn row(id: &str, pool: &DbPool) -> Result<DnsProvider, String> {
     sqlx::query_as::<_, DnsProvider>("SELECT * FROM dns_providers WHERE id = ?")
         .bind(id)
         .fetch_one(pool)
         .await
-        .map_err(|_| "DNS provider not found".to_string())?
-        .unlock()
+        .map_err(|_| "DNS provider not found".to_string())
+}
+
+/// With its credentials.
+pub async fn fetch_provider(id: &str, pool: &DbPool) -> Result<DnsProvider, String> {
+    row(id, pool).await?.unlock()
 }
 
 /// Moves credentials that older versions kept in the database into the keychain.

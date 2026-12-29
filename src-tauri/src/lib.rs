@@ -174,6 +174,7 @@ fn commands() -> Commands {
         cron::toggle_cronjob,
         dns::list_dns_providers,
         dns::create_dns_provider,
+        dns::update_dns_provider,
         dns::delete_dns_provider,
         dns::list_domains,
         dns::list_dns_records,

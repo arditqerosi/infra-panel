@@ -46,10 +46,22 @@ impl DnsProvider {
         if kept {
             self.api_key.clear();
             self.api_secret.clear();
-        } else {
-            let _ = secrets::delete(&account);
         }
+        // An older entry stays: it may be the only copy until the row is saved, and `unlock` prefers the row.
         kept
+    }
+
+    /// With what the person changed. An empty field stays as it is.
+    pub fn changed(mut self, change: UpdateDnsProvider) -> Self {
+        let keep = |new: String, old: &mut String| {
+            if !new.trim().is_empty() {
+                *old = new.trim().to_string();
+            }
+        };
+        keep(change.name, &mut self.name);
+        keep(change.api_key, &mut self.api_key);
+        keep(change.api_secret, &mut self.api_secret);
+        self
     }
 
     /// Fills in the credentials.
@@ -65,6 +77,16 @@ impl DnsProvider {
     }
 }
 
+/// The window never gets the credentials, so an empty one means that it did not change.
+#[derive(Deserialize)]
+pub struct UpdateDnsProvider {
+    pub name: String,
+    #[serde(default)]
+    pub api_key: String,
+    #[serde(default)]
+    pub api_secret: String,
+}
+
 #[derive(Deserialize)]
 pub struct CreateDnsProvider {
     pub name: String,
@@ -74,3 +96,7 @@ pub struct CreateDnsProvider {
     pub api_key: String,
     pub api_secret: String,
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/dns/model.rs"]
+mod tests;

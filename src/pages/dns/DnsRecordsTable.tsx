@@ -2,7 +2,7 @@ import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import type { DnsRecord } from "@/types";
 
-export const recordKey = (record: DnsRecord) => record.id ?? `${record.record_type}:${record.name}`;
+export const recordKey = (record: DnsRecord) => record.id ?? `${record.record_type}:${record.name}:${record.data}`;
 
 interface DnsRecordsTableProps {
   records: DnsRecord[];

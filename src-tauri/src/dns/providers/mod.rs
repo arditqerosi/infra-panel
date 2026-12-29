@@ -1,5 +1,6 @@
 pub mod cloudflare;
 pub mod godaddy;
+pub mod namecheap;
 
 use std::time::Duration;
 

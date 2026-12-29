@@ -62,6 +62,7 @@ async fn there_and_back_for_every_kind_of_start() {
     let starts = [
         vec![record("A", "staging", "1.2.3.4"), record("A", "staging", "1.2.3.5"), record("AAAA", "staging", "2001:db8::1"), record("HTTPS", "staging", ". ipv4hint=1.2.3.4")],
         vec![record("CNAME", "staging", "app.example.net")],
+        vec![record("URL", "staging", "http://www.example.com")],
         vec![],
     ];
     for old in starts {
@@ -89,6 +90,14 @@ async fn a_failure_halfway_puts_the_old_records_back() {
     let both = fake(old.clone(), ("A", 9));
     let error = apply(&both, "example.com", "staging", &old, &to_vpn(&old, "staging", VPN)).await.unwrap_err();
     assert!(!error.unchanged && error.why.contains("They were: A 1.2.3.4, AAAA 2001:db8::1"), "{error:?}");
+}
+
+#[tokio::test]
+async fn a_change_that_was_refused_at_once_changed_nothing() {
+    let old = vec![record("A", "staging", "1.2.3.4")];
+    let fake = fake(old.clone(), ("A", 9));
+    let error = apply(&fake, "example.com", "staging", &old, &to_vpn(&old, "staging", VPN)).await.unwrap_err();
+    assert_eq!(error, Failed { why: "No.".into(), unchanged: true });
 }
 
 #[tokio::test]

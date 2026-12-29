@@ -1,6 +1,7 @@
+use crate::audit;
 use crate::db::DbPool;
 use crate::dns::driver::{DnsRecord, Domain};
-use crate::dns::model::{account, CreateDnsProvider, DnsProvider};
+use crate::dns::model::{account, CreateDnsProvider, DnsProvider, UpdateDnsProvider};
 use crate::dns::repository::{self, fetch_provider};
 use crate::dns::service::DnsManager;
 use crate::error::{map_err, CmdResult};
@@ -38,6 +39,22 @@ pub async fn create_dns_provider(
 }
 
 #[tauri::command]
+pub async fn update_dns_provider(id: String, payload: UpdateDnsProvider, pool: State<'_, DbPool>) -> CmdResult<DnsProvider> {
+    let row = repository::row(&id, &pool).await?;
+    if payload.api_key.trim().is_empty() && payload.api_secret.trim().is_empty() {
+        let provider = row.changed(payload);
+        repository::update(&pool, &provider).await?;
+        return Ok(provider);
+    }
+    // Saved ones that are gone or cannot be read may be replaced. The driver says when one is missing.
+    let mut provider = row.clone().unlock().unwrap_or(row).changed(payload);
+    DnsManager::driver(&provider)?;
+    provider.stash();
+    repository::update(&pool, &provider).await?;
+    Ok(provider)
+}
+
+#[tauri::command]
 pub async fn delete_dns_provider(id: String, pool: State<'_, DbPool>) -> CmdResult<()> {
     sqlx::query("DELETE FROM dns_providers WHERE id = ?")
         .bind(&id)
@@ -63,6 +80,11 @@ pub async fn list_dns_records(
     DnsManager::driver(&provider)?.list_records(&domain).await
 }
 
+/// How a record is named in the audit log.
+fn label(record: &DnsRecord) -> String {
+    format!("{} {}", record.record_type, record.name)
+}
+
 #[tauri::command]
 pub async fn add_dns_record(
     provider_id: String,
@@ -70,8 +92,14 @@ pub async fn add_dns_record(
     record: DnsRecord,
     pool: State<'_, DbPool>,
 ) -> CmdResult<()> {
-    let provider = fetch_provider(&provider_id, &pool).await?;
-    DnsManager::driver(&provider)?.add_record(&domain, record).await
+    let (target, detail) = (label(&record), record.data.clone());
+    let result = async {
+        let provider = fetch_provider(&provider_id, &pool).await?;
+        DnsManager::driver(&provider)?.add_record(&domain, record).await
+    }
+    .await;
+    audit::record(&pool, "dns", &domain, "add record", &target, Some(detail), &result).await;
+    result
 }
 
 #[tauri::command]
@@ -82,10 +110,14 @@ pub async fn update_dns_record(
     record: DnsRecord,
     pool: State<'_, DbPool>,
 ) -> CmdResult<()> {
-    let provider = fetch_provider(&provider_id, &pool).await?;
-    DnsManager::driver(&provider)?
-        .update_record(&domain, &original, record)
-        .await
+    let detail = format!("{} {}, before: {}", label(&record), record.data, original.data);
+    let result = async {
+        let provider = fetch_provider(&provider_id, &pool).await?;
+        DnsManager::driver(&provider)?.update_record(&domain, &original, record).await
+    }
+    .await;
+    audit::record(&pool, "dns", &domain, "change record", &label(&original), Some(detail), &result).await;
+    result
 }
 
 #[tauri::command]
@@ -95,8 +127,11 @@ pub async fn delete_dns_record(
     original: DnsRecord,
     pool: State<'_, DbPool>,
 ) -> CmdResult<()> {
-    let provider = fetch_provider(&provider_id, &pool).await?;
-    DnsManager::driver(&provider)?
-        .delete_record(&domain, &original)
-        .await
+    let result = async {
+        let provider = fetch_provider(&provider_id, &pool).await?;
+        DnsManager::driver(&provider)?.delete_record(&domain, &original).await
+    }
+    .await;
+    audit::record(&pool, "dns", &domain, "delete record", &label(&original), Some(original.data.clone()), &result).await;
+    result
 }

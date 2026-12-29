@@ -6,7 +6,9 @@ import { DnsRecord } from "@/types";
 import { Notice } from "@/components/infra/bits";
 import { Loading } from "@/components/Loading";
 import { Button } from "@/components/Button";
+import { AuditLog } from "@/components/AuditLog";
 import { Card } from "@/components/Card";
+import { ConfirmModal } from "@/components/ConfirmModal";
 import { PageHeader } from "@/components/PageHeader";
 import { SearchInput } from "@/components/SearchInput";
 import { DnsRecordForm } from "@/pages/dns/DnsRecordForm";
@@ -33,7 +35,8 @@ export function DnsDomainPage() {
   const navigate = useNavigate();
   const state = location.state as { providerId?: string; provider?: string } | null;
   const providerId = state?.providerId ?? "";
-  const cloudflare = state?.provider === "cloudflare";
+  const provider = state?.provider ?? "";
+  const cloudflare = provider === "cloudflare";
 
   const [records, setRecords] = useState<DnsRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -44,6 +47,8 @@ export function DnsDomainPage() {
   const [form, setForm] = useState<DnsRecord>(emptyRecord());
   const [saving, setSaving] = useState(false);
   const [deletingKey, setDeletingKey] = useState<string | null>(null);
+  const [showHistory, setShowHistory] = useState(false);
+  const [askDelete, setAskDelete] = useState<DnsRecord | null>(null);
 
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(0);
@@ -147,6 +152,9 @@ export function DnsDomainPage() {
         <Button variant="secondary" onClick={() => navigate("/dns")}>
           Back
         </Button>
+        <Button variant="secondary" active={showHistory} onClick={() => setShowHistory(!showHistory)}>
+          History
+        </Button>
         <Button onClick={openAdd}>Add record</Button>
       </PageHeader>
 
@@ -156,7 +164,7 @@ export function DnsDomainPage() {
         <DnsRecordForm
           form={form}
           editing={!!editState}
-          cloudflare={cloudflare}
+          provider={provider}
           needsPriority={needsPriority}
           defaultPriority={defaultPriority}
           saving={saving}
@@ -164,6 +172,13 @@ export function DnsDomainPage() {
           onSubmit={handleSave}
           onCancel={closeForm}
         />
+      )}
+
+      {showHistory && (
+        <Card className="p-6">
+          {/* Read again when the records were. */}
+          <AuditLog key={String(loading)} scopeId={domain!} />
+        </Card>
       )}
 
       {loading ? (
@@ -189,7 +204,7 @@ export function DnsDomainPage() {
           cloudflare={cloudflare}
           deletingKey={deletingKey}
           onEdit={openEdit}
-          onDelete={handleDelete}
+          onDelete={setAskDelete}
         />
         {pageCount > 1 && (
           <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted">
@@ -222,6 +237,21 @@ export function DnsDomainPage() {
           </div>
         )}
         </>
+      )}
+
+      {askDelete && (
+        <ConfirmModal
+          open
+          danger
+          title={`Delete ${askDelete.record_type} ${askDelete.name} of ${domain}?`}
+          message={`Its value is ${askDelete.data}. This cannot be undone.`}
+          confirmText="Delete"
+          onConfirm={() => {
+            handleDelete(askDelete);
+            setAskDelete(null);
+          }}
+          onCancel={() => setAskDelete(null)}
+        />
       )}
     </div>
   );

@@ -5,7 +5,8 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 pub type Asked = Arc<Mutex<Vec<(String, Value)>>>;
 
 /// Answers on this computer in place of a provider. Keeps every request that changes something,
-/// as `METHOD /path` with its body.
+/// as `METHOD /path` with its body. A body that is not JSON (a form) is part of the line.
+/// A text is answered as it is, anything else as JSON.
 pub async fn serve(answer: fn(&str) -> Value) -> (String, Asked) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
@@ -26,9 +27,14 @@ pub async fn serve(answer: fn(&str) -> Value) -> (String, Asked) {
                 }
             };
             let line = head.lines().next().unwrap().trim_end_matches(" HTTP/1.1").to_string();
-            let reply = answer(&line).to_string();
+            let json = serde_json::from_str(&body).ok();
+            let line = if json.is_none() && !body.is_empty() { format!("{line} {body}") } else { line };
+            let reply = match answer(&line) {
+                Value::String(text) => text,
+                other => other.to_string(),
+            };
             if !line.starts_with("GET") {
-                kept.lock().unwrap().push((line, serde_json::from_str(&body).unwrap_or(Value::Null)));
+                kept.lock().unwrap().push((line, json.unwrap_or(Value::Null)));
             }
             let reply = format!("HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{reply}", reply.len());
             socket.write_all(reply.as_bytes()).await.unwrap();

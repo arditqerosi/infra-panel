@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useService } from "@/di";
 import { DnsService } from "@/services/dns.service";
@@ -7,30 +7,31 @@ import { Notice } from "@/components/infra/bits";
 import { Loading } from "@/components/Loading";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
+import { ConfirmModal } from "@/components/ConfirmModal";
 import { PageHeader } from "@/components/PageHeader";
 import { DnsProviderForm } from "@/pages/dns/DnsProviderForm";
 import { DomainList } from "@/pages/dns/DomainList";
+
+const emptyForm = (): CreateDnsProvider => ({ name: "", provider: "godaddy", api_key: "", api_secret: "" });
 
 export function DnsPage() {
   const dnsService = useService(DnsService);
   const navigate = useNavigate();
 
   const [providers, setProviders] = useState<DnsProvider[]>([]);
-  const [domains, setDomains] = useState<Domain[]>([]);
+  const [domains, setDomains] = useState<Domain[] | null>(null);
+  const latest = useRef<string | null>(null);
   const [activeProvider, setActiveProvider] = useState<DnsProvider | null>(null);
 
   const [loadingProviders, setLoadingProviders] = useState(true);
   const [loadingDomains, setLoadingDomains] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const [showAddProvider, setShowAddProvider] = useState(false);
-  const [form, setForm] = useState<CreateDnsProvider>({
-    name: "",
-    provider: "godaddy",
-    api_key: "",
-    api_secret: "",
-  });
+  const [showForm, setShowForm] = useState(false);
+  const [editing, setEditing] = useState<DnsProvider | null>(null);
+  const [form, setForm] = useState<CreateDnsProvider>(emptyForm());
   const [saving, setSaving] = useState(false);
+  const [askRemove, setAskRemove] = useState<DnsProvider | null>(null);
 
   useEffect(() => {
     loadProviders();
@@ -53,28 +54,38 @@ export function DnsPage() {
   }
 
   async function loadDomains(provider: DnsProvider) {
+    latest.current = provider.id;
+    // An answer for a provider that is no longer chosen must not show under the new one.
+    const current = () => latest.current === provider.id;
+    setDomains(null);
     setLoadingDomains(true);
     setError(null);
     try {
       const list = await dnsService.listDomains(provider.id);
-      setDomains(list);
+      if (current()) setDomains(list);
     } catch (e) {
-      setError(String(e));
+      if (current()) setError(String(e));
     } finally {
-      setLoadingDomains(false);
+      if (current()) setLoadingDomains(false);
     }
   }
 
-  async function handleAddProvider() {
+  function openForm(provider: DnsProvider | null) {
+    setEditing(provider);
+    setForm(provider ? { name: provider.name, provider: provider.provider, api_key: "", api_secret: "" } : emptyForm());
+    setShowForm(true);
+  }
+
+  async function handleSaveProvider() {
     setSaving(true);
     setError(null);
     try {
-      const created = await dnsService.createProvider(form);
-      setProviders((prev) => [created, ...prev]);
-      setActiveProvider(created);
-      setShowAddProvider(false);
-      setForm({ name: "", provider: "godaddy", api_key: "", api_secret: "" });
-      loadDomains(created);
+      const { provider: _kind, ...change } = form;
+      const saved = editing ? await dnsService.updateProvider(editing.id, change) : await dnsService.createProvider(form);
+      setProviders((prev) => (editing ? prev.map((p) => (p.id === saved.id ? saved : p)) : [saved, ...prev]));
+      setActiveProvider(saved);
+      setShowForm(false);
+      loadDomains(saved);
     } catch (e) {
       setError(String(e));
     } finally {
@@ -89,9 +100,12 @@ export function DnsPage() {
       setProviders(remaining);
       if (activeProvider?.id === id) {
         setActiveProvider(remaining[0] ?? null);
-        setDomains([]);
+        latest.current = null;
+        setDomains(null);
+        setLoadingDomains(false);
         if (remaining[0]) loadDomains(remaining[0]);
       }
+      if (editing?.id === id) setShowForm(false);
     } catch (e) {
       setError(String(e));
     }
@@ -109,18 +123,19 @@ export function DnsPage() {
   return (
     <div className="space-y-6">
       <PageHeader title="DNS" note="Records of your domains, changed through the provider's API.">
-        <Button onClick={() => setShowAddProvider(true)}>Add provider</Button>
+        <Button onClick={() => openForm(null)}>Add provider</Button>
       </PageHeader>
 
       {error && <Notice kind="error">{error}</Notice>}
 
-      {showAddProvider && (
+      {showForm && (
         <DnsProviderForm
           form={form}
+          editing={!!editing}
           saving={saving}
           onChange={setForm}
-          onSubmit={handleAddProvider}
-          onCancel={() => setShowAddProvider(false)}
+          onSubmit={handleSaveProvider}
+          onCancel={() => setShowForm(false)}
         />
       )}
 
@@ -131,10 +146,13 @@ export function DnsPage() {
               <Button size="sm" variant="ghost" active={activeProvider?.id === p.id} onClick={() => handleSelectProvider(p)}>
                 {p.name}
               </Button>
+              <Button variant="ghost" size="sm" onClick={() => openForm(p)}>
+                Edit
+              </Button>
               <Button
                 variant="danger"
                 size="sm"
-                onClick={() => handleDeleteProvider(p.id)}
+                onClick={() => setAskRemove(p)}
                 title="Remove provider"
               >
                 ✕
@@ -144,12 +162,12 @@ export function DnsPage() {
         </div>
       )}
 
-      {providers.length === 0 && !showAddProvider && (
+      {providers.length === 0 && !showForm && (
         <Card className="p-10 text-center">
           <p className="text-muted mb-4">
-            No DNS providers configured. Add the API credentials of GoDaddy or Cloudflare to get started.
+            No DNS providers configured. Add the API credentials of GoDaddy, Cloudflare or Namecheap to get started.
           </p>
-          <Button onClick={() => setShowAddProvider(true)} variant="primary" size="sm">
+          <Button onClick={() => openForm(null)} variant="primary" size="sm">
             Add provider
           </Button>
         </Card>
@@ -162,7 +180,7 @@ export function DnsPage() {
           </h3>
           {loadingDomains ? (
             <Loading />
-          ) : domains.length === 0 ? (
+          ) : !domains ? null : domains.length === 0 ? (
             <Card className="p-6 text-center text-muted">
               No active domains found on this account.
             </Card>
@@ -177,6 +195,21 @@ export function DnsPage() {
             />
           )}
         </div>
+      )}
+
+      {askRemove && (
+        <ConfirmModal
+          open
+          danger
+          title={`Remove ${askRemove.name} from the app?`}
+          message="Its saved API credentials are deleted here. Your domains and their records stay as they are."
+          confirmText="Remove"
+          onConfirm={() => {
+            handleDeleteProvider(askRemove.id);
+            setAskRemove(null);
+          }}
+          onCancel={() => setAskRemove(null)}
+        />
       )}
     </div>
   );

@@ -8,8 +8,9 @@ use crate::dns::service::DnsManager;
 use serde::{Deserialize, Serialize};
 use std::net::Ipv4Addr;
 
-/// Types that say where a website is. An HTTPS record can carry addresses too.
-const LEADING: [&str; 4] = ["A", "AAAA", "CNAME", "HTTPS"];
+/// Types that say where a website is. An HTTPS record can carry addresses too. The last four are
+/// Namecheap's: an alias, and pages that send visitors on.
+const LEADING: [&str; 8] = ["A", "AAAA", "CNAME", "HTTPS", "ALIAS", "URL", "URL301", "FRAME"];
 
 /// The records as they were, and where.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -106,7 +107,14 @@ async fn apply(driver: &dyn DnsDriver, zone: &str, name: &str, seen: &[DnsRecord
         return Err(nothing_done("The DNS records changed since you looked. Look again.".to_string()));
     }
     let Err(error) = replace(driver, zone, name, &now, then).await else { return Ok(()) };
-    let halfway = leading(driver.list_records(zone).await.unwrap_or_else(|_| then.to_vec()), name);
+    let halfway = match driver.list_records(zone).await {
+        Ok(records) => leading(records, name),
+        Err(_) => then.to_vec(),
+    };
+    // Refused before anything was written, so there is nothing to put back.
+    if same(&halfway, &now) {
+        return Err(nothing_done(error));
+    }
     match replace(driver, zone, name, &halfway, &now).await {
         Ok(()) => Err(Failed { why: format!("{error} The old records are back."), unchanged: true }),
         Err(again) => {
