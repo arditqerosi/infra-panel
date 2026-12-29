@@ -16,6 +16,7 @@ pub struct Profile {
     pub tunnels: Vec<TunnelSpec>,
     pub monitoring: Option<Monitoring>,
     pub data: Vec<DataAction>,
+    pub previews: Option<Previews>,
 }
 
 fn default_source() -> String {
@@ -172,6 +173,55 @@ pub struct ExecTarget {
     pub container: Option<String>,
 }
 
+/// How a temporary copy of the stack for one branch is made. Its steps run inside the copy.
+#[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct Previews {
+    /// `{name}-shop.preview.example.com`. Without it: `{name}` under the cluster's address for copies.
+    pub address: Option<String>,
+    /// Which branches may have a copy: a name, or a pattern such as `feature/*`. Without it: all.
+    pub branches: Option<String>,
+    /// After how many days a copy ends. Without it: what the cluster's setup says.
+    pub days: Option<i64>,
+    pub limits: PreviewLimits,
+    /// Images that must be in the registry first, with their tag: `ghcr.io/acme/shop:{version}`.
+    pub images: Vec<String>,
+    /// Name of a Secret that the app makes from the saved registry token, for private images.
+    pub image_secret: Option<String>,
+    pub open: Vec<OpenPath>,
+    /// The image whose programs the steps use. Without it: one with kubectl, helm, yq and jq.
+    pub tools: Option<String>,
+    /// Folders and files the steps apply, looked at for what a copy would be refused.
+    pub files: Vec<String>,
+    pub workdir: Option<String>,
+    pub env: BTreeMap<String, String>,
+    pub steps: Vec<Step>,
+}
+
+/// GB for memory and storage.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct PreviewLimits {
+    pub memory: f64,
+    pub pods: i64,
+    pub storage: f64,
+}
+
+impl Default for PreviewLimits {
+    fn default() -> Self {
+        Self { memory: 2.0, pods: 15, storage: 10.0 }
+    }
+}
+
+/// What a copy's address leads to.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct OpenPath {
+    pub path: String,
+    pub service: String,
+    pub port: u16,
+}
+
 fn is_identifier(value: &str) -> bool {
     !value.is_empty()
         && value
@@ -207,7 +257,7 @@ impl Profile {
             }
             action.validate()?;
         }
-        Ok(())
+        self.previews.as_ref().map_or(Ok(()), Previews::validate)
     }
 }
 
@@ -220,21 +270,71 @@ impl Versions {
     }
 }
 
+fn validate_steps<'a>(steps: &'a [Step], names: impl Iterator<Item = &'a String>) -> Result<(), String> {
+    let mut seen = HashSet::new();
+    for step in steps {
+        step.validate_id()?;
+        if !seen.insert(&step.id) {
+            return Err(format!("Step id '{}' is used twice", step.id));
+        }
+        step.validate_run()?;
+    }
+    match names.chain(steps.iter().flat_map(|s| s.env.keys())).find(|name| !is_env_name(name)) {
+        Some(name) => Err(format!("'{name}' is not a valid environment variable name")),
+        None => Ok(()),
+    }
+}
+
 impl Pipeline {
     fn validate(&self) -> Result<(), String> {
-        let mut seen = HashSet::new();
-        for step in &self.steps {
-            step.validate_id()?;
-            if !seen.insert(&step.id) {
-                return Err(format!("Step id '{}' is used twice", step.id));
+        validate_steps(&self.steps, self.env.keys().chain(&self.version_env))
+    }
+}
+
+/// What Kubernetes takes as the name of a Service or a Secret.
+fn is_object_name(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 63
+        && !value.starts_with('-')
+        && !value.ends_with('-')
+        && value.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
+const MOST_DAYS: i64 = 30;
+const MOST_STEPS: usize = 20;
+
+impl Previews {
+    fn validate(&self) -> Result<(), String> {
+        let wrong = |what: &str| Err(format!("previews.{what}"));
+        if let Some(address) = &self.address {
+            let first = address.split('.').next().unwrap_or_default();
+            if address.matches("{name}").count() != 1 || !first.contains("{name}") || !address.contains('.') {
+                return wrong("address needs {name} once, in its first part: '{name}.preview.example.com'");
             }
-            step.validate_run()?;
         }
-        let mut names = self.env.keys().chain(self.steps.iter().flat_map(|s| s.env.keys())).chain(&self.version_env);
-        match names.find(|name| !is_env_name(name)) {
-            Some(name) => Err(format!("'{name}' is not a valid environment variable name")),
-            None => Ok(()),
+        if self.days.is_some_and(|days| !(1..=MOST_DAYS).contains(&days)) {
+            return wrong("days must be between 1 and 30");
         }
+        let limits = &self.limits;
+        if !(0.25..=1024.0).contains(&limits.memory) || !(1..=500).contains(&limits.pods) || !(0.0..=10240.0).contains(&limits.storage) {
+            return wrong("limits: memory is at least 0.25 (GB), pods at least 1, storage at least 0 (GB)");
+        }
+        if self.open.is_empty() {
+            return wrong("open needs at least one entry, such as { path: /, service: web, port: 80 }");
+        }
+        if let Some(open) = self.open.iter().find(|open| !open.path.starts_with('/') || !is_object_name(&open.service) || open.port == 0) {
+            return wrong(&format!("open: '{}' to '{}' needs a path that starts with /, the name of a Service and its port", open.path, open.service));
+        }
+        if self.image_secret.as_deref().is_some_and(|name| !is_object_name(name)) {
+            return wrong("image_secret has small letters, digits and -");
+        }
+        if self.workdir.as_deref().is_some_and(|dir| dir.starts_with(['/', '~']) || dir.split('/').any(|part| part == "..")) {
+            return wrong("workdir is a folder in the repository");
+        }
+        if self.steps.is_empty() || self.steps.len() > MOST_STEPS {
+            return wrong("steps needs between 1 and 20 steps");
+        }
+        validate_steps(&self.steps, self.env.keys()).map_err(|e| format!("previews: {e}"))
     }
 }
 

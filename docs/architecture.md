@@ -60,6 +60,18 @@ Both are kept in the OS keychain (`src-tauri/src/secrets.rs`), like tokens and k
 | `k8s/copying.rs` | Databases and volumes with copies on several servers |
 | `backup/state/` | Copies of a cluster's state, and the restore |
 
+## Preview environments
+
+`src-tauri/src/cluster/previews/` makes temporary copies of a project, each in its own namespace. The cluster is the only record: labels and annotations of the namespace say of which branch it is, who made it and when it ends.
+
+- **A branch is not trusted.** Its steps run in a pod inside the copy (`make.rs`), with a role that knows only that namespace and cannot change the address, the network rules or the quotas (`objects.rs`). The first container proves that the network rules work and that no Service can take an address of a server, before it takes the files of the branch. The saved registry token goes only to registries that the checked out file of the project names, never to one that only the branch names.
+- **Address:** Traefik asks a small login page in the namespace `previews` before it shows a copy. The password is in a rule there, which the copy cannot read.
+- **Setup** (`setup.rs`) is once for the cluster. Traefik reads one certificate list only, so the app adds an entry to the one that is there.
+- **Removal** (`remove.rs`) checks the label and the id of the namespace, and the cluster checks the id again. `watch.rs` removes ended copies by the cluster's own clock. A date that cannot be read never ends a copy.
+- Copies are left out of health alarms, outage messages and database backups.
+
+For people who use it: [A temporary copy for each branch](new/previews.md).
+
 ## VPN gateways
 
 `src-tauri/src/vpn/` installs OpenVPN on a saved server and decides which devices may connect.

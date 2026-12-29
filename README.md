@@ -90,6 +90,7 @@ Also: terminals, a file browser, cron jobs, jump servers, DNS records at GoDaddy
 - Several projects in one cluster, each with its own repository, deploys, limits and deploy key ([how](docs/new/shared-cluster.md))
 - Quotas and limit ranges per namespace: how much of each quota is used, with the almost full ones marked
 - Helm packages: install, update, go back and remove, each with a preview; newer versions; ready choices; save all to a file ([docs/packages.md](docs/packages.md))
+- Preview environments: a temporary copy of a project for one branch, at its own address, behind a password, removed after some days ([how](docs/new/previews.md))
 - Data actions defined by the stack (list database dumps, show Kafka topics, and so on)
 - A cluster can be marked read-only
 

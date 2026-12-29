@@ -11,6 +11,7 @@ export const CLUSTER_TABS = [
   ["tunnels", "Tunnels"],
   ["config", "Config"],
   ["packages", "Packages"],
+  ["previews", "Previews"],
   ["data", "Data"],
   ["terminal", "Terminal"],
   ["audit", "Audit"],

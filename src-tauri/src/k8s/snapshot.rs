@@ -10,6 +10,7 @@ use k8s_openapi::api::batch::v1::{CronJob, Job};
 use k8s_openapi::api::core::v1::{Event, Node, Pod, PodSpec};
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::{ObjectMeta, Time};
 use kube::api::DynamicObject;
+use kube::Resource;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
@@ -46,6 +47,26 @@ pub struct Inputs {
     pub events: Vec<Arc<Event>>,
     pub hpas: Vec<Arc<HorizontalPodAutoscaler>>,
     pub scaled_objects: Vec<Arc<DynamicObject>>,
+}
+
+impl Inputs {
+    /// Without what runs in these namespaces.
+    pub fn without(mut self, namespaces: &BTreeSet<String>) -> Self {
+        fn drop<K: Resource>(all: &mut Vec<Arc<K>>, namespaces: &BTreeSet<String>) {
+            all.retain(|one| !one.meta().namespace.as_ref().is_some_and(|namespace| namespaces.contains(namespace)));
+        }
+        drop(&mut self.deployments, namespaces);
+        drop(&mut self.statefulsets, namespaces);
+        drop(&mut self.daemonsets, namespaces);
+        drop(&mut self.replicasets, namespaces);
+        drop(&mut self.jobs, namespaces);
+        drop(&mut self.cronjobs, namespaces);
+        drop(&mut self.pods, namespaces);
+        drop(&mut self.events, namespaces);
+        drop(&mut self.hpas, namespaces);
+        drop(&mut self.scaled_objects, namespaces);
+        self
+    }
 }
 
 fn time(value: &Option<Time>) -> Option<String> {

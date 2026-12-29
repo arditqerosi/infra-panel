@@ -6,12 +6,12 @@
 #
 # A read-only panel: delete the `infra-panel-operate` ClusterRole and its binding below.
 #
-# What it can never do, because no rule here grants it: delete a namespace; create workloads from manifests; change network policies, services or
+# What it can never do without the optional roles below: delete a namespace; create workloads from manifests; change network policies, services or
 # secrets.
-# Nine optional roles below are created but not granted: reading secrets, reading Helm releases,
+# Ten optional roles below are created but not granted: reading secrets, reading Helm releases,
 # reading who has which rights, emptying nodes, giving up a dead server (which may delete volumes
 # and claims), editing workload YAML, changing config maps, putting domains behind the VPN, and sharing the cluster between projects
-# (namespaces, quotas, limits and deploy keys).
+# (namespaces, quotas, limits and deploy keys), and preview environments (which also delete namespaces).
 # Until you bind them, the panel cannot do any of that either.
 #
 # One thing to know about `infra-panel-operate`: Kubernetes cannot allow "restart" alone. The
@@ -339,6 +339,122 @@ rules:
     resourceNames: [infra-panel-project-deploy]
     verbs: [get, bind]
 ---
+# What the steps and programs of a preview environment may do, in the namespace of that copy only.
+# The app binds it there; do not bind it for the whole cluster. The app has the same rules
+# (`cluster/previews/objects.rs`). Web addresses, network rules and rights are missing on purpose:
+# with them a copy could take visitors of production.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: infra-panel-preview
+rules:
+  - apiGroups: [""]
+    resources: [configmaps, secrets, services, persistentvolumeclaims, pods, serviceaccounts]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [""]
+    resources: [pods/exec, pods/portforward]
+    verbs: [get, create]
+  - apiGroups: [""]
+    resources: [pods/log, events, namespaces, resourcequotas, limitranges]
+    verbs: [get, list, watch]
+  - apiGroups: [apps]
+    resources: [deployments, statefulsets, daemonsets, deployments/scale, statefulsets/scale]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [apps]
+    resources: [replicasets]
+    verbs: [get, list, watch]
+  - apiGroups: [batch]
+    resources: [jobs, cronjobs]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [policy]
+    resources: [poddisruptionbudgets]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [autoscaling]
+    resources: [horizontalpodautoscalers]
+    verbs: [get, list, watch, create, update, patch, delete]
+---
+# Refuses `externalIPs` in copies: with them a Service takes an address on every server. It changes
+# nothing outside namespaces of copies. Needs Kubernetes 1.30.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: infra-panel-preview-addresses
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [services]
+  validations:
+    - expression: "!has(object.spec.externalIPs) || size(object.spec.externalIPs) == 0"
+      message: A copy may not take addresses of the servers (externalIPs)
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: infra-panel-preview-addresses
+spec:
+  policyName: infra-panel-preview-addresses
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchLabels: { infra-panel/preview: "true" }
+---
+# OPTIONAL: preview environments (Previews tab): making and deleting a copy for each branch. Think
+# before you bind it. Kubernetes cannot limit these rights to copies: whoever holds this token can
+# DELETE ANY NAMESPACE, also production, change every web address and network rule, and with the role
+# above read every secret and run any pod. That is almost a cluster admin. The app deletes only a
+# namespace that it labelled itself. Safest is a cluster only for previews.
+# Without this role the buttons say so.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: infra-panel-previews
+rules:
+  - apiGroups: [""]
+    resources: [namespaces]
+    verbs: [get, list, create, patch, delete]
+  - apiGroups: [""]
+    resources: [resourcequotas, limitranges, serviceaccounts, secrets, configmaps, services]
+    verbs: [get, list, create, patch]
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [delete]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [create, delete]
+  - apiGroups: [apps]
+    resources: [deployments]
+    verbs: [create, patch]
+  - apiGroups: [networking.k8s.io]
+    resources: [ingresses, networkpolicies]
+    verbs: [get, list, create, patch]
+  - apiGroups: [networking.k8s.io]
+    resources: [ingressclasses]
+    verbs: [get, list]
+  - apiGroups: [scheduling.k8s.io]
+    resources: [priorityclasses]
+    verbs: [get, list]
+  - apiGroups: [traefik.io]
+    resources: [middlewares, tlsstores]
+    verbs: [get, list, create, patch, update, delete]
+  - apiGroups: [cert-manager.io]
+    resources: [certificates, issuers, clusterissuers]
+    verbs: [get, list, create, patch, delete]
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [rolebindings]
+    verbs: [create, patch]
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [clusterroles]
+    resourceNames: [infra-panel-preview]
+    verbs: [get, bind]
+  - apiGroups: [admissionregistration.k8s.io]
+    resources: [validatingadmissionpolicies, validatingadmissionpolicybindings]
+    resourceNames: [infra-panel-preview-addresses]
+    verbs: [get]
+---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
@@ -357,4 +473,4 @@ subjects:
 # To grant an optional role, add a ClusterRoleBinding like the two above for
 # `infra-panel-secrets-reader`, `infra-panel-helm-reader`, `infra-panel-roles-reader`,
 # `infra-panel-nodes`, `infra-panel-gone-servers`, `infra-panel-yaml-editor`,
-# `infra-panel-configmap-editor`, `infra-panel-private-domains` or `infra-panel-projects`.
+# `infra-panel-configmap-editor`, `infra-panel-private-domains`, `infra-panel-projects` or `infra-panel-previews`.

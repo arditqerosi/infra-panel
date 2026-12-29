@@ -66,3 +66,31 @@ fn refuses_what_would_surprise_at_deploy_time() {
     assert!(bad("data: [ { id: x, name: X, kind: exec } ]").contains("target"));
     assert!(bad("tunnels: [ { name: X, service: 'no-port' } ]").contains("does not parse"));
 }
+
+#[test]
+fn reads_how_a_copy_is_made() {
+    let previews = |more: &str| {
+        let text = format!("previews: {{ open: [ {{ path: /, service: web, port: 80 }} ], steps: [ {{ id: deploy, run: ./x.sh }} ]{more} }}");
+        Profile::parse(&text).map(|profile| profile.previews.unwrap())
+    };
+    let usual = previews("").unwrap();
+    assert_eq!((usual.limits.memory, usual.limits.pods, usual.days), (2.0, 15, None));
+    assert!(previews(", address: '{name}-shop.preview.example.com', days: 30, limits: { memory: 0.5 }").is_ok());
+    for (more, why) in [
+        (", address: preview.example.com", "{name}"),
+        (", address: 'a.{name}.example.com'", "first part"),
+        (", address: '{name}-{name}.example.com'", "once"),
+        (", days: 31", "days"),
+        (", limits: { memory: 0 }", "limits"),
+        (", image_secret: 'Not OK'", "image_secret"),
+        (", workdir: ../other", "workdir"),
+        (", workdir: /etc", "workdir"),
+        (", env: { 'A;B': x }", "environment variable"),
+        (", stpes: []", "does not parse"),
+    ] {
+        let error = previews(more).unwrap_err();
+        assert!(error.contains(why), "{more}: {error}");
+    }
+    assert!(Profile::parse("previews: { steps: [ { id: a, run: x } ] }").unwrap_err().contains("open"));
+    assert!(Profile::parse("previews: { open: [ { path: /, service: web, port: 80 } ] }").unwrap_err().contains("steps"));
+}

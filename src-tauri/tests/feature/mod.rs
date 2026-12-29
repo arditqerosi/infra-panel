@@ -8,6 +8,7 @@
 mod backups;
 mod changes;
 mod compose;
+mod previews;
 mod projects;
 mod reads;
 mod servers;

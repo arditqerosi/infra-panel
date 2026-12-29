@@ -37,6 +37,11 @@ import {
   InstallPackage,
   UpdatePackage,
   PackagesFile,
+  PreviewsTab,
+  PreviewSetupPage,
+  PreviewCreatePage,
+  PreviewDetailPage,
+  PreviewRemovePage,
   DataTab,
   TerminalTab,
   AuditTab,
@@ -73,6 +78,11 @@ export function Routers() {
         <Route path="packages/file" element={<PackagesFile />} />
         <Route path="packages/:namespace/:name" element={<PackageDetail />} />
         <Route path="packages/:namespace/:name/update" element={<UpdatePackage />} />
+        <Route path="previews" element={<PreviewsTab />} />
+        <Route path="previews/setup" element={<PreviewSetupPage />} />
+        <Route path="previews/new" element={<PreviewCreatePage />} />
+        <Route path="previews/copy/:namespace" element={<PreviewDetailPage />} />
+        <Route path="previews/copy/:namespace/remove" element={<PreviewRemovePage />} />
         <Route path="data" element={<DataTab />} />
         <Route path="terminal" element={<TerminalTab />} />
         <Route path="audit" element={<AuditTab />} />

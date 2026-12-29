@@ -13,6 +13,7 @@ This page is the short path. The details are on pages of their own, and you need
 | Every setting of `panel.yaml` | [panel-yaml.md](new/panel-yaml.md) |
 | To go on when a server dies | [survive-a-dead-server.md](new/survive-a-dead-server.md) |
 | Several projects in one cluster | [shared-cluster.md](new/shared-cluster.md) |
+| To try a branch before production | [previews.md](new/previews.md) |
 
 ## The short version
 
@@ -363,6 +364,7 @@ Following steps 1 to 6 makes most of the app work. The rest needs something of i
 | Known vulnerabilities in images | Step 2 | A server with Docker, saved under **Servers**. The scan runs there |
 | CI runs | Not for clusters | The app shows CI only for Docker Compose projects on a server |
 | Add or remove servers, copies of the cluster's state | Step 1 | A cluster that **this app created** |
+| Previews: a temporary copy for each branch | Step 5 | [An address for copies and some lines in the file](new/previews.md). With the limited account: an optional role |
 | Go on when a server dies | Step 7 | [3 servers and some changes](new/survive-a-dead-server.md) |
 
 The limited account of step 2 leaves out: secrets, Helm releases, who has which rights, emptying a node, giving up a dead server, editing YAML and ConfigMaps, and namespaces, limits and deploy keys of projects. Each has an optional role in `deploy/panel-rbac.yaml`. Read its comment, then bind only what you need, for example:

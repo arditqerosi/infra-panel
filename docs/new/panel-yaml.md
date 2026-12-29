@@ -87,6 +87,38 @@ Good to know:
 - Going back to an older version runs the same steps with that version. It does not restore a database.
 - The **Data** page can make a backup before each deploy: **Before a deploy: on**.
 
+## previews: temporary copies
+
+How a copy for one branch is made. The guide: [A temporary copy for each branch](previews.md). The app reads this part from the branch, not from `main`.
+
+```yaml
+previews:
+  branches: 'feature/*'
+  days: 7
+  limits: { memory: 2, pods: 15, storage: 10 }
+  images: ['ghcr.io/acme/shop:{version}']
+  files: [infra/preview]
+  open:
+    - { path: /, service: web, port: 80 }
+    - { path: /api, service: api, port: 8080 }
+  steps:
+    - { id: deploy, name: Deploy, run: sh infra/preview.sh }
+```
+
+| Setting | Without it | Means |
+| --- | --- | --- |
+| `open` | must be there | Which path leads to which Service. The longest path that fits is used |
+| `steps` | must be there | As in `pipeline`, but they run inside the copy |
+| `branches` | all | Which branches may have a copy, for example `feature/*` |
+| `days` | what the cluster's setup says | When a copy ends, at most 30 |
+| `limits` | `memory: 2`, `pods: 15`, `storage: 10` | What one copy may use. Memory and storage in GB |
+| `images` | not checked | Must be in the registry first |
+| `image_secret` | none | Name of a login for private images, made from the token saved on the **Deploy** page. Only for registries that `versions: images:` names in the file on `main`. The branch can read it |
+| `files` | not checked | Files or folders that the steps apply. The app looks in them for what a copy would be refused |
+| `address` | `{name}` under the cluster's address for copies | Another form, for example `{name}-shop.preview.example.com`. Only one part may stand before that address |
+| `tools` | an image with `kubectl`, `helm`, `yq` and `jq` | Another image for the steps. It needs `sh` and what your steps use |
+| `workdir`, `env` | | As in `pipeline` |
+
 ## tunnels: open something inside the cluster
 
 ```yaml

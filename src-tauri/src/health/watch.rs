@@ -17,7 +17,7 @@ use crate::server::service as server_service;
 use crate::tunnel::is_refusal;
 use crate::{monitoring, notify, secrets, tray};
 use futures::StreamExt;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, State};
@@ -263,10 +263,13 @@ async fn look(
         }
     })
     .await;
+    // A copy of a branch may well be broken: that is what it is for.
+    let copies = previews(&conn).await;
     let alerts = match tokio::time::timeout(ALERTS_WITHIN, monitoring::firing(pool, &conn)).await {
         Ok(Ok(Some(firing))) => Some(
             firing
                 .into_iter()
+                .filter(|a| !a.labels.get("namespace").is_some_and(|namespace| copies.contains(namespace)))
                 .map(|a| {
                     let text = if a.summary.is_empty() { a.name } else { format!("{}: {}", a.name, a.summary) };
                     (a.fingerprint, text)
@@ -275,12 +278,21 @@ async fn look(
         ),
         _ => None,
     };
-    Ok(Seen { snapshot: handle.snapshot(), metrics: handle.metrics(), alerts })
+    let (mut snapshot, mut metrics) = (handle.snapshot(), handle.metrics());
+    snapshot.workloads.retain(|workload| !copies.contains(&workload.namespace));
+    if let Some(metrics) = &mut metrics {
+        metrics.volumes.retain(|volume| !copies.contains(&volume.namespace));
+    }
+    Ok(Seen { snapshot, metrics, alerts })
+}
+
+async fn previews(conn: &ClusterConn) -> BTreeSet<String> {
+    crate::cluster::previews::copies::namespaces(&conn.client).await.unwrap_or_default()
 }
 
 async fn outage_news(app: &AppHandle, pool: &DbPool, clusters: &SharedClusterManager, watches: &SharedWatchManager, cluster_id: &str, outage: &mut Outage) -> Vec<String> {
     let (Some(conn), Some(handle)) = (clusters.connected(cluster_id).await, watches.get(cluster_id).await) else { return Vec::new() };
-    let (backups, inputs) = (crate::backup::commands::copies_folder(app), handle.inputs());
+    let (backups, inputs) = (crate::backup::commands::copies_folder(app), handle.inputs().without(&previews(&conn).await));
     match tokio::time::timeout(START_WITHIN, crate::k8s::outage::look(pool, &conn, &inputs, Vec::new(), &backups)).await {
         Ok(Ok(report)) => outage.news(report.serious()),
         // The page says why it does not work.

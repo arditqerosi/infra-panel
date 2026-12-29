@@ -170,7 +170,12 @@ async fn look_into(client: &Client, copies: Vec<(Target, String)>) -> Look {
 pub async fn find(client: &Client, namespaces: Option<&[String]>) -> Result<Look, String> {
     let mut pods = Vec::new();
     match namespaces {
-        None => pods = Api::<Pod>::all(client.clone()).list(&ListParams::default()).await.map_err(map_err)?.items,
+        None => {
+            pods = Api::<Pod>::all(client.clone()).list(&ListParams::default()).await.map_err(map_err)?.items;
+            // Test data of a temporary copy is not worth a backup.
+            let copies = crate::cluster::previews::copies::namespaces(client).await?;
+            pods.retain(|pod| !pod.metadata.namespace.as_ref().is_some_and(|namespace| copies.contains(namespace)));
+        }
         Some(names) => {
             for name in names {
                 pods.extend(Api::<Pod>::namespaced(client.clone(), name).list(&ListParams::default()).await.map_err(map_err)?.items);

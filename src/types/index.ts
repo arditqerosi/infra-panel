@@ -8,6 +8,7 @@ export * from "@/types/outage";
 export * from "@/types/state";
 export * from "@/types/vpn";
 export * from "@/types/pipeline";
+export * from "@/types/preview";
 export * from "@/types/project";
 export * from "@/types/server";
 export * from "@/types/workload";

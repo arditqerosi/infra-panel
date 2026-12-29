@@ -68,6 +68,7 @@ export interface Profile {
     panels: ProfilePanel[];
   } | null;
   data: DataAction[];
+  previews?: { branches?: string | null } | null;
 }
 
 export interface LoadedProfile {
