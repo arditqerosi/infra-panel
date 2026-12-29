@@ -91,6 +91,14 @@ impl RemoteKubectl {
         secrets::get_string(account)?.ok_or_else(|| "No kubeconfig saved for this cluster".to_string())
     }
 
+    /// The pasted kubeconfig, for a command that reads more than that from standard input.
+    pub fn content(&self) -> Result<Option<String>, String> {
+        match self {
+            Self::File(_) => Ok(None),
+            Self::Pasted(account) => Self::pasted(account).map(Some),
+        }
+    }
+
     /// A file that the user cannot read is named all the same: `kubectl` then fails, where its
     /// default file could name another cluster.
     pub fn wrap(&self, command: &str) -> Result<Lent, String> {

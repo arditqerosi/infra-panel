@@ -26,6 +26,11 @@ import {
   VolumesTab,
   SecurityTab,
   ConfigTab,
+  PackagesTab,
+  PackageDetail,
+  InstallPackage,
+  UpdatePackage,
+  PackagesFile,
   DataTab,
   TerminalTab,
   AuditTab,
@@ -57,6 +62,11 @@ export function Routers() {
         <Route path="deploy" element={<DeployTab />} />
         <Route path="tunnels" element={<TunnelsTab />} />
         <Route path="config" element={<ConfigTab />} />
+        <Route path="packages" element={<PackagesTab />} />
+        <Route path="packages/install" element={<InstallPackage />} />
+        <Route path="packages/file" element={<PackagesFile />} />
+        <Route path="packages/:namespace/:name" element={<PackageDetail />} />
+        <Route path="packages/:namespace/:name/update" element={<UpdatePackage />} />
         <Route path="data" element={<DataTab />} />
         <Route path="terminal" element={<TerminalTab />} />
         <Route path="audit" element={<AuditTab />} />

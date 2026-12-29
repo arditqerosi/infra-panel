@@ -55,5 +55,7 @@ Both are kept in the OS keychain (`src-tauri/src/secrets.rs`), like tokens and k
 | `cluster/access.rs` | The server that deploys run on, and changing it |
 | `cluster/keep_alive/`, `cluster/new_copies.rs` | The guide for a database, and new copies after a server left |
 | `k8s/outage/` | "If a server dies": `facts` reads, `judge` runs the list of `checks`, `lines` writes the YAML |
+| `charts/` | Where Helm charts come from, and the download of one |
+| `k8s/helm/` | Packages: `program` runs Helm, `compare` asks the cluster for the preview, `change` makes the change, `hide` takes out passwords |
 | `k8s/copying.rs` | Databases and volumes with copies on several servers |
 | `backup/state/` | Copies of a cluster's state, and the restore |

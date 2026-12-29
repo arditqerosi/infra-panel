@@ -88,7 +88,7 @@ Also: terminals, a file browser, cron jobs, jump servers, DNS records at GoDaddy
 - View a ConfigMap and edit it: the change is shown as a diff first, and refused when somebody else changed it in between
 - Several projects in one cluster, each with its own repository, deploys, limits and deploy key ([how](docs/new/shared-cluster.md))
 - Quotas and limit ranges per namespace: how much of each quota is used, with the almost full ones marked
-- Installed Helm releases: chart, versions, revision and state, without the values
+- Helm packages: install, update, go back and remove, each with a preview; newer versions; ready choices; save all to a file ([docs/packages.md](docs/packages.md))
 - Data actions defined by the stack (list database dumps, show Kafka topics, and so on)
 - A cluster can be marked read-only
 
@@ -282,6 +282,7 @@ src-tauri/src/        Rust backend, one folder per domain
   monitoring/ dataops/ tunnel/ audit/    Prometheus and alerts, data actions, tunnels, audit log
   git/ ci/ health/                       Git hosts, their CI, cluster health and notifications
   dns/                                   DNS providers
+  charts/                                Sources of Helm charts
   backup/                                Database backups, their schedule and copies
   transfer.rs updates.rs                 Export and import, app updates
   ssh/ session/ secrets.rs db.rs         SSH, sessions, keychain, SQLite

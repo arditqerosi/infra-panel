@@ -9,7 +9,7 @@ use crate::server::model::Server;
 use crate::server::service as server_service;
 use crate::ssh::shell_quote;
 use std::path::PathBuf;
-use tokio::io::AsyncReadExt;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use uuid::Uuid;
 
 pub enum Executor {
@@ -93,6 +93,11 @@ impl Executor {
         }
     }
 
+    /// With `input` as its standard input. Here `kubectl` talks to this cluster on this machine only.
+    pub async fn run_with_input(&self, command: &str, input: &[u8]) -> Result<Output, String> {
+        self.output(command, input).await
+    }
+
     async fn output(&self, command: &str, input: &[u8]) -> Result<Output, String> {
         match self {
             Executor::Ssh(server, _) => {
@@ -105,10 +110,21 @@ impl Executor {
                 })
             }
             Executor::Local(kubectl) => {
-                let output = local_shell(command, kubectl)
-                    .output()
-                    .await
+                let mut child = local_shell(command, kubectl)
+                    .stdin(std::process::Stdio::piped())
+                    .stdout(std::process::Stdio::piped())
+                    .stderr(std::process::Stdio::piped())
+                    .spawn()
                     .map_err(|e| format!("Could not start a shell: {e}"))?;
+                let mut stdin = child.stdin.take().ok_or("No input to the shell")?;
+                // At the same time: a command that answers before it read everything would wait for
+                // us, and we for it. One that does not read its input ends it early, which is fine.
+                let write = async move {
+                    let _ = stdin.write_all(input).await;
+                    drop(stdin);
+                };
+                let ((), output) = tokio::join!(write, child.wait_with_output());
+                let output = output.map_err(|e| e.to_string())?;
                 Ok(Output {
                     ok: output.status.success(),
                     stdout: String::from_utf8_lossy(&output.stdout).to_string(),

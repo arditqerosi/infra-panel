@@ -9,9 +9,9 @@ pub fn encode(json: &str) -> String {
     STANDARD.encode(gzip.finish().unwrap())
 }
 
-pub const RECORD: &str = r#"{"name":"web","info":{"status":"deployed","last_deployed":"2026-01-02T03:04:05Z","notes":"hunter2"},
+pub const RECORD: &str = r#"{"name":"web","info":{"status":"deployed","last_deployed":"2026-01-02T03:04:05Z","description":"Two copies","notes":"hunter2"},
         "chart":{"metadata":{"name":"nginx","version":"1.2.3","appVersion":"1.29"},"values":{"password":"hunter2"}},
-        "config":{"password":"hunter2"},"manifest":"kind: Secret # hunter2"}"#;
+        "config":{"password":"hunter2","replicas":2},"manifest":"kind: Secret # hunter2"}"#;
 
 fn secret(data: &str) -> Option<Secret> {
     let data = [("release".to_string(), k8s_openapi::ByteString(data.as_bytes().to_vec()))];
@@ -21,10 +21,11 @@ fn secret(data: &str) -> Option<Secret> {
 #[test]
 fn returns_the_chart_and_nothing_secret() {
     for data in [encode(RECORD), STANDARD.encode(RECORD)] {
-        let release = fill_in(HelmRelease::default(), secret(&data));
+        let release = fill_in(HelmRelease::default(), secret(&data).as_ref());
         assert_eq!(release.chart.as_deref(), Some("nginx"));
         assert_eq!(release.app_version.as_deref(), Some("1.29"));
         assert_eq!((release.state.as_str(), release.problem.as_ref()), ("deployed", None));
+        assert_eq!(release.description.as_deref(), Some("Two copies"));
         assert!(!serde_json::to_string(&release).unwrap().contains("hunter2"));
     }
 }
@@ -33,7 +34,7 @@ fn returns_the_chart_and_nothing_secret() {
 fn a_bad_record_is_reported_without_its_content() {
     let wrong = encode(r#"{"info":"hunter2","chart":"hunter2"}"#);
     for data in ["%%", &wrong, &STANDARD.encode([&GZIP[..], b"hunter2"].concat())] {
-        let problem = fill_in(HelmRelease::default(), secret(data)).problem.unwrap();
+        let problem = fill_in(HelmRelease::default(), secret(data).as_ref()).problem.unwrap();
         assert!(!problem.contains("hunter2"), "{problem}");
     }
     assert!(fill_in(HelmRelease::default(), None).problem.is_some());
@@ -43,7 +44,7 @@ fn a_bad_record_is_reported_without_its_content() {
 fn a_small_secret_cannot_fill_the_memory() {
     let bomb = encode(&" ".repeat(MAX_UNPACKED as usize + 1000));
     assert!(bomb.len() < 1 << 20);
-    assert!(decode(bomb.as_bytes()).err().unwrap().contains("larger than 32 MiB"));
+    assert!(decode::<Record>(bomb.as_bytes()).err().unwrap().contains("larger than 32 MiB"));
 }
 
 #[test]

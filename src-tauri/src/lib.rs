@@ -1,5 +1,6 @@
 mod audit;
 mod backup;
+mod charts;
 mod ci;
 mod cluster;
 mod cron;
@@ -280,6 +281,25 @@ fn commands() -> Commands {
         k8s::services::list_services,
         k8s::quotas::list_quotas,
         k8s::helm::list_helm_releases,
+        k8s::helm::get_helm_release,
+        k8s::helm::helm_news,
+        k8s::helm::note_helm_source,
+        k8s::helm::chart_contents,
+        k8s::helm::preview_helm_change,
+        k8s::helm::preview_helm_rollback,
+        k8s::helm::preview_helm_removal,
+        k8s::helm::change_helm_package,
+        k8s::helm::rollback_helm_package,
+        k8s::helm::remove_helm_package,
+        k8s::helm::create_password_secret,
+        k8s::helm::save_helm_packages,
+        k8s::helm::open_helm_packages,
+        k8s::helm::close_helm_packages,
+        k8s::helm::install_saved_package,
+        charts::list_chart_sources,
+        charts::add_chart_source,
+        charts::remove_chart_source,
+        charts::list_chart_versions,
         k8s::list_network_policies,
         k8s::list_ingresses,
         k8s::list_certificates,

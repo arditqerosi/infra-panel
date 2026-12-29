@@ -1,5 +1,5 @@
 import { IBackend, Injectable } from "@/di";
-import type { CertificateInfo, ConfigMapContent, ConfigMapInfo, HelmRelease, IngressInfo, PolicyRule, Quotas, SecretInfo, Services, Volumes } from "@/types";
+import type { CertificateInfo, ConfigMapContent, ConfigMapInfo, IngressInfo, PolicyRule, Quotas, SecretInfo, Services, Volumes } from "@/types";
 
 /** What is set up in a cluster next to its workloads. */
 @Injectable([IBackend])
@@ -23,7 +23,6 @@ export class ClusterObjectsService {
     });
   readonly listServices = (clusterId: string) => this.backend.call<Services>("list_services", { clusterId });
   readonly listQuotas = (clusterId: string) => this.backend.call<Quotas>("list_quotas", { clusterId });
-  readonly listHelmReleases = (clusterId: string) => this.backend.call<HelmRelease[]>("list_helm_releases", { clusterId });
   readonly listNetworkPolicies = (clusterId: string) =>
     this.backend.call<PolicyRule[]>("list_network_policies", { clusterId });
   readonly listIngresses = (clusterId: string) => this.backend.call<IngressInfo[]>("list_ingresses", { clusterId });

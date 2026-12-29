@@ -141,12 +141,13 @@ rules:
     resources: [secrets]
     verbs: [get, list]
 ---
-# OPTIONAL: the Config tab then shows the installed Helm releases. Helm keeps each release in a
+# OPTIONAL: the Packages tab then shows what Helm installed. Helm keeps each release in a
 # Secret, and Kubernetes cannot limit this right to Helm's own type of Secret: whoever holds this
 # token can then read EVERY secret in the cluster, exactly as with `infra-panel-secrets-reader`
 # (one of the two is enough for both views). The app reads Helm's Secrets only, and shows the
-# name, chart, versions, state and date, never the values or manifests in them. Without this role
-# the view says which right is missing.
+# name, chart, versions, state, notes and settings, never the manifests. Settings that look like a
+# password are hidden before they reach the window, by their name and form: one with an unusual
+# name can be missed. Without this role the tab says which right is missing.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:

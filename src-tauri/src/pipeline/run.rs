@@ -30,11 +30,44 @@ use uuid::Uuid;
 #[derive(Default)]
 pub struct PipelineRegistry {
     pub(super) running: Mutex<HashMap<String, (String, Arc<AtomicBool>)>>,
+    /// Clusters in which a package is being changed.
+    changing: std::sync::Mutex<Vec<String>>,
+}
+
+/// Deploys wait while this lives.
+pub(crate) struct Changing {
+    runs: SharedPipelineRegistry,
+    ids: Vec<String>,
+    locks: Vec<lease::LeaseGuard>,
+}
+
+impl Changing {
+    pub async fn release(mut self) {
+        for lock in std::mem::take(&mut self.locks) {
+            lock.release().await;
+        }
+    }
+}
+
+impl Drop for Changing {
+    fn drop(&mut self) {
+        if let Ok(mut changing) = self.runs.changing.lock() {
+            for id in &self.ids {
+                if let Some(at) = changing.iter().position(|one| one == id) {
+                    changing.swap_remove(at);
+                }
+            }
+        }
+    }
 }
 
 impl PipelineRegistry {
     pub async fn is_running(&self, cluster_id: &str) -> bool {
         self.running.lock().await.contains_key(cluster_id)
+    }
+
+    fn is_changing(&self, cluster_id: &str) -> bool {
+        self.changing.lock().map_or(true, |changing| changing.iter().any(|id| id == cluster_id))
     }
 }
 
@@ -326,6 +359,10 @@ pub(crate) async fn begin(
         if running.contains_key(cluster_id) {
             return Err("A run is already in progress on this cluster".to_string());
         }
+        // A package change looks here after it registered itself, so one of the two stops.
+        if registry.is_changing(cluster_id) {
+            return Err("A package of this cluster is being changed".to_string());
+        }
         // A restore looks here after it took its lock, so one of the two stops.
         if crate::backup::service::is_busy(cluster_id) {
             return Err("A backup or a restore of this cluster is running".to_string());
@@ -443,6 +480,35 @@ pub(crate) async fn ensure_no_deploy(pool: &DbPool, conn: &crate::cluster::servi
         }
     }
     Ok(())
+}
+
+/// Keeps deploys away while a package changes: those of this app, and with the lock of each
+/// project also those of others.
+pub(crate) async fn hold_deploys(pool: &DbPool, conn: &crate::cluster::service::ClusterConn, runs: &SharedPipelineRegistry) -> Result<Changing, String> {
+    let entries = crate::cluster::repository::overlapping(pool, &conn.cluster).await?;
+    let ids: Vec<String> = entries.iter().map(|entry| entry.id.clone()).collect();
+    runs.changing.lock().map_err(|e| e.to_string())?.extend(ids.clone());
+    let mut held = Changing { runs: runs.clone(), ids, locks: Vec::new() };
+    ensure_no_deploy(pool, conn, runs).await?;
+    let holder = holder(&uuid::Uuid::new_v4().to_string());
+    let mut taken = Vec::new();
+    for entry in &entries {
+        // One without a profile has no lock.
+        let Ok(Some(spec)) = lock_spec(pool, entry).await else { continue };
+        let lock = (spec.namespace, spec.name);
+        if taken.contains(&lock) {
+            continue;
+        }
+        match lease::acquire(&conn.client, &lock.0, &lock.1, &holder).await {
+            Ok(guard) => held.locks.push(guard),
+            Err(e) => {
+                held.release().await;
+                return Err(e);
+            }
+        }
+        taken.push(lock);
+    }
+    Ok(held)
 }
 
 /// Only the deploys of this app.

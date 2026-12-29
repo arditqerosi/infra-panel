@@ -12,7 +12,7 @@ React + TypeScript SPA served by Tauri's webview.
 | `/servers/:id/projects/:projectId/edit` | Edit a project |
 | `/clusters`, `/clusters/add`, `/clusters/:id/edit` | Clusters, and connecting one |
 | `/clusters/create`, `/clusters/setup/:id` | Create a cluster, and its progress |
-| `/clusters/:id/…` | One cluster. Its tabs: overview, `workloads`, `metrics`, `volumes`, `alerts`, `outage`, `security`, `deploy`, `tunnels`, `config`, `data`, `terminal`, `audit` |
+| `/clusters/:id/…` | One cluster. Its tabs: overview, `workloads`, `metrics`, `volumes`, `alerts`, `outage`, `security`, `deploy`, `tunnels`, `config`, `packages`, `data`, `terminal`, `audit` |
 | `/dns`, `/dns/:domain` | Domains and records |
 | `/git`, `/websites`, `/expiry`, `/settings` | Git accounts, watched websites, expiry dates, settings |
 

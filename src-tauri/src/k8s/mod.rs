@@ -30,4 +30,8 @@ pub mod yaml;
 #[path = "../../tests/feature/k8s/objects.rs"]
 mod objects_live_tests;
 
+#[cfg(test)]
+#[path = "../../tests/feature/k8s/helm.rs"]
+mod helm_live_tests;
+
 pub use commands::*;

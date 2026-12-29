@@ -85,6 +85,7 @@ CREATE INDEX idx_deployments_project_id ON deployments(project_id);
 | `server_limits`, `cluster_limits` | From how much use to notify |
 | `git_accounts`, `dns_providers` | Accounts. Their tokens are in the keychain |
 | `watched_sites`, `site_checks`, `sign_in_addresses`, `expiry_told`, `ci_failures_told` | What is watched, and what was already told |
+| `chart_sources` | Where Helm charts come from, and what was found there last. What is installed is only in the cluster |
 | `saved_commands`, `audit_log`, `app_settings` | Saved commands, every action of the app, settings |
 
 ## Migrations

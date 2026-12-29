@@ -23,8 +23,8 @@ async fn everything_arrives_once_and_nothing_is_replaced() {
     }
     let file = lock(&collect(&old, false).await.unwrap(), "a long passphrase".into()).unwrap();
     assert!(!file.windows(7).any(|part| part == b"bastion"));
-    assert!(unlock(&file, "another passphrase".into()).is_err_and(|e| e.contains("passphrase")));
-    assert!(unlock(b"something else", "a long passphrase".into()).is_err_and(|e| e.contains("Not a file")));
+    assert!(unlock::<Contents>(&file, "another passphrase".into()).is_err_and(|e| e.contains("passphrase")));
+    assert!(unlock::<Contents>(b"something else", "a long passphrase".into()).is_err_and(|e| e.contains("Not a file")));
 
     let new = crate::live_tests::pool().await;
     let result = add(&new, unlock(&file, "a long passphrase".into()).unwrap()).await.unwrap();

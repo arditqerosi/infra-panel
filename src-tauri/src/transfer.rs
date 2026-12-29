@@ -3,6 +3,7 @@
 //! happened (deploys, audit log, measurements) stays behind.
 
 use crate::backup::state;
+use crate::charts;
 use crate::cluster::model::Cluster;
 use crate::cluster::setup::{repository as setups, token_account};
 use crate::cluster::{repository as clusters, service::kubeconfig_account};
@@ -20,13 +21,14 @@ use crate::server::model::Server;
 use crate::server::service::{key_account, password_account, stash};
 use crate::ssh::known_hosts;
 use age::secrecy::SecretString;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use tauri::{AppHandle, State};
 
 /// 2: git accounts have an address. An older app would send such a token to gitlab.com.
 const VERSION: u32 = 2;
-const MIN_PASSPHRASE: usize = 10;
+pub(crate) const MIN_PASSPHRASE: usize = 10;
 
 /// A row and the keychain entries that belong to it, by account name.
 #[derive(Serialize, Deserialize)]
@@ -44,6 +46,14 @@ struct Provider {
     created_at: String,
 }
 
+/// Where Helm charts come from. What it offers is asked again on the other computer.
+#[derive(Serialize, Deserialize)]
+struct Source {
+    id: String,
+    address: String,
+    username: Option<String>,
+}
+
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 struct Contents {
@@ -54,6 +64,7 @@ struct Contents {
     commands: Vec<SavedCommand>,
     git_accounts: Vec<Item<GitAccount>>,
     dns_providers: Vec<Item<Provider>>,
+    chart_sources: Vec<Item<Source>>,
     /// Host and port.
     sites: Vec<(String, i64)>,
     /// The page of a site that is checked, where it is not the first one: host, port, path.
@@ -152,6 +163,10 @@ async fn collect(pool: &DbPool, keychain: bool) -> Result<Contents, String> {
                 created_at: provider.created_at,
             },
         });
+    }
+    for source in charts::repository::list(pool).await? {
+        let secrets = read_secrets(keychain, &[charts::service::account(&source.id)])?;
+        contents.chart_sources.push(Item { row: Source { id: source.id, address: source.address, username: source.username }, secrets });
     }
     contents.commands = saved_commands::list(pool, None).await?;
     contents.sites = sqlx::query_as("SELECT host, port FROM watched_sites").fetch_all(pool).await.map_err(map_err)?;
@@ -319,6 +334,21 @@ impl Import<'_> {
         }
     }
 
+    async fn chart_sources(&mut self, sources: Vec<Item<Source>>) {
+        for Item { row, secrets } in sources {
+            // The same address can have been added here by hand, with another id.
+            if matches!(charts::repository::find(self.pool, &row.address).await, Ok(Some(_))) {
+                self.result.skipped += 1;
+                continue;
+            }
+            let written = match charts::fetch::clean_address(&row.address) {
+                Ok(address) => charts::repository::insert(self.pool, &row.id, &address, row.username.as_deref()).await,
+                Err(e) => Err(e),
+            };
+            self.finish("chart_sources", &row.id, &row.address, written, &[charts::service::account(&row.id)], &secrets).await;
+        }
+    }
+
     async fn commands(&mut self, commands: Vec<SavedCommand>) {
         for command in commands {
             if self.is_here("saved_commands", &command.id).await {
@@ -423,18 +453,19 @@ async fn add(pool: &DbPool, contents: Contents) -> Result<Imported, String> {
     }
     import.git_accounts(contents.git_accounts).await;
     import.dns_providers(contents.dns_providers).await;
+    import.chart_sources(contents.chart_sources).await;
     import.commands(contents.commands).await;
     import.sites(contents.sites, &contents.pages).await;
     known_hosts::add_missing(&contents.known_hosts);
     Ok(import.result)
 }
 
-fn lock(contents: &Contents, passphrase: String) -> Result<Vec<u8>, String> {
+pub(crate) fn lock(contents: &impl Serialize, passphrase: String) -> Result<Vec<u8>, String> {
     let text = serde_json::to_vec(contents).map_err(map_err)?;
     age::encrypt(&age::scrypt::Recipient::new(SecretString::from(passphrase)), &text).map_err(map_err)
 }
 
-fn unlock(file: &[u8], passphrase: String) -> Result<Contents, String> {
+pub(crate) fn unlock<T: DeserializeOwned>(file: &[u8], passphrase: String) -> Result<T, String> {
     let text = age::decrypt(&age::scrypt::Identity::new(SecretString::from(passphrase)), file).map_err(|e| match e {
         age::DecryptError::DecryptionFailed | age::DecryptError::KeyDecryptionFailed | age::DecryptError::NoMatchingKeys => {
             "The passphrase is not the one the file was made with".to_string()
@@ -465,7 +496,7 @@ pub async fn export_settings(app: AppHandle, pool: State<'_, DbPool>, passphrase
 pub async fn import_settings(app: AppHandle, pool: State<'_, DbPool>, passphrase: String) -> CmdResult<Option<Imported>> {
     let Some(path) = ask_open_path(&app).await? else { return Ok(None) };
     let file = tokio::fs::read(&path).await.map_err(|e| format!("{}: {e}", path.display()))?;
-    let contents = tokio::task::spawn_blocking(move || unlock(&file, passphrase)).await.map_err(map_err)??;
+    let contents: Contents = tokio::task::spawn_blocking(move || unlock(&file, passphrase)).await.map_err(map_err)??;
     add(pool.inner(), contents).await.map(Some)
 }
 

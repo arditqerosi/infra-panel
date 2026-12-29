@@ -8,13 +8,12 @@ import { formatAge, formatTime } from "@/lib/format";
 import { usePaged } from "@/lib/usePaged";
 import { useCluster } from "@/pages/cluster/ClusterLayout";
 import { ConfigMaps } from "@/pages/cluster/config/ConfigMaps";
-import { HelmReleases } from "@/pages/cluster/config/HelmReleases";
 import { Quotas } from "@/pages/cluster/config/Quotas";
 import { Services } from "@/pages/cluster/config/Services";
 import { Loading, useLoad } from "@/pages/cluster/config/useLoad";
 import type { CertificateInfo, IngressInfo, PolicyRule, SecretInfo } from "@/types";
 
-type View = "secrets" | "configmaps" | "network" | "ingress" | "services" | "quotas" | "helm";
+type View = "secrets" | "configmaps" | "network" | "ingress" | "services" | "quotas";
 const VIEWS: [View, string][] = [
   ["network", "Network policies"],
   ["services", "Services"],
@@ -22,7 +21,6 @@ const VIEWS: [View, string][] = [
   ["configmaps", "ConfigMaps"],
   ["ingress", "Ingress & certificates"],
   ["quotas", "Quotas"],
-  ["helm", "Helm"],
 ];
 
 function Secrets({ clusterId }: { clusterId: string }) {
@@ -224,7 +222,6 @@ export function ConfigTab() {
         {view === "ingress" && <Ingress clusterId={cluster.id} />}
         {view === "services" && <Services clusterId={cluster.id} />}
         {view === "quotas" && <Quotas clusterId={cluster.id} />}
-        {view === "helm" && <HelmReleases clusterId={cluster.id} />}
       </Card>
     </div>
   );

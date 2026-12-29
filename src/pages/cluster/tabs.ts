@@ -10,6 +10,7 @@ export const CLUSTER_TABS = [
   ["deploy", "Deploy"],
   ["tunnels", "Tunnels"],
   ["config", "Config"],
+  ["packages", "Packages"],
   ["data", "Data"],
   ["terminal", "Terminal"],
   ["audit", "Audit"],

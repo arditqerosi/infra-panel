@@ -1,10 +1,25 @@
 //! Installed Helm releases. Helm keeps each revision in a Secret that also holds the values and
-//! manifests, passwords included. Only the fields of `HelmRelease` leave this file, and no error
-//! repeats what was read.
+//! manifests, passwords included. What leaves this module: the fields of `HelmRelease`, and the
+//! settings after `hide` took out what looks like a password. No error repeats what was read.
 
-use crate::cluster::service::SharedClusterManager;
-use crate::db::DbPool;
-use crate::error::CmdResult;
+mod change;
+mod commands;
+mod compare;
+mod details;
+mod hide;
+mod news;
+mod password;
+mod program;
+mod saved;
+mod settings;
+mod source;
+mod waiting;
+mod yaml;
+
+pub use commands::*;
+pub use compare::objects;
+pub use details::*;
+
 use crate::k8s::rights::{shown, within};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use flate2::read::GzDecoder;
@@ -13,10 +28,10 @@ use k8s_openapi::api::core::v1::Secret;
 use kube::api::ListParams;
 use kube::core::ObjectMeta;
 use kube::{Api, Client};
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::io::Read;
-use tauri::State;
 
 const SECRET_TYPE: &str = "type=helm.sh/release.v1";
 const GRANT: &str = "Helm keeps its releases in Secrets. To allow it, bind the optional role infra-panel-helm-reader, and read its comment in deploy/panel-rbac.yaml first.";
@@ -36,6 +51,10 @@ pub struct HelmRelease {
     pub chart_version: Option<String>,
     pub app_version: Option<String>,
     pub updated: Option<String>,
+    /// What the chart is, in the words of its maker.
+    pub about: Option<String>,
+    /// What Helm, or the person who made this version, wrote about it.
+    pub description: Option<String>,
     /// Why the chart is not known.
     pub problem: Option<String>,
 }
@@ -58,16 +77,18 @@ struct ChartMetadata {
     version: String,
     #[serde(rename = "appVersion")]
     app_version: Option<String>,
+    description: Option<String>,
 }
 
 #[derive(Deserialize)]
 struct Info {
     status: String,
     last_deployed: Option<String>,
+    description: Option<String>,
 }
 
 /// The errors are fixed texts: those of the parsers can quote the content.
-fn decode(data: &[u8]) -> Result<Record, String> {
+fn decode<T: DeserializeOwned>(data: &[u8]) -> Result<T, String> {
     let packed = STANDARD.decode(data).map_err(|_| "Its record is not valid base64")?;
     // Old versions of Helm did not compress.
     let text = if packed.starts_with(&GZIP) {
@@ -113,16 +134,40 @@ fn latest(secrets: &[ObjectMeta], namespaces: Option<&[String]>) -> Vec<(String,
     newest.into_values().collect()
 }
 
-fn fill_in(release: HelmRelease, secret: Option<Secret>) -> HelmRelease {
-    let data = secret.and_then(|s| s.data).and_then(|mut data| data.remove("release"));
-    let record = data.ok_or_else(|| "Its Secret holds no release".to_string()).and_then(|data| decode(&data.0));
-    match record {
+/// All versions of one release, with the names of their Secrets.
+fn latest_first(secrets: &[ObjectMeta], name: &str) -> Vec<(String, HelmRelease)> {
+    let mut versions: Vec<_> = secrets
+        .iter()
+        .map(|metadata| (metadata.name.clone().unwrap_or_default(), from_labels(metadata)))
+        .filter(|(_, release)| release.name == name)
+        .collect();
+    versions.sort_by_key(|(_, release)| std::cmp::Reverse(release.revision));
+    versions
+}
+
+fn read<T: DeserializeOwned>(secret: Option<&Secret>) -> Result<T, String> {
+    let data = secret.and_then(|s| s.data.as_ref()).and_then(|data| data.get("release"));
+    decode(&data.ok_or("Its Secret holds no release")?.0)
+}
+
+/// The cluster's sentence only: the rest of the error can quote what was sent.
+fn program_error(error: kube::Error) -> String {
+    match error {
+        kube::Error::Api(status) => hide::text(status.message.clone()),
+        _ => "The cluster did not answer".to_string(),
+    }
+}
+
+fn fill_in(release: HelmRelease, secret: Option<&Secret>) -> HelmRelease {
+    match read(secret) {
         Ok(Record { chart: Chart { metadata }, info }) => HelmRelease {
             chart: Some(metadata.name),
             chart_version: Some(metadata.version),
             app_version: metadata.app_version.filter(|v| !v.is_empty()),
             state: info.status,
             updated: info.last_deployed.filter(|at| !at.is_empty()),
+            about: metadata.description.filter(|text| !text.is_empty()),
+            description: info.description.filter(|text| !text.is_empty()).map(hide::text),
             ..release
         },
         Err(problem) => HelmRelease { problem: Some(problem), ..release },
@@ -138,19 +183,17 @@ pub async fn list(client: &Client, namespaces: Option<&[String]>) -> Result<Vec<
     let reads = latest(&secrets, namespaces).into_iter().map(|(secret, release)| async move {
         let api = Api::<Secret>::namespaced(client.clone(), &release.namespace);
         match within("read a Helm release", GRANT, api.get_opt(&secret)).await {
-            Ok(found) => fill_in(release, found),
+            Ok(found) => fill_in(release, found.as_ref()),
             Err(problem) => HelmRelease { problem: Some(problem), ..release },
         }
     });
     Ok(stream::iter(reads).buffered(AT_ONCE).collect().await)
 }
 
-#[tauri::command]
-pub async fn list_helm_releases(pool: State<'_, DbPool>, clusters: State<'_, SharedClusterManager>, cluster_id: String) -> CmdResult<Vec<HelmRelease>> {
-    let conn = clusters.get(pool.inner(), &cluster_id).await?;
-    list(&conn.client, conn.cluster.namespace_list().as_deref()).await
-}
-
 #[cfg(test)]
 #[path = "../../tests/unit/k8s/helm.rs"]
 pub(crate) mod tests;
+
+#[cfg(test)]
+#[path = "../../tests/feature/k8s/helm_change.rs"]
+mod live_tests;
