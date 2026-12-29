@@ -3,6 +3,13 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* Tailwind leaves the arrow on buttons. */
+@layer base {
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+}
+
 /* The app's colours. Components use these names (bg-sheet, text-muted) and never need a dark: variant.
    Each colour has one meaning: accent = an action or what is selected, fine = healthy or done,
    busy = running now or information, warn = needs attention, bad = broken, tag = a label.
