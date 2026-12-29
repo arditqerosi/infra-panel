@@ -11,6 +11,8 @@ pub mod model;
 pub mod monitor;
 pub mod repository;
 pub mod restart;
+pub mod root;
+pub mod runs;
 pub mod security;
 pub mod service;
 pub mod sign_ins;

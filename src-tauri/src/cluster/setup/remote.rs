@@ -3,38 +3,28 @@
 use crate::cluster::setup::config::{self, FIREWALL_UNIT, GROUP, INSTALLER, K3S_AMD64, K3S_ARM64, K3S_VERSION};
 use crate::cluster::setup::network::Role;
 use crate::server::model::Server;
+use crate::server::root::{Output, RootShell};
 use crate::server::security::AS_ROOT;
-use crate::server::service;
-use crate::ssh::{shell_quote, SshSession};
+use crate::ssh::shell_quote;
 use serde::Deserialize;
 use std::net::Ipv4Addr;
-use std::sync::Arc;
-use std::time::{Duration, Instant};
-use tokio::sync::Mutex;
+use std::time::Duration;
 
 /// Only root can write there. `owner` holds the id of the installation, so that nothing is ever
 /// removed that another one made.
 const FOLDER: &str = "/var/lib/deployment-app/cluster";
-const END: &str = "---end---";
-const NO_ROOT: &str = "77";
 const SHORT: Duration = Duration::from_secs(40);
 /// Downloads about 75 MB, and may wait for the automatic updates of the server.
 const PREPARE_WITHIN: Duration = Duration::from_secs(20 * 60);
 /// Where k3s puts the copies of its state.
 const SNAPSHOTS: &str = "/var/lib/rancher/k3s/server/db/snapshots";
 const STATE_WITHIN: Duration = Duration::from_secs(180);
-const RECONNECT_FOR: Duration = Duration::from_secs(120);
 
 pub struct Machine {
     pub server: Server,
     pub role: Role,
     pub address: Ipv4Addr,
-    session: Mutex<Option<Arc<SshSession>>>,
-}
-
-pub struct Output {
-    pub status: String,
-    pub text: String,
+    shell: RootShell,
 }
 
 /// A node as the cluster sees it.
@@ -61,12 +51,6 @@ impl Member {
     }
 }
 
-/// The exit status is printed at the end: a connection that breaks must not look like success.
-fn wrapped(script: &str) -> String {
-    let whole = format!("{AS_ROOT}\nroot true || {{ echo; echo {END}{NO_ROOT}; exit; }}\nroot sh -c {}\ncode=$?; echo; echo \"{END}$code\"", shell_quote(script));
-    format!("sh -c {}", shell_quote(&whole))
-}
-
 /// Adds what the command wrote as errors to its output, but only when it failed: a warning must not
 /// end up in the JSON of one that worked.
 fn errors_last(command: &str) -> String {
@@ -77,71 +61,18 @@ fn without_progress(text: &str) -> String {
     text.lines().filter(|line| !line.is_empty() && !line.starts_with("Waiting for ")).collect::<Vec<_>>().join("\n")
 }
 
-fn read_output(stdout: &str) -> Option<Output> {
-    let (text, status) = stdout.trim_end().rsplit_once(END)?;
-    Some(Output { status: status.to_string(), text: text.trim().to_string() })
-}
-
 impl Machine {
     pub fn new(server: Server, role: Role, address: Ipv4Addr) -> Self {
-        Self { server, role, address, session: Mutex::new(None) }
+        let shell = RootShell::new(server.clone(), "deployment-cluster-step", FOLDER);
+        Self { server, role, address, shell }
     }
 
-    async fn session(&self) -> Result<Arc<SshSession>, String> {
-        let mut session = self.session.lock().await;
-        if let Some(open) = session.as_ref().filter(|s| !s.is_closed()) {
-            return Ok(open.clone());
-        }
-        let new = Arc::new(service::ssh_session_long_lived(&self.server).await?);
-        *session = Some(new.clone());
-        Ok(new)
-    }
-
-    /// Runs a script as root. When the connection is lost it connects again and repeats it.
     pub async fn root(&self, script: &str, input: &[u8], within: Duration) -> Result<Output, String> {
-        let command = wrapped(script);
-        let started = Instant::now();
-        loop {
-            let why = match self.session().await {
-                Err(e) => e,
-                Ok(session) => match tokio::time::timeout(within, session.execute_with_input(&command, input)).await {
-                    Err(_) => "The server did not answer in time".to_string(),
-                    Ok(Err(e)) => e.to_string(),
-                    Ok(Ok(output)) => match read_output(&output.stdout) {
-                        Some(output) if output.status == NO_ROOT => return Err(format!("The user {} may no longer become root with sudo.", self.server.username)),
-                        Some(output) => return Ok(output),
-                        None => "The connection was lost".to_string(),
-                    },
-                },
-            };
-            *self.session.lock().await = None;
-            if started.elapsed() > RECONNECT_FOR {
-                return Err(format!("No connection to {}: {why}", self.server.name));
-            }
-            tokio::time::sleep(Duration::from_secs(3)).await;
-        }
+        self.shell.root(script, input, within).await
     }
 
-    /// A longer script. It runs as a unit of its own: when the connection is lost, or the app
-    /// closed, the server still finishes it. It is sent as input, because it can hold the token
-    /// and everybody on a server can read command lines.
     async fn step(&self, script: &str) -> Result<(), String> {
-        let start = format!(
-            r#"while systemctl is-active --quiet deployment-cluster-step; do sleep 1; done
-umask 077; mkdir -p {FOLDER} && cat > {FOLDER}/step.sh || exit 1
-: > {FOLDER}/log
-systemd-run --quiet --wait --collect --unit=deployment-cluster-step -p StandardOutput=append:{FOLDER}/log -p StandardError=append:{FOLDER}/log sh {FOLDER}/step.sh
-code=$?
-tail -n 12 {FOLDER}/log
-exit $code"#
-        );
-        // The shell has the file open, so it can go before its first command runs.
-        let script = format!("rm -f {FOLDER}/step.sh\nexport LC_ALL=C DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\nfail() {{ echo \"$1\"; exit 1; }}\n{script}\n");
-        let output = self.root(&start, script.as_bytes(), PREPARE_WITHIN).await?;
-        if output.status == "0" {
-            return Ok(());
-        }
-        Err(if output.text.is_empty() { "The step stopped without a message.".to_string() } else { output.text })
+        self.shell.step(script, PREPARE_WITHIN).await
     }
 
     /// Everything but the start: packages, k3s itself, its settings, the firewall table.
@@ -237,7 +168,7 @@ exit 0"#,
 
     async fn read_state(&self, name: &str) -> Result<Vec<u8>, String> {
         let script = format!("{AS_ROOT}\nroot sh -c 'exec cat {SNAPSHOTS}/{name}-*'");
-        let (session, mut state) = (self.session().await?, Vec::new());
+        let (session, mut state) = (self.shell.session().await?, Vec::new());
         let command = format!("sh -c {}", shell_quote(&script));
         let read = session.execute_to(&command, &mut state);
         tokio::time::timeout(PREPARE_WITHIN, read).await.map_err(|_| "The server did not answer in time".to_string())?.map_err(|e| e.to_string())?;

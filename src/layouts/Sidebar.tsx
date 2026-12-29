@@ -146,6 +146,9 @@ export function Sidebar({ clusters, dark, onToggleTheme, onSearch }: Props) {
           <Section to="/dns" icon="dns">
             DNS
           </Section>
+          <Section to="/vpn" icon="vpn">
+            VPN
+          </Section>
           <Section to="/git" icon="git">
             Git accounts
           </Section>

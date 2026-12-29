@@ -78,3 +78,42 @@ async fn a_project_that_arrives_is_reached_like_the_cluster_that_is_here() {
     let shop = clusters::find(&here, "shop").await.unwrap();
     assert_eq!((shop.context.as_deref(), shop.read_only), (Some("mine"), true), "a cluster that is read-only here stays that for its projects");
 }
+
+/// The keys are not read here: that would be the real keychain.
+#[tokio::test]
+async fn a_vpn_gateway_arrives_with_its_devices_and_domains_but_never_without_its_key() {
+    use crate::vpn::model::tests::{device, gateway};
+    let old = crate::live_tests::pool().await;
+    let server = "INSERT INTO servers (id, name, host, port, username, created_at) VALUES ('s1', 'web-01', 'b', 22, 'u', 'x')";
+    sqlx::query(server).execute(&old).await.unwrap();
+    assert_eq!(collect(&old, false).await.unwrap().version, VERSION_WITHOUT_VPN, "an older app may read it");
+    vpn::insert(&old, &gateway()).await.unwrap();
+    vpn::insert_device(&old, &device()).await.unwrap();
+    let before = vpn_domains::dns::Before { provider_id: "p".into(), zone: "example.com".into(), records: vec![] };
+    let domain = vpn_domains::Domain { was_private: true, fine_ports: vec![25], dns_before: Some(before), ..vpn_domains::tests::domain() };
+    vpn_domains::repository::insert(&old, &domain).await.unwrap();
+
+    let file = lock(&collect(&old, false).await.unwrap(), "a long passphrase".into()).unwrap();
+    let contents: Contents = unlock(&file, "a long passphrase".into()).unwrap();
+    assert_eq!(contents.version, VERSION);
+    let new = crate::live_tests::pool().await;
+    let result = add(&new, contents).await.unwrap();
+    assert!(result.errors.len() == 1 && result.errors[0].contains("signing key"), "{result:?}");
+    assert!(vpn::list(&new).await.unwrap().is_empty());
+
+    let mut contents: Contents = unlock(&file, "a long passphrase".into()).unwrap();
+    contents.vpn_gateways[0].row.domains[0].project_id = Some("not here".into());
+    let mut import = Import { pool: &new, result: Imported::default() };
+    import.vpn_rows(contents.vpn_gateways.remove(0).row).await.unwrap();
+    assert_eq!(vpn::list(&new).await.unwrap(), [gateway()]);
+    assert_eq!(vpn::devices(&new, &gateway().id).await.unwrap(), [device()]);
+    let found = vpn_domains::repository::list(&new).await.unwrap().remove(0);
+    assert_eq!((found.was_private, found.fine_ports, found.dns_before, found.project_id, found.state), (true, vec![25], domain.dns_before.clone(), None, None));
+
+    let twice = VpnGateway { gateway: Gateway { id: "g2".into(), server_id: "s2".into(), ..gateway() }, ca_cert: "CA".into(), devices: vec![], domains: vec![vpn_domains::Domain { id: "v9".into(), gateway_id: "g2".into(), ..domain }] };
+    sqlx::query(&server.replace("'s1'", "'s2'")).execute(&new).await.unwrap();
+    import.vpn_rows(twice).await.unwrap();
+    assert!(vpn::list(&new).await.unwrap().len() == 2 && import.result.errors[0].contains("already"), "the gateway counts more than one domain");
+    vpn::set_status(&old, &gateway().id, GatewayStatus::Removing, None).await.unwrap();
+    assert!(collect(&old, false).await.is_err_and(|e| e.contains("being installed or removed")));
+}

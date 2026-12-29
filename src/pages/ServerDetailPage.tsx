@@ -24,8 +24,10 @@ import { SavedCommandsPanel } from "@/components/SavedCommandsPanel";
 import { SecurityPanel } from "@/components/SecurityPanel";
 import { ServerHistory } from "@/components/ServerHistory";
 import { ServerHealthInfo } from "@/components/ServerHealthInfo";
+import { VpnPanel } from "@/components/vpn/VpnPanel";
 import { ContainersPanel } from "@/components/infra/ContainersPanel";
 import { useServerHealth } from "@/lib/useServerHealth";
+import { useUrlView } from "@/lib/useUrlView";
 
 const TABS = [
   ["projects", "Projects"],
@@ -33,6 +35,7 @@ const TABS = [
   ["logs", "Logs"],
   ["usage", "Usage"],
   ["security", "Security"],
+  ["vpn", "VPN"],
   ["files", "Files"],
   ["cron", "Cron jobs"],
   ["commands", "Commands"],
@@ -55,9 +58,13 @@ function ServerDetail({ id }: { id: string }) {
   const [projects, setProjects] = useState<Project[]>([]);
   const [showAddForm, setShowAddForm] = useState(false);
   const [showDiscover, setShowDiscover] = useState(false);
-  const [tab, setTab] = useState<(typeof TABS)[number][0]>("projects");
+  const [tab, setTab] = useUrlView("tab", TABS);
   /** It reads the whole log of the server, so not before somebody asks. */
   const [securityOpened, setSecurityOpened] = useState(false);
+
+  useEffect(() => {
+    if (tab === "security") setSecurityOpened(true);
+  }, [tab]);
 
   useEffect(() => {
     async function load() {
@@ -145,14 +152,7 @@ function ServerDetail({ id }: { id: string }) {
         </div>
       )}
 
-      <Tabs
-        tabs={TABS}
-        value={tab}
-        onChange={(next) => {
-          setTab(next);
-          if (next === "security") setSecurityOpened(true);
-        }}
-      />
+      <Tabs tabs={TABS} value={tab} onChange={setTab} />
 
       {/* Hidden, not removed: what was typed or loaded in one view stays while another is open. */}
       <div className="mt-6" hidden={tab !== "projects"}>
@@ -229,6 +229,12 @@ function ServerDetail({ id }: { id: string }) {
       {securityOpened && (
         <div className="mt-6" hidden={tab !== "security"}>
           <SecurityPanel serverId={id} serverName={server.name} username={server.username} />
+        </div>
+      )}
+
+      {tab === "vpn" && (
+        <div className="mt-6">
+          <VpnPanel serverId={id} serverName={server.name} projects={projects.length} />
         </div>
       )}
 

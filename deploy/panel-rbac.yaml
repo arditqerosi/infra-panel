@@ -8,9 +8,9 @@
 #
 # What it can never do, because no rule here grants it: delete a namespace; create workloads from manifests; change network policies, services or
 # secrets.
-# Eight optional roles below are created but not granted: reading secrets, reading Helm releases,
+# Nine optional roles below are created but not granted: reading secrets, reading Helm releases,
 # reading who has which rights, emptying nodes, giving up a dead server (which may delete volumes
-# and claims), editing workload YAML, changing config maps, and sharing the cluster between projects
+# and claims), editing workload YAML, changing config maps, putting domains behind the VPN, and sharing the cluster between projects
 # (namespaces, quotas, limits and deploy keys).
 # Until you bind them, the panel cannot do any of that either.
 #
@@ -68,6 +68,13 @@ rules:
   - apiGroups: [networking.k8s.io]
     resources: [networkpolicies, ingresses]
     verbs: [get, list, watch]
+  # "VPN only" domains: other routes that lead past the rule of an Ingress.
+  - apiGroups: [traefik.io, traefik.containo.us]
+    resources: [ingressroutes]
+    verbs: [get, list]
+  - apiGroups: [gateway.networking.k8s.io]
+    resources: [httproutes]
+    verbs: [get, list]
   # Databases and volumes that are on several servers at once.
   - apiGroups: [postgresql.cnpg.io]
     resources: [clusters]
@@ -277,6 +284,21 @@ rules:
     resources: [clusters]
     verbs: [get, list, watch, create, update, patch, delete]
 ---
+# OPTIONAL: "Only through the VPN" for an Ingress that no tool writes. Kubernetes cannot allow only this
+# one annotation: whoever holds this token can change every Ingress, so also make a private domain
+# public, or lead visitors to another service. Without this role the app shows the lines to add.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: infra-panel-private-domains
+rules:
+  - apiGroups: [networking.k8s.io]
+    resources: [ingresses]
+    verbs: [patch]
+  - apiGroups: [traefik.io]
+    resources: [middlewares]
+    verbs: [get, create]
+---
 # OPTIONAL: several projects in one cluster (Overview tab of a project): creating its namespace, its
 # quota and limits, and deploy keys. Think before you bind it: whoever holds this token can give the
 # role above to an account in ANY namespace, also in kube-system, and with it read every secret and
@@ -335,4 +357,4 @@ subjects:
 # To grant an optional role, add a ClusterRoleBinding like the two above for
 # `infra-panel-secrets-reader`, `infra-panel-helm-reader`, `infra-panel-roles-reader`,
 # `infra-panel-nodes`, `infra-panel-gone-servers`, `infra-panel-yaml-editor`,
-# `infra-panel-configmap-editor` or `infra-panel-projects`.
+# `infra-panel-configmap-editor`, `infra-panel-private-domains` or `infra-panel-projects`.

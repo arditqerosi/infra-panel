@@ -7,15 +7,15 @@ use crate::error::{map_err, CmdResult};
 use crate::notify;
 use crate::server::model::Server;
 use crate::server::monitor::SharedServerMonitor;
+use crate::server::runs::{Run, Runs, Status};
 use crate::server::service;
 use crate::server::upkeep::{self, as_root, in_the_way, with_root, AtBoot, Docker, DOCKER, HOLDER, SECTION};
 use crate::ssh::{shell_quote, SshSession};
 use serde::Serialize;
-use std::collections::HashMap;
 use std::future::Future;
-use std::sync::{Mutex, OnceLock};
+use std::sync::LazyLock;
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, State};
 
 const ANSWER_WITHIN: Duration = Duration::from_secs(60);
 const CONNECT_WITHIN: Duration = Duration::from_secs(15);
@@ -239,14 +239,6 @@ pub(crate) async fn restart(session: SshSession, server: &Server, plan: &Restart
     Ok(look_at_containers(server, docker, machine).await)
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Status {
-    Running,
-    Success,
-    Failed,
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct RestartRun {
     pub server_id: String,
@@ -256,40 +248,28 @@ pub struct RestartRun {
     pub containers: Containers,
 }
 
-fn runs() -> &'static Mutex<HashMap<String, RestartRun>> {
-    static RUNS: OnceLock<Mutex<HashMap<String, RestartRun>>> = OnceLock::new();
-    RUNS.get_or_init(Default::default)
+impl Run for RestartRun {
+    const EVENT: &'static str = "server-restart";
+    fn server_id(&self) -> &str {
+        &self.server_id
+    }
+    fn status(&self) -> Status {
+        self.status
+    }
 }
 
-fn known_run(server_id: &str) -> Option<RestartRun> {
-    runs().lock().ok()?.get(server_id).cloned()
-}
+static RUNS: LazyLock<Runs<RestartRun>> = LazyLock::new(Runs::new);
 
 pub(super) fn is_running(server_id: &str) -> bool {
-    known_run(server_id).is_some_and(|run| run.status == Status::Running)
+    RUNS.is_running(server_id)
 }
 
 fn claim(server_id: &str) -> bool {
-    let Ok(mut runs) = runs().lock() else { return false };
-    if runs.get(server_id).is_some_and(|run| run.status == Status::Running) {
-        return false;
-    }
-    let run = RestartRun { server_id: server_id.to_string(), status: Status::Running, text: "Looking at the server".to_string(), containers: Containers::default() };
-    runs.insert(server_id.to_string(), run);
-    true
-}
-
-fn release(server_id: &str) {
-    if let Ok(mut runs) = runs().lock() {
-        runs.remove(server_id);
-    }
+    RUNS.claim(RestartRun { server_id: server_id.to_string(), status: Status::Running, text: "Looking at the server".to_string(), containers: Containers::default() })
 }
 
 fn show(app: &AppHandle, run: RestartRun) {
-    let _ = app.emit("server-restart", run.clone());
-    if let Ok(mut runs) = runs().lock() {
-        runs.insert(run.server_id.clone(), run);
-    }
+    RUNS.update(app, &run.server_id.clone(), |known| *known = run);
 }
 
 fn summary(containers: &Containers) -> String {
@@ -341,7 +321,7 @@ pub async fn restart_server(app: AppHandle, pool: State<'_, DbPool>, monitor: St
     let (session, plan) = match begin(pool.inner(), &server).await {
         Ok(ready) => ready,
         Err(e) => {
-            release(&server_id);
+            RUNS.release(&server_id);
             audit::record(pool.inner(), "server", &server_id, "restart-server", &server.name, None, &Err::<(), _>(e.clone())).await;
             return Err(e);
         }
@@ -369,7 +349,7 @@ pub async fn restart_server(app: AppHandle, pool: State<'_, DbPool>, monitor: St
 /// The restart that goes on, or the last one since the app was opened.
 #[tauri::command]
 pub async fn restart_run(server_id: String) -> CmdResult<Option<RestartRun>> {
-    Ok(known_run(&server_id))
+    Ok(RUNS.known(&server_id))
 }
 
 #[cfg(test)]

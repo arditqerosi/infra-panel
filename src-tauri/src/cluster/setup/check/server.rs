@@ -2,7 +2,8 @@
 //! and `CHECKS` has the order in which they are shown.
 
 use super::{finding, gb, Facts, GB, MB};
-use crate::cluster::setup::network::{Net, Role, CLUSTER_PORTS, PODS, SERVICES};
+use crate::cluster::setup::network::{Role, CLUSTER_PORTS, PODS, SERVICES};
+use crate::net::Net;
 use crate::server::security::{Finding, Level};
 
 /// A server that is sold with 2 GB reports a little less.

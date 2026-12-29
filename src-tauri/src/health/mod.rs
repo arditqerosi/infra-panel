@@ -133,8 +133,13 @@ pub(crate) struct Tracker {
 
 impl Tracker {
     pub(crate) fn news(&mut self, current: &BTreeMap<String, String>) -> Vec<String> {
+        self.news_except(current, &HashSet::new())
+    }
+
+    /// `unseen`: nobody could look at these, so what was told about them stays told.
+    pub(crate) fn news_except(&mut self, current: &BTreeMap<String, String>, unseen: &HashSet<String>) -> Vec<String> {
         // Gone means that it is told again should it come back.
-        self.known.retain(|id| current.contains_key(id));
+        self.known.retain(|id| current.contains_key(id) || unseen.contains(id));
         if !self.started {
             self.started = true;
             self.known = current.keys().cloned().collect();

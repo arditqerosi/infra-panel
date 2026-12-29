@@ -65,6 +65,8 @@ pub(crate) async fn run_migrations(pool: &DbPool) -> Result<()> {
     crate::lock::migrate(pool).await?;
     crate::ci::watch::migrate(pool).await?;
     crate::charts::repository::migrate(pool).await?;
+    crate::vpn::repository::migrate(pool).await?;
+    crate::vpn::domain::repository::migrate(pool).await?;
     Ok(())
 }
 

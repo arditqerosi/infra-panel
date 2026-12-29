@@ -86,6 +86,8 @@ CREATE INDEX idx_deployments_project_id ON deployments(project_id);
 | `git_accounts`, `dns_providers` | Accounts. Their tokens are in the keychain |
 | `watched_sites`, `site_checks`, `sign_in_addresses`, `expiry_told`, `ci_failures_told` | What is watched, and what was already told |
 | `chart_sources` | Where Helm charts come from, and what was found there last. What is installed is only in the cluster |
+| `vpn_gateways`, `vpn_devices` | VPN gateways that the app installed, and the devices that may connect. The signing key is only in the keychain, and the key of a device only in its file |
+| `vpn_domains` | Domains that only the VPN may open, with the last test. They go with their gateway |
 | `saved_commands`, `audit_log`, `app_settings` | Saved commands, every action of the app, settings |
 
 ## Migrations

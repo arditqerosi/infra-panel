@@ -18,6 +18,7 @@ mod k8s;
 mod limits;
 mod lock;
 mod monitoring;
+mod net;
 mod notify;
 mod pipeline;
 mod profile;
@@ -33,6 +34,7 @@ mod transfer;
 mod tray;
 mod tunnel;
 mod updates;
+mod vpn;
 
 #[cfg(test)]
 #[path = "../tests/feature/mod.rs"]
@@ -296,6 +298,38 @@ fn commands() -> Commands {
         k8s::helm::open_helm_packages,
         k8s::helm::close_helm_packages,
         k8s::helm::install_saved_package,
+        vpn::list_vpn_gateways,
+        vpn::check_vpn_server,
+        vpn::install_vpn_gateway,
+        vpn::continue_vpn_gateway,
+        vpn::renew_vpn_gateway,
+        vpn::vpn_run,
+        vpn::vpn_gateway_state,
+        vpn::change_vpn_ports,
+        vpn::start_vpn_gateway,
+        vpn::remove_vpn_gateway,
+        vpn::list_vpn_devices,
+        vpn::add_vpn_device,
+        vpn::renew_vpn_device,
+        vpn::revoke_vpn_device,
+        vpn::vpn_this_computer,
+        vpn::open_vpn_program,
+        vpn::connect_vpn_here,
+        vpn::hand_over_vpn_file,
+        vpn::test_vpn_connection,
+        vpn::list_vpn_domains,
+        vpn::look_at_vpn_domain,
+        vpn::look_at_vpn_ingress,
+        vpn::vpn_domain_lines,
+        vpn::add_vpn_domain,
+        vpn::test_vpn_domain,
+        vpn::set_vpn_domain_paths,
+        vpn::set_vpn_domain_fine_ports,
+        vpn::vpn_domain_rule,
+        vpn::change_vpn_domain_rule,
+        vpn::vpn_domain_dns,
+        vpn::change_vpn_domain_dns,
+        vpn::forget_vpn_domain,
         charts::list_chart_sources,
         charts::add_chart_source,
         charts::remove_chart_source,
@@ -359,6 +393,10 @@ pub fn run() {
                     eprintln!("The database could not be rewritten: {e}");
                 }
                 server::service::init(pool.clone());
+                vpn::client::clear_files(&app_data_dir);
+                if let Err(e) = vpn::repository::stop_unfinished(&pool).await {
+                    eprintln!("Unfinished VPN gateways could not be marked: {e}");
+                }
                 tauri::async_runtime::spawn(backup::schedule::watch(app_handle.clone(), pool.clone()));
                 tauri::async_runtime::spawn(backup::cluster::watch(app_handle.clone(), pool.clone()));
                 tauri::async_runtime::spawn(backup::state::watch(app_handle.clone(), pool.clone()));
@@ -366,6 +404,7 @@ pub fn run() {
                 tauri::async_runtime::spawn(deployment::planned::watch(app_handle.clone(), pool.clone()));
                 tauri::async_runtime::spawn(ci::watch::watch(app_handle.clone(), pool.clone()));
                 tauri::async_runtime::spawn(sites::watch(app_handle.clone(), pool.clone()));
+                tauri::async_runtime::spawn(vpn::devices::watch(app_handle.clone(), pool.clone()));
                 let lock = lock::load(&pool).await;
                 tauri::async_runtime::spawn(lock::watch(app_handle.clone(), lock.clone()));
                 app_handle.manage(lock);
@@ -374,6 +413,7 @@ pub fn run() {
             app.manage(create_session_manager());
             app.manage(create_pty_session_manager());
             let clusters = cluster::service::SharedClusterManager::default();
+            tauri::async_runtime::spawn(vpn::domain::watch::watch(app.handle().clone(), app.state::<db::DbPool>().inner().clone(), clusters.clone()));
             let watches = k8s::watch::SharedWatchManager::default();
             let cluster_monitor = health::watch::SharedClusterMonitor::default();
             app.manage(cluster_monitor.clone());
@@ -437,6 +477,9 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
         .run(|_app, _event| {
+            if let tauri::RunEvent::Exit = _event {
+                vpn::client::clear_files(&data_dir(_app));
+            }
             // A click on the app in Finder or the Dock while the window is hidden.
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Reopen { .. } = _event {

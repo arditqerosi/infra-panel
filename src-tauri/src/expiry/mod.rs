@@ -11,6 +11,8 @@ use crate::error::{map_err, CmdResult};
 use crate::k8s::config;
 use crate::k8s::watch::SharedWatchManager;
 use crate::notify;
+use crate::vpn::domain::test::out_of_reach;
+use crate::vpn::repository as gateways;
 use chrono::{DateTime, Duration, Utc};
 use futures::StreamExt;
 use serde::Serialize;
@@ -28,7 +30,7 @@ const DAYS_BEFORE: i64 = 14;
 pub struct ExpiryItem {
     /// The same thing keeps its key from check to check.
     pub key: String,
-    /// `domain`, `certificate` or `site`
+    /// `domain`, `certificate`, `site`, `vpn_gateway` or `vpn_device`
     pub kind: String,
     pub name: String,
     /// The account or cluster it belongs to.
@@ -106,6 +108,7 @@ fn step(now: DateTime<Utc>, warn_from: DateTime<Utc>, expires: DateTime<Utc>) ->
 fn message(item: &ExpiryItem, now: DateTime<Utc>, expires: DateTime<Utc>) -> (String, String) {
     let what = match item.kind.as_str() {
         "domain" => "Domain",
+        "vpn_device" => "VPN access",
         _ => "Certificate",
     };
     let hours = (expires - now).num_hours();
@@ -236,7 +239,29 @@ async fn certificates(clusters: &SharedClusterManager, watches: &SharedWatchMana
     items
 }
 
+/// Gateways and their devices. The dates are known without asking anybody.
+async fn vpn(pool: &DbPool) -> Vec<ExpiryItem> {
+    let item = |kind: &str, id: &str, name: &str, place: &str, expires: DateTime<Utc>| ExpiryItem {
+        key: format!("{kind}:{id}"),
+        kind: kind.to_string(),
+        name: name.to_string(),
+        place: place.to_string(),
+        expires: Some(expires.to_rfc3339()),
+        warn_from: Some(warn_from(None, expires).to_rfc3339()),
+        error: None,
+        site_id: None,
+    };
+    let mut items = Vec::new();
+    for gateway in gateways::list(pool).await.unwrap_or_default() {
+        items.extend(gateway.server_cert_expires_at.as_deref().and_then(date).map(|ends| item("vpn_gateway", &gateway.id, "VPN gateway", &gateway.name, ends)));
+        let devices = gateways::devices(pool, &gateway.id).await.unwrap_or_default();
+        items.extend(devices.iter().filter(|device| !device.removing).filter_map(|device| Some(item("vpn_device", &device.id, &device.name, &gateway.name, date(&device.expires_at)?))));
+    }
+    items
+}
+
 async fn sites(pool: &DbPool) -> Vec<ExpiryItem> {
+    let private = &out_of_reach(pool).await;
     let sites: Vec<Site> = sqlx::query_as("SELECT * FROM watched_sites ORDER BY host, port")
         .fetch_all(pool)
         .await
@@ -246,6 +271,7 @@ async fn sites(pool: &DbPool) -> Vec<ExpiryItem> {
             let name = if site.port == 443 { site.host.clone() } else { format!("{}:{}", site.host, site.port) };
             let key = format!("site:{name}");
             let mut item = match in_time(site::validity(&site.host, site.port as u16)).await {
+                Err(_) if private.contains(&site.host) => failed("site", key, &name, "HTTPS", "It is private. Its certificate can only be read while this computer is on the VPN.".to_string()),
                 Err(e) => failed("site", key, &name, "HTTPS", e),
                 Ok((from, expires)) => ExpiryItem {
                     key,
@@ -267,9 +293,9 @@ async fn sites(pool: &DbPool) -> Vec<ExpiryItem> {
 }
 
 async fn check(pool: &DbPool, clusters: &SharedClusterManager, watches: &SharedWatchManager) -> ExpiryList {
-    let (domains, certificates, sites) =
-        tokio::join!(domains(pool), certificates(clusters, watches), sites(pool));
-    let mut items = [domains, certificates, sites].concat();
+    let (domains, certificates, sites, vpn) =
+        tokio::join!(domains(pool), certificates(clusters, watches), sites(pool), vpn(pool));
+    let mut items = [domains, certificates, sites, vpn].concat();
     // What could not be checked first, then what ends first.
     items.sort_by(|a, b| a.expires.cmp(&b.expires).then_with(|| a.name.cmp(&b.name)));
     ExpiryList { at: Some(Utc::now().to_rfc3339()), items }

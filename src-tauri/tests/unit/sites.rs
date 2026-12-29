@@ -21,3 +21,18 @@ async fn counts_how_often_a_site_answered() {
     assert!(state.last.unwrap().up);
     assert_eq!(state.speed.points.iter().map(|p| p.1).collect::<Vec<_>>(), vec![0.1]);
 }
+
+#[tokio::test]
+async fn a_private_domain_is_out_of_reach_until_this_computer_is_on_the_vpn() {
+    use crate::vpn::domain::{repository as domains, tests::domain, Domain};
+    let pool = crate::live_tests::pool().await;
+    sqlx::query("INSERT INTO servers (id, name, host, port, username, created_at) VALUES ('s1', 'web-01', 'b', 22, 'u', 'x')").execute(&pool).await.unwrap();
+    crate::vpn::repository::insert(&pool, &crate::vpn::model::tests::gateway()).await.unwrap();
+    domains::insert(&pool, &Domain { was_private: true, ..domain() }).await.unwrap();
+    domains::insert(&pool, &Domain { id: "v2".into(), domain: "new.example.com".into(), ..domain() }).await.unwrap();
+    sqlx::query("INSERT INTO watched_sites (id, host, port, path) VALUES ('a', 'new.example.com', 443, '/'), ('b', 'staging.example.com', 443, '/')").execute(&pool).await.unwrap();
+    let found: Vec<bool> = states(&pool, 0).await.unwrap().iter().map(|site| site.out_of_reach).collect();
+    assert_eq!(found, [false, true]);
+    domains::set_told(&pool, "v1").await.unwrap();
+    assert!(!states(&pool, 0).await.unwrap()[1].out_of_reach, "it is public again, so an outage counts");
+}

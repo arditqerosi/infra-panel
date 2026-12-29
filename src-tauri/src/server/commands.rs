@@ -98,6 +98,9 @@ pub async fn delete_server(pool: State<'_, DbPool>, id: String) -> CmdResult<()>
     if let Some(cluster) = crate::cluster::setup::repository::cluster_with(pool.inner(), &id).await? {
         return Err(format!("This server belongs to the cluster {cluster}. Remove it from the cluster first, or delete the cluster from this app."));
     }
+    if crate::vpn::repository::of_server(pool.inner(), &id).await?.is_some() {
+        return Err("This server is a VPN gateway. Remove the gateway first, on the VPN tab of the server.".to_string());
+    }
     if let Ok(server) = service::find(pool.inner(), &id).await {
         service::forget_host_key(&server).await;
     }

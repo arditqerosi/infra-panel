@@ -31,6 +31,9 @@ React + TypeScript SPA served by Tauri's webview.
 | Button | `Button`, with its variants and sizes |
 | Message, loading, dialog | `Notice`, `Loading`, `ConfirmModal` |
 | Commands to copy | `CommandBlock` |
+| How far a wizard is | `Steps` |
+| Log of work that a server does by itself | `RunCard`, with `useServerRun` |
+| Views of a page that a link can lead to | `Tabs` with `useUrlView` |
 | Fields of a server or project | `ServerFields`, `ProjectFields`, for adding and editing |
 
 ESLint refuses a raw `<form>`, `<label>`, `<button>` and `<input>`.

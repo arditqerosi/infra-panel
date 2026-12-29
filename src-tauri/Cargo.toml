@@ -72,6 +72,10 @@ russh-sftp = "4.0.0"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 x509-parser = "0.18"
+
+# Certificates of the VPN gateways
+rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
+time = "0.3"
 tauri-plugin-updater = "2"
 
 # Touch ID, and the keychain calls that keyring lacks

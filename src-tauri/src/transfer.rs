@@ -20,6 +20,10 @@ use crate::secrets;
 use crate::server::model::Server;
 use crate::server::service::{key_account, password_account, stash};
 use crate::ssh::known_hosts;
+use crate::vpn::domain as vpn_domains;
+use crate::vpn::gateway::install::{ca_account, tls_crypt_account};
+use crate::vpn::model::{Device, Gateway, GatewayStatus};
+use crate::vpn::repository as vpn;
 use age::secrecy::SecretString;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -27,7 +31,9 @@ use std::collections::BTreeMap;
 use tauri::{AppHandle, State};
 
 /// 2: git accounts have an address. An older app would send such a token to gitlab.com.
-const VERSION: u32 = 2;
+/// 3: VPN gateways. An older app would leave out their signing keys without a word.
+const VERSION: u32 = 3;
+const VERSION_WITHOUT_VPN: u32 = 2;
 pub(crate) const MIN_PASSPHRASE: usize = 10;
 
 /// A row and the keychain entries that belong to it, by account name.
@@ -52,6 +58,15 @@ struct Source {
     id: String,
     address: String,
     username: Option<String>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct VpnGateway {
+    gateway: Gateway,
+    /// It is not in `gateway`, which also goes to the window.
+    ca_cert: String,
+    devices: Vec<Device>,
+    domains: Vec<vpn_domains::Domain>,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -79,6 +94,7 @@ struct Contents {
     cluster_states: BTreeMap<String, state::Settings>,
     /// Which servers the clusters made by the app consist of. One that is not finished stays behind.
     cluster_setups: Vec<setups::ClusterSetup>,
+    vpn_gateways: Vec<Item<VpnGateway>>,
     known_hosts: Vec<String>,
 }
 
@@ -108,6 +124,10 @@ fn git_accounts(id: &str) -> Vec<String> {
     vec![crate::git::commands::token_account(id)]
 }
 
+fn vpn_accounts(id: &str) -> Vec<String> {
+    vec![ca_account(id), tls_crypt_account(id)]
+}
+
 /// A refused or failed read stops the export: a file that lacks a key must not look complete.
 fn read_secrets(keychain: bool, accounts: &[String]) -> Result<BTreeMap<String, String>, String> {
     let mut found = BTreeMap::new();
@@ -129,7 +149,7 @@ where
 }
 
 async fn collect(pool: &DbPool, keychain: bool) -> Result<Contents, String> {
-    let mut contents = Contents { version: VERSION, known_hosts: known_hosts::lines(), ..Default::default() };
+    let mut contents = Contents { version: VERSION_WITHOUT_VPN, known_hosts: known_hosts::lines(), ..Default::default() };
     for row in all::<Server>(pool, "servers").await? {
         let mut secrets = read_secrets(keychain, &server_accounts(&row.id))?;
         // On a machine without a keychain they are in the row, which does not write them out.
@@ -167,6 +187,21 @@ async fn collect(pool: &DbPool, keychain: bool) -> Result<Contents, String> {
     for source in charts::repository::list(pool).await? {
         let secrets = read_secrets(keychain, &[charts::service::account(&source.id)])?;
         contents.chart_sources.push(Item { row: Source { id: source.id, address: source.address, username: source.username }, secrets });
+    }
+    let domains = vpn_domains::repository::list(pool).await?;
+    for gateway in vpn::list(pool).await? {
+        if matches!(gateway.status, GatewayStatus::Installing | GatewayStatus::Removing) {
+            return Err(format!("The VPN gateway on {} is being installed or removed. Export when that is finished.", gateway.name));
+        }
+        let secrets = read_secrets(keychain, &vpn_accounts(&gateway.id))?;
+        let row = VpnGateway {
+            ca_cert: gateway.ca_cert.clone(),
+            devices: vpn::devices(pool, &gateway.id).await?,
+            domains: domains.iter().filter(|domain| domain.gateway_id == gateway.id).cloned().collect(),
+            gateway,
+        };
+        contents.vpn_gateways.push(Item { row, secrets });
+        contents.version = VERSION;
     }
     contents.commands = saved_commands::list(pool, None).await?;
     contents.sites = sqlx::query_as("SELECT host, port FROM watched_sites").fetch_all(pool).await.map_err(map_err)?;
@@ -349,6 +384,42 @@ impl Import<'_> {
         }
     }
 
+    /// After the servers, projects and clusters.
+    async fn vpn_gateways(&mut self, gateways: Vec<Item<VpnGateway>>) {
+        for Item { row, secrets } in gateways {
+            let (id, name) = (row.gateway.id.clone(), format!("VPN gateway on {}", row.gateway.name));
+            if self.is_here("vpn_gateways", &id).await {
+                continue;
+            }
+            // Without them no device could be added or removed.
+            if !vpn_accounts(&id).iter().all(|account| secrets.contains_key(account)) {
+                self.result.errors.push(format!("{name}: the file does not hold its signing key"));
+                continue;
+            }
+            let written = self.vpn_rows(row).await;
+            self.finish("vpn_gateways", &id, &name, written, &vpn_accounts(&id), &secrets).await;
+        }
+    }
+
+    async fn vpn_rows(&mut self, row: VpnGateway) -> Result<(), String> {
+        vpn::insert(self.pool, &Gateway { ca_cert: row.ca_cert, ..row.gateway }).await?;
+        for device in &row.devices {
+            vpn::insert_device(self.pool, device).await?;
+        }
+        for mut domain in row.domains {
+            // The project can be missing here.
+            if let Some(project) = &domain.project_id {
+                if crate::project::repository::find(self.pool, project).await.is_err() {
+                    domain.project_id = None;
+                }
+            }
+            // It can be on the list of another gateway here. The gateway is worth more than it.
+            let written = vpn_domains::repository::insert(self.pool, &domain).await;
+            self.note(&domain.domain, written);
+        }
+        Ok(())
+    }
+
     async fn commands(&mut self, commands: Vec<SavedCommand>) {
         for command in commands {
             if self.is_here("saved_commands", &command.id).await {
@@ -454,6 +525,7 @@ async fn add(pool: &DbPool, contents: Contents) -> Result<Imported, String> {
     import.git_accounts(contents.git_accounts).await;
     import.dns_providers(contents.dns_providers).await;
     import.chart_sources(contents.chart_sources).await;
+    import.vpn_gateways(contents.vpn_gateways).await;
     import.commands(contents.commands).await;
     import.sites(contents.sites, &contents.pages).await;
     known_hosts::add_missing(&contents.known_hosts);

@@ -98,11 +98,11 @@ export function WebsitesPage() {
             <div className="flex flex-wrap items-center gap-x-8 gap-y-3">
               <div className="min-w-0 flex-[1_1_14rem]">
                 <p className="flex items-center gap-2 font-semibold text-ink">
-                  <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${!site.last ? "bg-muted" : site.last.up ? "bg-fine" : "bg-bad"}`} />
+                  <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${!site.last || site.out_of_reach ? "bg-muted" : site.last.up ? "bg-fine" : "bg-bad"}`} />
                   <span className="break-all">{site.address}</span>
                 </p>
-                <p className={`mt-1 text-sm ${site.last && !site.last.up ? "text-badink" : "text-muted"}`}>
-                  {!site.last ? "Not checked yet" : site.last.up ? `Up, checked ${formatTime(new Date(site.last.at * 1000).toISOString())}` : `Down: ${site.last.error}`}
+                <p className={`mt-1 text-sm ${site.last && !site.last.up && !site.out_of_reach ? "text-badink" : "text-muted"}`}>
+                  {site.out_of_reach ? "Private. Checked only while this computer is on the VPN" : !site.last ? "Not checked yet" : site.last.up ? `Up, checked ${formatTime(new Date(site.last.at * 1000).toISOString())}` : `Down: ${site.last.error}`}
                 </p>
               </div>
               <Fact name="Code" value={site.last?.status?.toString() ?? "–"} />

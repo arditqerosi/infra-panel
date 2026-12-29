@@ -120,8 +120,9 @@ export function SettingsPage() {
           <h3 className="text-lg font-semibold text-ink">Move to another computer</h3>
           <p className="mt-1 mb-4 text-sm text-muted">
             One encrypted file with your servers, projects, clusters, DNS and git accounts, saved commands and watched
-            websites, and all their keys and passwords. Deploy history, the audit log, copies of backups and
-            kubeconfig files on this computer are not in it. An import only adds what is missing.
+            websites, VPN gateways, and all their keys and passwords. Deploy history, the audit log, copies of backups and
+            kubeconfig files on this computer are not in it. An import only adds what is missing. Add and remove the
+            devices of a VPN gateway on one computer only: the other one does not learn of them.
           </p>
           <div className="flex flex-wrap gap-3">
             <Button loading={busy === "export"} disabled={!!busy} onClick={() => setAsking("export")}>

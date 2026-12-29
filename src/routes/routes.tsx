@@ -8,6 +8,12 @@ import {
   DnsPage,
   DnsDomainPage,
   ExpiryPage,
+  VpnPage,
+  GatewayWizard,
+  ConnectPage,
+  DomainAddPage,
+  DomainPage,
+  IngressAddPage,
   WebsitesPage,
   GitAccountsPage,
   SettingsPage,
@@ -72,6 +78,12 @@ export function Routers() {
         <Route path="audit" element={<AuditTab />} />
       </Route>
       <Route path="/git" element={<GitAccountsPage />} />
+      <Route path="/vpn" element={<VpnPage />} />
+      <Route path="/vpn/add" element={<GatewayWizard />} />
+      <Route path="/vpn/connect" element={<ConnectPage />} />
+      <Route path="/vpn/domains/add" element={<DomainAddPage />} />
+      <Route path="/vpn/domains/add-ingress" element={<IngressAddPage />} />
+      <Route path="/vpn/domains/:id" element={<DomainPage />} />
       <Route path="/websites" element={<WebsitesPage />} />
       <Route path="/expiry" element={<ExpiryPage />} />
       <Route path="/settings" element={<SettingsPage />} />

@@ -56,6 +56,43 @@ The Tauri commands for servers, projects, deployments and clusters of several se
 | `disk_forecast` | `server_id: String` | `Option<f64>` | Days until the disk is full |
 | `get_limits`, `set_limits` | `owner: Owner, id: String` (`limits: Limits`) | `Limits`, `()` | From how much use of a server or cluster to notify |
 
+## VPN Commands
+
+| Command | Parameters | Returns | Description |
+|---------|-----------|---------|-------------|
+| `list_vpn_gateways` | — | `Vec<Gateway>` | All gateways, each with the name of its server |
+| `check_vpn_server` | `wanted: WantedGateway` | `GatewayCheck` | Can this server be a gateway? Only reads. Also gives the range for the devices and the files it would write |
+| `install_vpn_gateway` | `wanted: WantedGateway` | `Gateway` | Start the installation, with the range from the check. Progress arrives as `vpn-run` |
+| `continue_vpn_gateway` | `gateway_id: String` | `()` | Go on with one that stopped halfway |
+| `renew_vpn_gateway` | `gateway_id: String` | `()` | A new certificate for the server. When OpenVPN refuses it, the earlier settings come back |
+| `start_vpn_gateway` | `gateway_id: String` | `()` | Load the firewall rules and start OpenVPN again |
+| `vpn_run` | `server_id: String` | `Option<GatewayRun>` | The installation or removal that goes on, or the last one |
+| `vpn_gateway_state` | `gateway_id: String` | `GatewayState` | Does it run, with its rules, and who is connected |
+| `change_vpn_ports` | `gateway_id: String, ports: Vec<u16>` | `Gateway` | Ports that devices reach besides 80 and 443, at most 13 |
+| `remove_vpn_gateway` | `gateway_id: String, forget: bool` | `()` | Remove it from the server; `forget` deletes only what this computer knows |
+| `list_vpn_devices` | `gateway_id: String` | `Vec<Device>` | Its devices. Changes arrive as `vpn-devices` |
+| `add_vpn_device` | `gateway_id: String, name: String` | `Option<Device>` | Asks where to save the file first; `None` when the dialog was closed |
+| `renew_vpn_device` | `device_id: String` | `bool` | A new file; the old one works until its last day |
+| `revoke_vpn_device` | `device_id: String` | `()` | Cut it off. An error means that it may still connect |
+| `vpn_this_computer` | — | `ThisComputer` | Its name, and which VPN programs it has |
+| `open_vpn_program` | `program: Program` | `()` | Open the program. macOS only |
+| `connect_vpn_here` | `gateway_id: String, name: String, program: Program` | `Device` | Add this computer and give its file to the program. macOS only |
+| `hand_over_vpn_file` | `device_id: String, program: Program` | `()` | The same with a new file for a known device |
+| `test_vpn_connection` | `device_id: String, waiting: bool` | `ConnectionTest` | Do both ends agree that it is connected? With `waiting`, the gateway is asked only once it answers through the VPN |
+| `list_vpn_domains` | — | `Vec<Domain>` | The private domains, with their last test. A test in the background arrives as `vpn-domains` |
+| `look_at_vpn_domain` | `gateway_id: String, domain: String, project_id: Option<String>` | `DomainLook` | What leads to the domain on the server, and what would lead past the rule. Only reads |
+| `look_at_vpn_ingress` | `gateway_id: String, cluster_id: String, namespace: String, ingress: String, domain: String` | `ClusterLook` | The same for an Ingress, with the ways from the gateway to the cluster. Only reads |
+| `vpn_domain_lines` | `gateway_id: String, domain: String, in_cluster: Option<InCluster>` | `Vec<Lines>` | What to put into the project for nginx, Traefik and Caddy, or on the Ingress |
+| `add_vpn_domain` | `gateway_id: String, domain: String, project_id: Option<String>, in_cluster: Option<InCluster>` | `Domain` | Put it on the list and test it. Changes neither the proxy nor DNS |
+| `test_vpn_domain` | `domain_id: String` | `Domain` | Test it now |
+| `set_vpn_domain_paths` | `domain_id: String, paths: Vec<String>` | `Domain` | Paths to test besides `/` |
+| `set_vpn_domain_fine_ports` | `domain_id: String, ports: Vec<u16>` | `Domain` | Open ports that do not lead to the domain, as the person says |
+| `vpn_domain_rule` | `domain_id: String` | `RulePlan` | What the app would write into nginx on the server or into the Ingress, or take away. Only reads |
+| `change_vpn_domain_rule` | `domain_id: String, seen: Vec<Change>, on: bool` | `Domain` | Do it, when it is still what the person saw, and test |
+| `vpn_domain_dns` | `domain_id: String` | `Vec<DnsPlan>` | How DNS would change, for each provider with the domain. Only reads |
+| `change_vpn_domain_dns` | `domain_id: String, provider_id: String, zone: String, seen: Vec<DnsRecord>, back: bool` | `Domain` | Lead the name to the VPN, only when the rule is live, or put the kept records back |
+| `forget_vpn_domain` | `domain_id: String, lose_dns: bool` | `()` | Stop testing it. Changes neither the proxy nor DNS. Refused while old DNS records are kept, unless `lose_dns` |
+
 ## Cluster Server Commands
 
 For clusters of several servers, see [clusters.md](clusters.md). `node` is the name in Kubernetes. `typed` is the name the person typed to confirm.

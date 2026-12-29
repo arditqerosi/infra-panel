@@ -36,6 +36,6 @@ fn trouble_is_told_apart() {
 fn only_one_run_per_server() {
     assert!(claim("one-run") && !claim("one-run") && is_running("one-run"));
     assert_eq!(upkeep::doing("one-run"), Some("Updates are being installed on this server"));
-    release("one-run");
+    RUNS.release("one-run");
     assert!(!is_running("one-run"));
 }

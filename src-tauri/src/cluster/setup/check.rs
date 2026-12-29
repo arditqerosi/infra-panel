@@ -9,9 +9,10 @@ use together::judge_together;
 
 use crate::cluster::setup::firewall::Firewall;
 use crate::cluster::setup::repository::ClusterSetup;
-use crate::cluster::setup::network::{self, Kind, Net, Role};
+use crate::cluster::setup::network::{self, Kind, Role};
 use crate::db::DbPool;
 use crate::error::CmdResult;
+use crate::net::Net;
 use crate::server::model::Server;
 use crate::server::security::{Finding, Level, AS_ROOT};
 use crate::server::service;

@@ -7,14 +7,14 @@ use crate::db::DbPool;
 use crate::error::{map_err, CmdResult};
 use crate::notify;
 use crate::server::model::Server;
+use crate::server::runs::{Run, Runs, Status};
 use crate::server::service;
 use crate::server::upkeep::{self, as_root, in_the_way, with_root, Docker, DOCKER, HOLDER, SECTION};
 use crate::ssh::{shell_quote, SshSession};
 use serde::Serialize;
-use std::collections::HashMap;
-use std::sync::{Mutex, OnceLock};
+use std::sync::LazyLock;
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, State};
 
 /// Only root can write there, so no other user can put a script or a link in it.
 const FOLDER: &str = "/var/lib/deployment-app/updates";
@@ -283,14 +283,6 @@ async fn check_again(session: &SshSession, server: &Server) -> Result<String, St
     Ok(text)
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Status {
-    Running,
-    Success,
-    Failed,
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct UpdatesRun {
     pub server_id: String,
@@ -298,6 +290,27 @@ pub struct UpdatesRun {
     pub log: String,
     /// How it ended, or what is wrong with the connection while it runs.
     pub message: Option<String>,
+}
+
+impl Run for UpdatesRun {
+    const EVENT: &'static str = "updates-run";
+    fn server_id(&self) -> &str {
+        &self.server_id
+    }
+    fn status(&self) -> Status {
+        self.status
+    }
+}
+
+static RUNS: LazyLock<Runs<UpdatesRun>> = LazyLock::new(Runs::new);
+
+pub(super) fn is_running(server_id: &str) -> bool {
+    RUNS.is_running(server_id)
+}
+
+/// False when one is known to run already.
+fn claim(server_id: &str) -> bool {
+    RUNS.claim(UpdatesRun { server_id: server_id.to_string(), status: Status::Running, log: String::new(), message: None })
 }
 
 pub(crate) enum End {
@@ -344,36 +357,6 @@ pub(crate) async fn follow(server: &Server, id: &str, mut tell: impl FnMut(&str,
     }
 }
 
-fn runs() -> &'static Mutex<HashMap<String, UpdatesRun>> {
-    static RUNS: OnceLock<Mutex<HashMap<String, UpdatesRun>>> = OnceLock::new();
-    RUNS.get_or_init(Default::default)
-}
-
-fn known_run(server_id: &str) -> Option<UpdatesRun> {
-    runs().lock().ok()?.get(server_id).cloned()
-}
-
-pub(super) fn is_running(server_id: &str) -> bool {
-    known_run(server_id).is_some_and(|run| run.status == Status::Running)
-}
-
-/// False when one is known to run already.
-fn claim(server_id: &str) -> bool {
-    let Ok(mut runs) = runs().lock() else { return false };
-    if runs.get(server_id).is_some_and(|run| run.status == Status::Running) {
-        return false;
-    }
-    let run = UpdatesRun { server_id: server_id.to_string(), status: Status::Running, log: String::new(), message: None };
-    runs.insert(server_id.to_string(), run);
-    true
-}
-
-fn release(server_id: &str) {
-    if let Ok(mut runs) = runs().lock() {
-        runs.remove(server_id);
-    }
-}
-
 /// Which run of this server the app started and has not seen the end of. Kept over a restart of
 /// the app, so that its result still gets into the audit log.
 fn open_key(server_id: &str) -> String {
@@ -395,21 +378,11 @@ async fn set_open_run(pool: &DbPool, server_id: &str, id: Option<&str>) -> Resul
     .map_err(map_err)
 }
 
-fn update(app: &AppHandle, server_id: &str, change: impl FnOnce(&mut UpdatesRun)) {
-    let Ok(mut runs) = runs().lock() else { return };
-    let Some(run) = runs.get_mut(server_id) else { return };
-    let before = run.clone();
-    change(run);
-    if *run != before {
-        let _ = app.emit("updates-run", run.clone());
-    }
-}
-
 /// Follows a run in the background and writes down how it ended. `ours`: this app started it.
 fn watch(app: AppHandle, pool: DbPool, server: Server, id: String, ours: bool) {
     tauri::async_runtime::spawn(async move {
         let end = follow(&server, &id, |log, problem| {
-            update(&app, &server.id, |run| {
+            RUNS.update(&app, &server.id, |run| {
                 if !log.is_empty() {
                     run.log = log.to_string();
                 }
@@ -432,7 +405,7 @@ fn watch(app: AppHandle, pool: DbPool, server: Server, id: String, ours: bool) {
         let status = if result.is_ok() { Status::Success } else { Status::Failed };
         let text = result.unwrap_or_else(|e| e);
         notify::send(&app, &title, &text);
-        update(&app, &server.id, |run| {
+        RUNS.update(&app, &server.id, |run| {
             run.status = status;
             run.message = Some(text);
         });
@@ -472,7 +445,7 @@ pub async fn install_updates(app: AppHandle, pool: State<'_, DbPool>, server_id:
     }
     let id = uuid::Uuid::new_v4().to_string();
     if let Err(e) = begin(pool.inner(), &server, &id).await {
-        release(&server_id);
+        RUNS.release(&server_id);
         audit::record(pool.inner(), "server", &server_id, "install-updates", &server.name, None, &Err::<(), _>(e.clone())).await;
         return Err(e);
     }
@@ -484,23 +457,23 @@ pub async fn install_updates(app: AppHandle, pool: State<'_, DbPool>, server_id:
 /// computer, or the one that this app saw end.
 #[tauri::command]
 pub async fn updates_run(app: AppHandle, pool: State<'_, DbPool>, server_id: String) -> CmdResult<Option<UpdatesRun>> {
-    if let Some(run) = known_run(&server_id).filter(|run| run.status == Status::Running) {
+    if let Some(run) = RUNS.known(&server_id).filter(|run| run.status == Status::Running) {
         return Ok(Some(run));
     }
     let server = service::find(pool.inner(), &server_id).await?;
     let ours = open_run(pool.inner(), &server_id).await;
     // Without root nothing can be read there, and nothing can have been started.
     let Ok(seen) = look(&service::ssh_session_long_lived(&server).await?, &server).await else {
-        return Ok(known_run(&server_id));
+        return Ok(RUNS.known(&server_id));
     };
     if let Some(seen) = seen.filter(|seen| seen.result.is_none() || ours.as_deref() == Some(&seen.id)) {
         if claim(&server_id) {
-            update(&app, &server_id, |run| run.log = seen.log);
+            RUNS.update(&app, &server_id, |run| run.log = seen.log);
             let ours = ours.as_deref() == Some(&seen.id);
             watch(app, pool.inner().clone(), server, seen.id, ours);
         }
     }
-    Ok(known_run(&server_id))
+    Ok(RUNS.known(&server_id))
 }
 
 #[cfg(test)]

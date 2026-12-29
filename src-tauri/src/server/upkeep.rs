@@ -65,6 +65,9 @@ pub fn doing(server_id: &str) -> Option<&'static str> {
     if crate::cluster::setup::is_busy(server_id) {
         return Some("A cluster is being created on this server");
     }
+    if crate::vpn::gateway::is_busy(server_id) {
+        return Some("The VPN gateway of this server is being changed");
+    }
     install_updates::is_running(server_id).then_some("Updates are being installed on this server")
 }
 

@@ -7,10 +7,10 @@ import { Country, CountrySource } from "@/components/Country";
 import { ImageScanCard } from "@/components/ImageScanCard";
 import { InstallUpdatesModal } from "@/components/InstallUpdatesModal";
 import { RestartServerButton } from "@/components/RestartServer";
+import { RunCard } from "@/components/RunCard";
 import { SecurityCheckCard } from "@/components/SecurityCheckCard";
 import { SignInKeysCard } from "@/components/SignInKeysCard";
 import { Spinner } from "@/components/Spinner";
-import { UpdatesRunCard } from "@/components/UpdatesRunCard";
 import { Notice, SectionTitle, td, th } from "@/components/infra/bits";
 import { formatTime } from "@/lib/format";
 import { useServerRun } from "@/lib/useServerRun";
@@ -128,7 +128,7 @@ export function SecurityPanel({ serverId, serverName, username }: { serverId: st
 
   return (
     <div className="flex flex-col gap-4">
-      {run && <UpdatesRunCard run={run} />}
+      {run && <RunCard title={running ? "Installing updates" : "Last installation of updates"} run={run} />}
       {/* A run that ended changed what the check finds. */}
       <SecurityCheckCard
         key={run?.status === "success" || run?.status === "failed" ? "after" : "before"}

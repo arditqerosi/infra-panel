@@ -1,7 +1,8 @@
 //! `ufw` and `firewalld` drop what the servers and pods of a cluster send each other, unless they
 //! are told not to. The app shows the missing lines; it does not change these firewalls.
 
-use crate::cluster::setup::network::{Net, PODS, SERVICES};
+use crate::cluster::setup::network::{PODS, SERVICES};
+use crate::net::Net;
 use std::net::Ipv4Addr;
 
 #[derive(Debug, Clone, PartialEq)]

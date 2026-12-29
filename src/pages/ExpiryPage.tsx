@@ -11,6 +11,8 @@ const KINDS: Record<ExpiryItem["kind"], string> = {
   domain: "Domain",
   certificate: "Cluster certificate",
   site: "Website",
+  vpn_gateway: "VPN gateway certificate",
+  vpn_device: "VPN device",
 };
 
 function timeLeft(item: ExpiryItem): { text: string; className: string } {

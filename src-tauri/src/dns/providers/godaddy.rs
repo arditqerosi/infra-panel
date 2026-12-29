@@ -1,4 +1,5 @@
 use crate::dns::driver::{DnsDriver, DnsRecord, Domain};
+use crate::dns::providers::{ANSWER_WITHIN, CONNECT_WITHIN};
 use async_trait::async_trait;
 use reqwest::{header, Client};
 use serde::{Deserialize, Serialize};
@@ -50,6 +51,7 @@ impl From<GdRecord> for DnsRecord {
             data: g.data,
             ttl: g.ttl,
             priority: g.priority,
+            proxied: None,
         }
     }
 }
@@ -68,6 +70,7 @@ impl From<DnsRecord> for GdRecord {
 
 pub struct GoDaddyDriver {
     client: Client,
+    base: String,
 }
 
 impl GoDaddyDriver {
@@ -80,9 +83,11 @@ impl GoDaddyDriver {
         );
         let client = Client::builder()
             .default_headers(headers)
+            .connect_timeout(CONNECT_WITHIN)
+            .timeout(ANSWER_WITHIN)
             .build()
             .expect("failed to build HTTP client");
-        Self { client }
+        Self { client, base: API_BASE.to_string() }
     }
 
     async fn check_response(&self, resp: reqwest::Response) -> Result<reqwest::Response, String> {
@@ -106,7 +111,7 @@ impl DnsDriver for GoDaddyDriver {
         for _ in 0..MAX_PAGES {
             let mut url = format!(
                 "{}/v1/domains?limit={}&statuses=ACTIVE",
-                API_BASE, DOMAINS_PAGE_SIZE
+                self.base, DOMAINS_PAGE_SIZE
             );
             if let Some(m) = &marker {
                 url.push_str(&format!("&marker={}", m));
@@ -141,7 +146,7 @@ impl DnsDriver for GoDaddyDriver {
         for page_index in 0..MAX_PAGES {
             let url = format!(
                 "{}/v1/domains/{}/records?offset={}&limit={}",
-                API_BASE,
+                self.base,
                 domain,
                 page_index * RECORDS_PAGE_SIZE,
                 RECORDS_PAGE_SIZE
@@ -172,7 +177,7 @@ impl DnsDriver for GoDaddyDriver {
     async fn add_record(&self, domain: &str, record: DnsRecord) -> Result<(), String> {
         let resp = self
             .client
-            .patch(format!("{}/v1/domains/{}/records", API_BASE, domain))
+            .patch(format!("{}/v1/domains/{}/records", self.base, domain))
             .json(&vec![GdRecord::from(record)])
             .send()
             .await
@@ -192,7 +197,7 @@ impl DnsDriver for GoDaddyDriver {
             .client
             .put(format!(
                 "{}/v1/domains/{}/records/{}/{}",
-                API_BASE, domain, original.record_type, original.name
+                self.base, domain, original.record_type, original.name
             ))
             .json(&vec![GdRecord::from(record)])
             .send()
@@ -212,7 +217,7 @@ impl DnsDriver for GoDaddyDriver {
             .client
             .delete(format!(
                 "{}/v1/domains/{}/records/{}/{}",
-                API_BASE, domain, original.record_type, original.name
+                self.base, domain, original.record_type, original.name
             ))
             .send()
             .await
@@ -221,4 +226,19 @@ impl DnsDriver for GoDaddyDriver {
         self.check_response(resp).await?;
         Ok(())
     }
+
+    async fn replace_records(&self, domain: &str, record_type: &str, name: &str, records: Vec<DnsRecord>) -> Result<(), String> {
+        let url = format!("{}/v1/domains/{domain}/records/{record_type}/{name}", self.base);
+        // An empty list is refused, so nothing is left by deleting.
+        let request = if records.is_empty() {
+            self.client.delete(url)
+        } else {
+            self.client.put(url).json(&records.into_iter().map(GdRecord::from).collect::<Vec<_>>())
+        };
+        self.check_response(request.send().await.map_err(|e| e.to_string())?).await.map(|_| ())
+    }
 }
+
+#[cfg(test)]
+#[path = "../../../tests/unit/dns/providers/godaddy.rs"]
+mod tests;

@@ -6,11 +6,12 @@ use crate::error::{map_err, CmdResult};
 use crate::health::Tracker;
 use crate::monitoring::Series;
 use crate::notify;
+use crate::vpn::domain::test::out_of_reach;
 use chrono::Utc;
 use futures::StreamExt;
 use serde::Serialize;
 use sqlx::FromRow;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, State};
 
@@ -69,6 +70,8 @@ pub struct SiteState {
     pub id: String,
     pub address: String,
     pub last: Option<Check>,
+    /// Only on a VPN that this computer is not connected to, so it is not checked now.
+    pub out_of_reach: bool,
     /// Percent of the checks that were answered; `None` = not checked in that time.
     pub up_day: Option<f64>,
     pub up_month: Option<f64>,
@@ -125,7 +128,8 @@ fn is_offline(checks: &[(Site, Check)]) -> bool {
     checks.len() > 1 && checks.iter().all(|(_, check)| check.status.is_none())
 }
 
-async fn look(pool: &DbPool, client: &reqwest::Client) -> Vec<(Site, Check)> {
+/// Also the ids of private ones that nobody could check. `None`: this computer is offline.
+async fn look(pool: &DbPool, client: &reqwest::Client) -> Option<(Vec<(Site, Check)>, HashSet<String>)> {
     let checks: Vec<(Site, Check)> = futures::stream::iter(all(pool).await)
         .map(|site| async move {
             let check = check(client, &format!("https://{}", site.address())).await;
@@ -134,8 +138,11 @@ async fn look(pool: &DbPool, client: &reqwest::Client) -> Vec<(Site, Check)> {
         .buffer_unordered(6)
         .collect()
         .await;
+    let private = out_of_reach(pool).await;
+    // The refusal of the rule says nothing about the website either.
+    let (checks, unseen): (Vec<_>, Vec<_>) = checks.into_iter().partition(|(site, check)| check.status.is_some_and(|status| status != 403) || !private.contains(&site.host));
     if is_offline(&checks) {
-        return Vec::new();
+        return None;
     }
     for (site, check) in &checks {
         let _ = sqlx::query("INSERT OR REPLACE INTO site_checks (site_id, at, up, status, ms, error) VALUES (?, ?, ?, ?, ?, ?)")
@@ -148,7 +155,7 @@ async fn look(pool: &DbPool, client: &reqwest::Client) -> Vec<(Site, Check)> {
             .execute(pool)
             .await;
     }
-    checks
+    Some((checks, unseen.into_iter().map(|(site, _)| site.id).collect()))
 }
 
 pub async fn watch(app: AppHandle, pool: DbPool) {
@@ -156,14 +163,13 @@ pub async fn watch(app: AppHandle, pool: DbPool) {
     let mut tracker = Tracker::default();
     loop {
         tokio::time::sleep(EVERY).await;
-        let checks = look(&pool, &client).await;
-        if !checks.is_empty() {
+        if let Some((checks, unseen)) = look(&pool, &client).await {
             let problems = checks
                 .iter()
                 .filter(|(_, check)| !check.up)
                 .map(|(site, check)| (site.id.clone(), format!("{}: {}", site.address(), check.error.clone().unwrap_or_default())))
                 .collect();
-            for text in tracker.news(&problems) {
+            for text in tracker.news_except(&problems, &unseen) {
                 notify::send(&app, "Website in trouble", &text);
             }
         }
@@ -173,6 +179,7 @@ pub async fn watch(app: AppHandle, pool: DbPool) {
 
 async fn states(pool: &DbPool, now: i64) -> Result<Vec<SiteState>, String> {
     let mut states = Vec::new();
+    let private = out_of_reach(pool).await;
     for site in all(pool).await {
         let last = sqlx::query_as("SELECT at, up, status, ms, error FROM site_checks WHERE site_id = ? ORDER BY at DESC LIMIT 1")
             .bind(&site.id)
@@ -201,6 +208,7 @@ async fn states(pool: &DbPool, now: i64) -> Result<Vec<SiteState>, String> {
                 // The charts count time in seconds.
                 points: speed.into_iter().map(|(at, ms)| (at as f64, ms / 1000.0)).collect(),
             },
+            out_of_reach: private.contains(&site.host),
             id: site.id,
             address,
             last,
@@ -214,7 +222,7 @@ async fn states(pool: &DbPool, now: i64) -> Result<Vec<SiteState>, String> {
 /// `refresh` checks now and does not wait for the next round.
 #[tauri::command]
 pub async fn list_sites(pool: State<'_, DbPool>, refresh: bool) -> CmdResult<Vec<SiteState>> {
-    if refresh && look(pool.inner(), &client()?).await.is_empty() && !all(pool.inner()).await.is_empty() {
+    if refresh && look(pool.inner(), &client()?).await.is_none() {
         return Err("No website answers. Check this computer's connection.".to_string());
     }
     states(pool.inner(), Utc::now().timestamp()).await

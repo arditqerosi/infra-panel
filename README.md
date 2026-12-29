@@ -56,6 +56,7 @@ Also: terminals, a file browser, cron jobs, jump servers, DNS records at GoDaddy
 - Several environments of one project (staging, production), and variables per project kept in the OS keychain
 - Browse, edit, upload, download, rename and delete the server's files over SFTP
 - Manage the server's cron jobs
+- VPN access: install an OpenVPN gateway, give each device its own file, and make a domain open only for them. The app tests that it really is, again and again, also for an Ingress of a cluster ([docs/vpn.md](docs/vpn.md))
 
 **Clusters**
 
@@ -283,6 +284,7 @@ src-tauri/src/        Rust backend, one folder per domain
   git/ ci/ health/                       Git hosts, their CI, cluster health and notifications
   dns/                                   DNS providers
   charts/                                Sources of Helm charts
+  vpn/                                   OpenVPN gateways on servers, their devices, and private domains
   backup/                                Database backups, their schedule and copies
   transfer.rs updates.rs                 Export and import, app updates
   ssh/ session/ secrets.rs db.rs         SSH, sessions, keychain, SQLite

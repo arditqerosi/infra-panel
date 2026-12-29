@@ -1,4 +1,5 @@
 use crate::dns::driver::{DnsDriver, DnsRecord, Domain};
+use crate::dns::providers::{ANSWER_WITHIN, CONNECT_WITHIN};
 use async_trait::async_trait;
 use reqwest::{header, Client, Method};
 use serde::de::DeserializeOwned;
@@ -45,6 +46,7 @@ struct CfRecord {
     content: String,
     ttl: Option<u32>,
     priority: Option<u32>,
+    proxied: Option<bool>,
 }
 
 /// `www.example.com` in `example.com` is `www`, the domain itself is `@`.
@@ -85,6 +87,7 @@ fn from_api(record: CfRecord, domain: &str) -> DnsRecord {
         data,
         ttl: record.ttl,
         priority,
+        proxied: record.proxied,
     }
 }
 
@@ -95,6 +98,9 @@ fn to_api(record: &DnsRecord, domain: &str) -> Result<Value, String> {
         "name": full_name(&record.name, domain),
         "ttl": record.ttl.unwrap_or(TTL_AUTO),
     });
+    if let (Some(proxied), "A" | "AAAA" | "CNAME") = (record.proxied, record.record_type.as_str()) {
+        body["proxied"] = json!(proxied);
+    }
     let text = record.data.trim();
     let mut parts = text.split_whitespace();
     match record.record_type.as_str() {
@@ -139,6 +145,7 @@ fn to_api(record: &DnsRecord, domain: &str) -> Result<Value, String> {
 
 pub struct CloudflareDriver {
     client: Client,
+    base: String,
 }
 
 impl CloudflareDriver {
@@ -148,13 +155,15 @@ impl CloudflareDriver {
         auth.set_sensitive(true);
         let client = Client::builder()
             .default_headers(header::HeaderMap::from_iter([(header::AUTHORIZATION, auth)]))
+            .connect_timeout(CONNECT_WITHIN)
+            .timeout(ANSWER_WITHIN)
             .build()
             .map_err(|e| e.to_string())?;
-        Ok(Self { client })
+        Ok(Self { client, base: API_BASE.to_string() })
     }
 
     async fn call<T: DeserializeOwned>(&self, method: Method, path: &str, body: Option<Value>) -> Result<T, String> {
-        let mut request = self.client.request(method, format!("{API_BASE}{path}"));
+        let mut request = self.client.request(method, format!("{}{path}", self.base));
         if let Some(body) = body {
             request = request.json(&body);
         }
@@ -245,6 +254,30 @@ impl DnsDriver for CloudflareDriver {
     async fn delete_record(&self, domain: &str, original: &DnsRecord) -> Result<(), String> {
         let path = self.record_path(domain, original).await?;
         self.call::<Value>(Method::DELETE, &path, None).await.map(|_| ())
+    }
+
+    async fn replace_records(&self, domain: &str, record_type: &str, name: &str, records: Vec<DnsRecord>) -> Result<(), String> {
+        let listed = self.list_records(domain).await?;
+        let mut old: Vec<DnsRecord> = listed.into_iter().filter(|old| old.record_type == record_type && old.name.eq_ignore_ascii_case(name)).collect();
+        // Equal ones first: Cloudflare refuses a record that is there twice, also for a moment.
+        let mut new = Vec::new();
+        for record in records {
+            match old.iter().position(|old| old.data == record.data) {
+                Some(at) => self.update_record(domain, &old.remove(at), record).await?,
+                None => new.push(record),
+            }
+        }
+        let mut old = old.into_iter();
+        for record in new {
+            match old.next() {
+                Some(original) => self.update_record(domain, &original, record).await?,
+                None => self.add_record(domain, record).await?,
+            }
+        }
+        for left in old {
+            self.delete_record(domain, &left).await?;
+        }
+        Ok(())
     }
 }
 

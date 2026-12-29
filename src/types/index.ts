@@ -6,6 +6,7 @@ export * from "@/types/git";
 export * from "@/types/monitoring";
 export * from "@/types/outage";
 export * from "@/types/state";
+export * from "@/types/vpn";
 export * from "@/types/pipeline";
 export * from "@/types/project";
 export * from "@/types/server";

@@ -1,5 +1,6 @@
 //! Which addresses the servers of a new cluster use for each other, and whether they get through.
 
+use crate::net::Net;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::net::Ipv4Addr;
@@ -20,35 +21,6 @@ pub const CLUSTER_PORTS: [u16; 4] = [API, ETCD[0], ETCD[1], KUBELET];
 pub enum Role {
     Control,
     Worker,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Net {
-    pub address: Ipv4Addr,
-    pub bits: u8,
-}
-
-impl Net {
-    /// `10.0.0.3/24`; without a length it is one address.
-    pub fn parse(text: &str) -> Option<Self> {
-        let (address, bits) = text.split_once('/').unwrap_or((text, "32"));
-        Some(Self { address: address.parse().ok()?, bits: bits.parse().ok().filter(|bits| *bits <= 32)? })
-    }
-
-    fn start(&self, bits: u8) -> u32 {
-        u32::from(self.address).checked_shr(32 - u32::from(bits)).unwrap_or(0)
-    }
-
-    /// `other` lies in this network, or is the same one.
-    pub fn contains(&self, other: &Net) -> bool {
-        self.bits <= other.bits && self.start(self.bits) == other.start(self.bits)
-    }
-}
-
-impl std::fmt::Display for Net {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}/{}", self.address, self.bits)
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, sqlx::Type, Deserialize)]

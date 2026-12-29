@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { useService } from "@/di";
 import { ClusterObjectsService } from "@/services/cluster-objects.service";
 import { Button, Card, Pagination, Tabs } from "@/components";
@@ -6,6 +7,7 @@ import { SearchInput } from "@/components/SearchInput";
 import { td, th } from "@/components/infra/bits";
 import { formatAge, formatTime } from "@/lib/format";
 import { usePaged } from "@/lib/usePaged";
+import { useUrlView } from "@/lib/useUrlView";
 import { useCluster } from "@/pages/cluster/ClusterLayout";
 import { ConfigMaps } from "@/pages/cluster/config/ConfigMaps";
 import { Quotas } from "@/pages/cluster/config/Quotas";
@@ -121,7 +123,14 @@ function Network({ clusterId }: { clusterId: string }) {
   );
 }
 
+function privateParams(clusterId: string, { namespace, name, hosts }: IngressInfo) {
+  const params = new URLSearchParams({ cluster: clusterId, namespace, ingress: name });
+  hosts.forEach((host) => params.append("host", host));
+  return params;
+}
+
 function Ingress({ clusterId }: { clusterId: string }) {
+  const navigate = useNavigate();
   const clusterObjectsService = useService(ClusterObjectsService);
   const ingresses = useLoad<IngressInfo[]>(() => clusterObjectsService.listIngresses(clusterId), [clusterId]);
   const certificates = useLoad<CertificateInfo[]>(() => clusterObjectsService.listCertificates(clusterId), [clusterId]);
@@ -138,6 +147,7 @@ function Ingress({ clusterId }: { clusterId: string }) {
             <th className={th}>Hosts</th>
             <th className={th}>Routes</th>
             <th className={th}>Address</th>
+            <th className={th} />
           </tr>
         </thead>
         <tbody>
@@ -159,11 +169,16 @@ function Ingress({ clusterId }: { clusterId: string }) {
                 ))}
               </td>
               <td className={`${td} font-mono text-xs`}>{ingress.addresses.join(", ") || "–"}</td>
+              <td className={`${td} text-right`}>
+                <Button size="sm" variant="secondary" onClick={() => navigate(`/vpn/domains/add-ingress?${privateParams(clusterId, ingress)}`)}>
+                  Only through the VPN
+                </Button>
+              </td>
             </tr>
           ))}
           {ingresses.data.length === 0 && (
             <tr>
-              <td className={td} colSpan={4}>
+              <td className={td} colSpan={5}>
                 No Ingress in the shown namespaces.
               </td>
             </tr>
@@ -209,7 +224,7 @@ function Ingress({ clusterId }: { clusterId: string }) {
 
 export function ConfigTab() {
   const { cluster } = useCluster();
-  const [view, setView] = useState<View>("network");
+  const [view, setView] = useUrlView("view", VIEWS);
   return (
     <div>
       <div className="mb-6">

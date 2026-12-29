@@ -26,4 +26,6 @@ export interface DnsRecord {
   data: string;
   ttl?: number;
   priority?: number;
+  /** Cloudflare: visitors reach Cloudflare instead of the address. */
+  proxied?: boolean | null;
 }

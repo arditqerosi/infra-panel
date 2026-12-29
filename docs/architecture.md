@@ -59,3 +59,16 @@ Both are kept in the OS keychain (`src-tauri/src/secrets.rs`), like tokens and k
 | `k8s/helm/` | Packages: `program` runs Helm, `compare` asks the cluster for the preview, `change` makes the change, `hide` takes out passwords |
 | `k8s/copying.rs` | Databases and volumes with copies on several servers |
 | `backup/state/` | Copies of a cluster's state, and the restore |
+
+## VPN gateways
+
+`src-tauri/src/vpn/` installs OpenVPN on a saved server and decides which devices may connect.
+
+- **Certificates** are made in the app (`pki.rs`). The signing key stays in the keychain of this computer and is never sent to the server. An export contains it, encrypted with the passphrase.
+- **Devices**: each has a file in `ccd/` on the gateway. With `ccd-exclusive` OpenVPN refuses a device without one, so deleting the file removes the device (`devices.rs`). Until the gateway has confirmed it, the device stays in the list as "Not removed yet", and the app tries again every 5 minutes.
+- **What a device may reach** is limited by an nftables table of our own (`firewall.rs`). It only drops, so it cannot open what another firewall closes. OpenVPN is bound to the unit that loads it: when something stops nftables and empties the rules, the VPN stops too.
+- **On the server** (`gateway/remote.rs`) everything can run twice, and touches only a gateway with the same id, which is in `/var/lib/deployment-app/vpn/owner`.
+- **Private domains** (`domain/`): the proxy refuses everybody outside the VPN, by lines that belong into the project. A domain counts as private only after a test (`probe.rs`) was refused at every public address of the server and answered through the VPN. The app repeats the test every 10 minutes while it runs, and within half a minute after a deploy of its project or cluster.
+- **Who writes the rule:** the person, in the project. The app writes it only where no deploy would write over it: an nginx installed on the server (`domain/nginx.rs`) and an Ingress made by hand (`domain/rule.rs`). What cannot be tested in a cluster, such as an IngressRoute, keeps a domain from ever counting as private (`domain/cluster.rs`).
+
+For people who use it: [VPN access](vpn.md).

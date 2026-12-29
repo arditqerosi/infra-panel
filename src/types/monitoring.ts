@@ -81,6 +81,8 @@ export interface SiteState {
   id: string;
   address: string;
   last: { at: number; up: boolean; status: number | null; ms: number | null; error: string | null } | null;
+  /** Only on a VPN that this computer is not connected to. */
+  out_of_reach: boolean;
   /** Percent; null = not checked in that time. */
   up_day: number | null;
   up_month: number | null;
@@ -89,7 +91,7 @@ export interface SiteState {
 
 export interface ExpiryItem {
   key: string;
-  kind: "domain" | "certificate" | "site";
+  kind: "domain" | "certificate" | "site" | "vpn_gateway" | "vpn_device";
   name: string;
   place: string;
   expires: string | null;
