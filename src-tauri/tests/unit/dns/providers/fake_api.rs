@@ -2,6 +2,9 @@ use serde_json::Value;
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
+/// An answer with this field has its number as the HTTP status, instead of 200.
+pub const STATUS: &str = "fake_status";
+
 pub type Asked = Arc<Mutex<Vec<(String, Value)>>>;
 
 /// Answers on this computer in place of a provider. Keeps every request that changes something,
@@ -29,14 +32,16 @@ pub async fn serve(answer: fn(&str) -> Value) -> (String, Asked) {
             let line = head.lines().next().unwrap().trim_end_matches(" HTTP/1.1").to_string();
             let json = serde_json::from_str(&body).ok();
             let line = if json.is_none() && !body.is_empty() { format!("{line} {body}") } else { line };
-            let reply = match answer(&line) {
+            let answer = answer(&line);
+            let status = answer.get(STATUS).and_then(Value::as_u64).unwrap_or(200);
+            let reply = match answer {
                 Value::String(text) => text,
                 other => other.to_string(),
             };
             if !line.starts_with("GET") {
                 kept.lock().unwrap().push((line, json.unwrap_or(Value::Null)));
             }
-            let reply = format!("HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{reply}", reply.len());
+            let reply = format!("HTTP/1.1 {status} OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{reply}", reply.len());
             socket.write_all(reply.as_bytes()).await.unwrap();
         }
     });

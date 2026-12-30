@@ -165,7 +165,7 @@ export function DnsPage() {
       {providers.length === 0 && !showForm && (
         <Card className="p-10 text-center">
           <p className="text-muted mb-4">
-            No DNS providers configured. Add the API credentials of GoDaddy, Cloudflare or Namecheap to get started.
+            No DNS providers configured. Add the API credentials of GoDaddy, Cloudflare, Namecheap or Spaceship to get started.
           </p>
           <Button onClick={() => openForm(null)} variant="primary" size="sm">
             Add provider

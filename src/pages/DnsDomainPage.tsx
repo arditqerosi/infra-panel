@@ -55,7 +55,7 @@ export function DnsDomainPage() {
 
   const needsPriority = ["MX", "SRV", "HTTPS"].includes(form.record_type);
   // GoDaddy only accepts HTTPS records in AliasMode (priority 0).
-  const defaultPriority = form.record_type === "HTTPS" ? (cloudflare ? 1 : 0) : 10;
+  const defaultPriority = form.record_type === "HTTPS" ? (provider === "godaddy" ? 0 : 1) : 10;
 
   const normalizedQuery = query.trim().toLowerCase();
   const filteredRecords = normalizedQuery

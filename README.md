@@ -28,7 +28,7 @@ Everything runs on your computer. No hosted service, no account.
 | **Deploy Compose projects**<br>Builds first and swaps after. A version that does not come up is rolled back by itself.<br><br><img src="docs/screenshots/projects.png" alt="The projects of a server"> | **Watch your clusters**<br>Health, workloads, logs, shells and deploys of each Kubernetes cluster.<br><br><img src="docs/screenshots/clusters.png" alt="Two clusters, one with a problem"> |
 | **Back up databases**<br>On a schedule, with a copy on your computer or another server.<br><br><img src="docs/screenshots/backups.png" alt="The backups of a project"> | **See how servers are doing**<br>30 days of CPU, memory and disk, and a notification when something breaks.<br><br><img src="docs/screenshots/usage.png" alt="A chart of CPU, memory and disk"> |
 
-Also: terminals, a file browser, cron jobs, jump servers, DNS records at GoDaddy, Cloudflare and Namecheap, and expiry dates of domains and certificates. SSH keys, passwords and tokens are kept in the keychain of your operating system.
+Also: terminals, a file browser, cron jobs, jump servers, DNS records at GoDaddy, Cloudflare, Namecheap and Spaceship, and expiry dates of domains and certificates. SSH keys, passwords and tokens are kept in the keychain of your operating system.
 
 <details>
 <summary><b>All features</b></summary>
@@ -114,7 +114,7 @@ Also: terminals, a file browser, cron jobs, jump servers, DNS records at GoDaddy
 
 **DNS**
 
-- Manage domains and records through a provider API. GoDaddy, Cloudflare and Namecheap are supported. SRV records of a Namecheap domain are not shown and stay as they are.
+- Manage domains and records through a provider API. GoDaddy, Cloudflare, Namecheap and Spaceship are supported. SRV records of a Namecheap domain, and PTR, SVCB and TLSA records of a Spaceship domain, are not shown and stay as they are.
 
 **Audit log**
 

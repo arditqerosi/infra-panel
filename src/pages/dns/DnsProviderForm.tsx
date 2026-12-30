@@ -38,6 +38,17 @@ const PROVIDERS: Record<string, ProviderFields> = {
       </>
     ),
   },
+  spaceship: {
+    label: "Spaceship",
+    key: "API Key",
+    secret: "API Secret",
+    help: (
+      <>
+        Make a key at {place("spaceship.com/application/api-manager")} with the scopes {place("domains:read")},{" "}
+        {place("dnsrecords:read")} and {place("dnsrecords:write")}
+      </>
+    ),
+  },
 };
 
 interface DnsProviderFormProps {

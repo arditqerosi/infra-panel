@@ -6,8 +6,11 @@ import type { DnsRecord } from "@/types";
 
 const RECORD_TYPES = ["A", "AAAA", "CNAME", "MX", "TXT", "NS", "SRV", "CAA", "HTTPS"];
 const NAMECHEAP_TYPES = ["A", "AAAA", "ALIAS", "CNAME", "MX", "MXE", "TXT", "NS", "CAA", "URL", "URL301", "FRAME"];
+const SPACESHIP_TYPES = ["A", "AAAA", "ALIAS", "CNAME", "MX", "TXT", "NS", "SRV", "CAA", "HTTPS"];
+const TYPES: Record<string, string[]> = { namecheap: NAMECHEAP_TYPES, spaceship: SPACESHIP_TYPES };
 /** The shortest TTL a provider takes. */
-const MIN_TTL: Record<string, number> = { cloudflare: 1, namecheap: 60 };
+const MIN_TTL: Record<string, number> = { cloudflare: 1, namecheap: 60, spaceship: 60 };
+const TTL_HINT: Record<string, string> = { cloudflare: "1 = automatic", spaceship: "3600 at most" };
 
 interface DnsRecordFormProps {
   form: DnsRecord;
@@ -23,8 +26,7 @@ interface DnsRecordFormProps {
 
 /** Adds or changes one record. */
 export function DnsRecordForm({ form, editing, provider, needsPriority, defaultPriority, saving, onChange, onSubmit, onCancel }: DnsRecordFormProps) {
-  const cloudflare = provider === "cloudflare";
-  const types = provider === "namecheap" ? NAMECHEAP_TYPES : RECORD_TYPES;
+  const types = TYPES[provider] ?? RECORD_TYPES;
   return (
     <Card className="p-6">
       <h3 className="text-lg font-semibold text-ink mb-4">
@@ -70,7 +72,7 @@ export function DnsRecordForm({ form, editing, provider, needsPriority, defaultP
             label="TTL (seconds)"
             type="number"
             min={MIN_TTL[provider] ?? 600}
-            hint={cloudflare ? "1 = automatic" : undefined}
+            hint={TTL_HINT[provider]}
             value={form.ttl ?? 3600}
             onChange={(value) => onChange({ ...form, ttl: Number(value) })}
           />
