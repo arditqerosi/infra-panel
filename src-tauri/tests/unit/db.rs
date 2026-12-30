@@ -32,5 +32,6 @@ async fn removed_credentials_do_not_stay_in_the_file() {
     sqlx::query("DELETE FROM t").execute(&pool).await.unwrap();
     assert!(!holds("NEW-SECRET"));
     pool.close().await;
-    std::fs::remove_dir_all(dir).unwrap();
+    // Windows can hold the file for a moment after the pool is closed.
+    let _ = std::fs::remove_dir_all(dir);
 }
