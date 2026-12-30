@@ -91,6 +91,12 @@ async fn replace(driver: &dyn DnsDriver, zone: &str, name: &str, now: &[DnsRecor
     Ok(())
 }
 
+/// Providers end their errors with or without a full stop, and another sentence follows here.
+fn sentence(error: &str) -> String {
+    let error = error.trim_end();
+    if error.ends_with(['.', '!', '?']) { error.to_string() } else { format!("{error}.") }
+}
+
 #[derive(Debug, PartialEq)]
 pub struct Failed {
     pub why: String,
@@ -116,9 +122,9 @@ async fn apply(driver: &dyn DnsDriver, zone: &str, name: &str, seen: &[DnsRecord
         return Err(nothing_done(error));
     }
     match replace(driver, zone, name, &halfway, &now).await {
-        Ok(()) => Err(Failed { why: format!("{error} The old records are back."), unchanged: true }),
+        Ok(()) => Err(Failed { why: format!("{} The old records are back.", sentence(&error)), unchanged: true }),
         Err(again) => {
-            Err(Failed { why: format!("{error} The old records could not be put back either: {again} They were: {}.", in_words(&now)), unchanged: false })
+            Err(Failed { why: format!("{} The old records could not be put back either: {} They were: {}.", sentence(&error), sentence(&again), in_words(&now)), unchanged: false })
         }
     }
 }

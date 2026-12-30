@@ -126,3 +126,9 @@ fn other_names_that_are_touched_are_named() {
     assert_eq!(also(&wildcard, "staging.example.com", "staging", "example.com").len(), 1);
     assert!(also(&wildcard, "own.example.com", "own", "example.com").is_empty());
 }
+
+#[test]
+fn an_error_ends_before_the_next_sentence() {
+    assert_eq!(sentence("Cloudflare error: Refused (81057)"), "Cloudflare error: Refused (81057).");
+    assert_eq!(sentence("Reload the list. "), "Reload the list.");
+}
