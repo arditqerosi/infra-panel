@@ -11,7 +11,7 @@ use crate::ssh::shell_quote;
 use std::time::{Duration, Instant};
 
 pub const INSTALL_HINT: &str = "Helm 4 installs with: curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-4 | bash";
-const INSTALL_HINT_MAC: &str = "Helm 4 installs with: brew install helm";
+pub const INSTALL_HINT_MAC: &str = "Helm 4 installs with: brew install helm";
 /// What Helm waits for the programs of a package to be ready.
 const READY_WITHIN: &str = "10m";
 const LOOK_EVERY: Duration = Duration::from_secs(2);
@@ -142,6 +142,19 @@ pub fn readable(log: &str, secrets: &[String]) -> String {
     log.lines().map(|line| hide::text(line.to_string())).collect::<Vec<_>>().join("\n").trim().to_string()
 }
 
+/// The version of the program, without the `v`. `None` = it is not there.
+pub async fn version(executor: &Executor) -> Result<Option<String>, String> {
+    let command = format!("cd / && {}helm version --template '{{{{.Version}}}}'", environment(None).replace("$PWD", "/nonexistent"));
+    let output = executor.run(&sh(&command)).await?;
+    let version = output.stdout.trim().trim_start_matches('v').to_string();
+    Ok((output.ok && !version.is_empty()).then_some(version))
+}
+
+/// Does the app work with this version?
+pub fn works(version: &str) -> bool {
+    crate::charts::versions::parse(version).is_some_and(|found| found.major == 4)
+}
+
 pub struct Helm<'a> {
     executor: &'a Executor,
 }
@@ -149,17 +162,13 @@ pub struct Helm<'a> {
 impl<'a> Helm<'a> {
     /// Fails when the program is missing or too old, with the line that installs it.
     pub async fn find(executor: &'a Executor) -> Result<Self, String> {
-        let command = format!("cd / && {}helm version --template '{{{{.Version}}}}'", environment(None).replace("$PWD", "/nonexistent"));
-        let output = executor.run(&sh(&command)).await?;
+        let version = version(executor).await?;
         let place = executor.describe();
         let hint = if executor.is_local() && cfg!(target_os = "macos") { INSTALL_HINT_MAC } else { INSTALL_HINT };
-        let version = output.stdout.trim().trim_start_matches('v').to_string();
-        if !output.ok || version.is_empty() {
-            return Err(format!("The program helm is not on {place}, where this cluster's commands run.\n{hint}"));
-        }
-        match crate::charts::versions::parse(&version) {
-            Some(found) if found.major == 4 => Ok(Self { executor }),
-            _ => Err(format!("{place} has Helm {version}, and this app works with Helm 4.\n{hint}")),
+        match version {
+            None => Err(format!("The program helm is not on {place}, where this cluster's commands run.\n{hint}")),
+            Some(version) if works(&version) => Ok(Self { executor }),
+            Some(version) => Err(format!("{place} has Helm {version}, and this app works with Helm 4.\n{hint}")),
         }
     }
 

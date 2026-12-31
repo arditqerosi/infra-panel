@@ -5,6 +5,7 @@
 
 use super::change::{self, Wanted};
 use super::compare::Effect;
+use super::install;
 use super::program::{waiting, words, Helm, Job};
 use super::saved;
 use super::source::{source, HelmSource};
@@ -341,4 +342,35 @@ async fn live_104_the_ready_choices_work() {
         println!("  shared {}, types {}, kept {}", removal.shared, removal.types.len(), removal.kept.len());
         change::remove(&pool, &conn, &namespace, &source.chart, removal.revision, &source.chart).await.unwrap();
     }
+}
+
+/// Installs the program for real, so only on a throwaway Linux without `helm`: PANEL_TEST_SSH_KEY,
+/// PANEL_TEST_SSH_PORT, and PANEL_TEST_SSH_USER, who may use sudo without a password.
+/// PANEL_TEST_SSH_WEAK is a user who may not.
+#[tokio::test]
+#[ignore]
+async fn live_115_puts_helm_on_a_server() {
+    let variable = |name: &str| std::env::var(format!("PANEL_TEST_SSH_{name}"));
+    let (Ok(port), Ok(key), Ok(user), Ok(weak)) = (variable("PORT"), variable("KEY"), variable("USER"), variable("WEAK")) else {
+        return println!("SKIPPED: set PANEL_TEST_SSH_PORT, PANEL_TEST_SSH_KEY, PANEL_TEST_SSH_USER and PANEL_TEST_SSH_WEAK");
+    };
+    let executor = |user: &str| {
+        let server: Server = serde_json::from_value(json!({
+            "id": "proof", "name": "proof", "host": "127.0.0.1", "port": port.parse::<i32>().unwrap(), "username": user, "auth_type": "key",
+            "ssh_key_encrypted": std::fs::read(&key).unwrap(), "password_encrypted": null, "monitored": false, "created_at": "",
+        }))
+        .unwrap();
+        Executor::Ssh(Box::new(server), RemoteKubectl::File("/root/kube".into()))
+    };
+    let refused = install::install(&executor(&weak)).await.unwrap_err();
+    assert!(refused.contains("needs root"), "{refused}");
+
+    let executor = executor(&user);
+    assert!(install::state(&executor).await.unwrap().offered.is_some(), "helm is already there");
+    println!("{:?}", install::install(&executor).await.unwrap());
+    assert!(Helm::find(&executor).await.is_ok());
+    let again = install::install(&executor).await.unwrap_err();
+    assert!(again.contains("Nothing was changed"), "{again}");
+    let left = executor.run("ls -d /tmp/tmp.* /usr/local/bin/helm.new 2>/dev/null; true").await.unwrap();
+    assert_eq!(left.stdout, "");
 }

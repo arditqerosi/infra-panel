@@ -4,7 +4,7 @@ A package is a ready program for a cluster, such as cert-manager or a database. 
 
 ## What it needs
 
-- The program `helm`, version 4, where the commands of the cluster run: on the server for a cluster behind SSH, otherwise on this computer. The app says when it is missing and how to install it. Looking at packages works without it.
+- The program `helm`, version 4, where the commands of the cluster run: on the server for a cluster behind SSH, otherwise on this computer. When it is missing on a server, **Install Helm** puts it there: a fixed version with a checked checksum, as `/usr/local/bin/helm`. That needs root or sudo without a password. The app never replaces a Helm that is there, and on this computer it only says how to install it. Looking at packages works without it.
 - Rights. Reading needs the optional role `infra-panel-helm-reader` (`deploy/panel-rbac.yaml`). Changing most packages needs an administrator's kubeconfig, because they bring cluster-wide objects. There is deliberately no smaller role for it: one that may do what any chart wants is an administrator.
 - A project shows and changes packages in its own namespaces only. A chart that reaches outside them, or brings something for the whole cluster, is refused there: install it from the page of the cluster.
 

@@ -7,6 +7,7 @@ mod commands;
 mod compare;
 mod details;
 mod hide;
+mod install;
 mod news;
 mod password;
 mod program;

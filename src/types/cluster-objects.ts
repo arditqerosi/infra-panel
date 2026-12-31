@@ -152,6 +152,17 @@ export interface HelmSource {
   chart: string;
 }
 
+/** The program `helm` where the commands of a cluster run. */
+export interface HelmProgram {
+  place: string;
+  /** Null: it is not there. */
+  version: string | null;
+  works: boolean;
+  /** The version that the app can put there. Null: a person has to do it. */
+  offered: string | null;
+  hint: string;
+}
+
 export interface HelmDetails {
   /** Newest first, and never empty. */
   versions: HelmRelease[];

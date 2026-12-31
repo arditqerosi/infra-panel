@@ -29,7 +29,7 @@ pub(super) const HOLDER: &str = r#"holder() {
 }"#;
 
 /// Runs a script in which `root <command>` works as root.
-pub(super) async fn with_root(session: &SshSession, server: &Server, script: &str, within: Duration) -> Result<CommandOutput, String> {
+pub(crate) async fn with_root(session: &SshSession, server: &Server, script: &str, within: Duration) -> Result<CommandOutput, String> {
     let script = format!("{AS_ROOT}\nroot true || exit {NO_ROOT}\n{script}");
     let output = tokio::time::timeout(within, session.execute_full(&format!("sh -c {}", shell_quote(&script))))
         .await

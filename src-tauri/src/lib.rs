@@ -306,6 +306,8 @@ fn commands() -> Commands {
         k8s::quotas::list_quotas,
         k8s::helm::list_helm_releases,
         k8s::helm::get_helm_release,
+        k8s::helm::helm_program,
+        k8s::helm::install_helm_program,
         k8s::helm::helm_news,
         k8s::helm::note_helm_source,
         k8s::helm::chart_contents,

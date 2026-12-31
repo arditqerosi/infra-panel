@@ -3,6 +3,7 @@ import type {
   ChartSource,
   ChartVersion,
   HelmDetails,
+  HelmProgram,
   HelmRelease,
   HelmSource,
   OpenedPackages,
@@ -20,6 +21,8 @@ export class PackagesService {
   readonly listPackages = (clusterId: string) => this.backend.call<HelmRelease[]>("list_helm_releases", { clusterId });
   readonly packageDetails = (clusterId: string, namespace: string, name: string) =>
     this.backend.call<HelmDetails>("get_helm_release", { clusterId, namespace, name });
+  readonly helmProgram = (clusterId: string) => this.backend.call<HelmProgram>("helm_program", { clusterId });
+  readonly installHelmProgram = (clusterId: string) => this.backend.call<HelmProgram>("install_helm_program", { clusterId });
   readonly news = (clusterId: string) => this.backend.call<PackageNews[]>("helm_news", { clusterId });
   readonly noteSource = (clusterId: string, namespace: string, name: string, source: HelmSource) =>
     this.backend.call<void>("note_helm_source", { clusterId, namespace, name, source });

@@ -1,4 +1,5 @@
 use super::change::{self, Preview, Removal, Wanted};
+use super::install::{self, HelmProgram};
 use super::news::{self, PackageNews};
 use super::password;
 use super::saved::{self, Opened};
@@ -11,6 +12,7 @@ use crate::db::DbPool;
 use crate::error::{map_err, CmdResult};
 use crate::files::{ask_open_path, ask_save_path};
 use crate::k8s::rights::shown;
+use crate::pipeline::executor::Executor;
 use crate::pipeline::run::{hold_deploys, SharedPipelineRegistry};
 use crate::transfer::{lock, unlock, MIN_PASSPHRASE};
 use serde::Serialize;
@@ -27,6 +29,24 @@ pub async fn list_helm_releases(pool: State<'_, DbPool>, clusters: State<'_, Sha
 pub async fn get_helm_release(pool: State<'_, DbPool>, clusters: State<'_, SharedClusterManager>, cluster_id: String, namespace: String, name: String) -> CmdResult<HelmDetails> {
     let conn = clusters.get(pool.inner(), &cluster_id).await?;
     details(&conn.client, conn.cluster.namespace_list().as_deref(), &namespace, &name).await
+}
+
+/// Is the program `helm` where the commands of this cluster run?
+#[tauri::command]
+pub async fn helm_program(pool: State<'_, DbPool>, clusters: State<'_, SharedClusterManager>, cluster_id: String) -> CmdResult<HelmProgram> {
+    let conn = clusters.get(pool.inner(), &cluster_id).await?;
+    install::state(&Executor::for_cluster(pool.inner(), &conn.cluster).await?).await
+}
+
+#[tauri::command]
+pub async fn install_helm_program(pool: State<'_, DbPool>, clusters: State<'_, SharedClusterManager>, cluster_id: String) -> CmdResult<HelmProgram> {
+    let conn = clusters.get(pool.inner(), &cluster_id).await?;
+    ensure_writable(&conn.cluster)?;
+    let executor = Executor::for_cluster(pool.inner(), &conn.cluster).await?;
+    let result = install::install(&executor).await;
+    let detail = result.as_ref().ok().and_then(|program| program.version.clone());
+    audit::record(pool.inner(), "cluster", &cluster_id, "helm program install", &executor.describe(), detail, &result).await;
+    result
 }
 
 /// Compares what is installed with what the sources offered when they were asked last.
