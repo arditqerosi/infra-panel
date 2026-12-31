@@ -4,18 +4,21 @@ import { WorkloadService } from "@/services/workload.service";
 import { Button } from "@/components/Button";
 import { ConfirmModal } from "@/components/ConfirmModal";
 import { Spinner } from "@/components/Spinner";
+import { FateNotice } from "@/components/infra/FateNotice";
 import { Notice, td, th } from "@/components/infra/bits";
 import { formatAge, formatTime } from "@/lib/format";
+import type { Guarded } from "@/lib/gitops";
 import type { Revision, Workload } from "@/types";
 
 interface Props {
   clusterId: string;
   workload: Workload;
+  guarded: Guarded;
   readOnly: boolean;
 }
 
 /** The versions of a Deployment that Kubernetes still has, and the way back to one. */
-export function WorkloadVersions({ clusterId, workload, readOnly }: Props) {
+export function WorkloadVersions({ clusterId, workload, guarded, readOnly }: Props) {
   const workloadService = useService(WorkloadService);
   const [versions, setVersions] = useState<Revision[] | null>(null);
   const [asked, setAsked] = useState<Revision | null>(null);
@@ -90,7 +93,9 @@ export function WorkloadVersions({ clusterId, workload, readOnly }: Props) {
         confirmText="Go back"
         onConfirm={() => asked && goBack(asked)}
         onCancel={() => setAsked(null)}
-      />
+      >
+        {guarded.asked && <FateNotice guarded={guarded} change="go_back" />}
+      </ConfirmModal>
     </div>
   );
 }

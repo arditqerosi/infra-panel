@@ -367,7 +367,7 @@ Following steps 1 to 6 makes most of the app work. The rest needs something of i
 | Previews: a temporary copy for each branch | Step 5 | [An address for copies and some lines in the file](new/previews.md). With the limited account: an optional role |
 | Go on when a server dies | Step 7 | [3 servers and some changes](new/survive-a-dead-server.md) |
 
-The limited account of step 2 leaves out: secrets, Helm releases, who has which rights, emptying a node, giving up a dead server, editing YAML and ConfigMaps, and namespaces, limits and deploy keys of projects. Each has an optional role in `deploy/panel-rbac.yaml`. Read its comment, then bind only what you need, for example:
+The limited account of step 2 leaves out: secrets, Helm releases, who has which rights, emptying a node, giving up a dead server, editing YAML and ConfigMaps, syncing and pausing Argo CD and Flux, and namespaces, limits and deploy keys of projects. Each has an optional role in `deploy/panel-rbac.yaml`. Read its comment, then bind only what you need, for example:
 
 ```bash
 kubectl create clusterrolebinding infra-panel-nodes --clusterrole=infra-panel-nodes --serviceaccount=infra-panel:infra-panel

@@ -1,7 +1,10 @@
 import { useService } from "@/di";
+import { GitopsService } from "@/services/gitops.service";
 import { PackagesService } from "@/services/packages.service";
 import { Modal } from "@/components/infra/Modal";
+import { FateNotice } from "@/components/infra/FateNotice";
 import { Notice } from "@/components/infra/bits";
+import type { Guarded } from "@/lib/gitops";
 import { Loading, useLoad } from "@/pages/cluster/config/useLoad";
 import { ConfirmChange } from "@/pages/cluster/packages/ConfirmChange";
 import type { Cluster, PackageRemoval } from "@/types";
@@ -10,6 +13,7 @@ interface Props {
   cluster: Cluster;
   namespace: string;
   name: string;
+  guarded: Guarded;
   onClose: () => void;
   onDone: () => void;
 }
@@ -32,8 +36,9 @@ function Names({ title, names }: { title: string; names: string[] }) {
 
 const volumeName = ({ name, size }: PackageRemoval["volumes"][number]) => (size ? `${name}, ${size}` : name);
 
-export function RemoveModal({ cluster, namespace, name, onClose, onDone }: Props) {
+export function RemoveModal({ cluster, namespace, name, guarded, onClose, onDone }: Props) {
   const packagesService = useService(PackagesService);
+  const gitopsService = useService(GitopsService);
   const { data, error } = useLoad<PackageRemoval>(
     () => packagesService.previewRemoval(cluster.id, namespace, name),
     [cluster.id, namespace, name],
@@ -46,6 +51,7 @@ export function RemoveModal({ cluster, namespace, name, onClose, onDone }: Props
         <Loading error={error} />
       ) : (
         <div className="flex flex-col gap-5">
+          <FateNotice guarded={guarded} change="remove" />
           {lost.length > 0 && (
             <Notice kind="error">{`The files in these volumes are deleted for good:\n${lost.map(volumeName).join("\n")}`}</Notice>
           )}
@@ -78,6 +84,7 @@ export function RemoveModal({ cluster, namespace, name, onClose, onDone }: Props
             danger
             onConfirm={async ({ confirmed }) => {
               await packagesService.remove(cluster.id, namespace, name, data.revision, confirmed);
+              gitopsService.lookForTools(cluster.id).catch(() => {});
               onDone();
             }}
           />

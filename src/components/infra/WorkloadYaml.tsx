@@ -5,17 +5,20 @@ import { Button } from "@/components/Button";
 import { CodeArea } from "@/components/CodeArea";
 import { Spinner } from "@/components/Spinner";
 import { DiffLines } from "@/components/infra/DiffLines";
+import { FateNotice } from "@/components/infra/FateNotice";
 import { Notice } from "@/components/infra/bits";
+import type { Guarded } from "@/lib/gitops";
 import { changedLines, lineDiff } from "@/lib/lineDiff";
 
 interface Props {
   clusterId: string;
   workloadId: string;
+  guarded: Guarded;
   readOnly: boolean;
 }
 
 /** Reads a workload's definition. An edit is checked by the server first and shown as a diff. */
-export function WorkloadYaml({ clusterId, workloadId, readOnly }: Props) {
+export function WorkloadYaml({ clusterId, workloadId, guarded, readOnly }: Props) {
   const workloadService = useService(WorkloadService);
   const [saved, setSaved] = useState<string | null>(null);
   const [draft, setDraft] = useState<string | null>(null);
@@ -106,6 +109,7 @@ export function WorkloadYaml({ clusterId, workloadId, readOnly }: Props) {
       {draft !== null && (
         <Notice kind="warning">The next deploy from the repository can undo this edit. Change it there too.</Notice>
       )}
+      {draft !== null && <FateNotice guarded={guarded} change="edit" />}
       {diff ? (
         <DiffLines className="h-[60vh]" lines={diff} />
       ) : (

@@ -38,6 +38,7 @@ The kubeconfig, the settings and the chart go through standard input into a priv
 - **"Set by …"** in a preview: somebody changed that field outside the package, for example with **Scale**. Put the value into the settings, or let the package overwrite it.
 - **Removing** can delete volumes. The page lists which go and which stay. Some packages bring objects that only their own program can clean up. Helm deletes both at once, and the removal then hangs. The app deletes such objects first.
 - **Newer version** is asked once a day. A source that does not answer is shown as "not known", never as "newest".
+- **Argo CD and Flux** put back what they install. The list and the page of a package say when one of them does ([gitops.md](gitops.md)).
 - Traefik of k3s is a package too, but k3s changes it. Change it through k3s, not here.
 
 ## On another cluster

@@ -5,6 +5,7 @@ import { PackagesService } from "@/services/packages.service";
 import { Button } from "@/components";
 import { codeBox, codeColors } from "@/components/CodeArea";
 import { CommandBlock } from "@/components/CommandBlock";
+import { FateNotice } from "@/components/infra/FateNotice";
 import { Notice, SectionTitle, td, th } from "@/components/infra/bits";
 import { formatTime } from "@/lib/format";
 import { canGoBackTo, packageState } from "@/lib/packageState";
@@ -13,6 +14,7 @@ import { Loading, useLoad } from "@/pages/cluster/config/useLoad";
 import { GoBackModal } from "@/pages/cluster/packages/GoBackModal";
 import { RemoveModal } from "@/pages/cluster/packages/RemoveModal";
 import { StateText } from "@/pages/cluster/packages/StateText";
+import { usePackageGuard } from "@/pages/cluster/packages/usePackageGuard";
 import type { HelmDetails, HelmRelease } from "@/types";
 
 interface HistoryProps {
@@ -133,6 +135,7 @@ export function PackageDetail() {
     () => packagesService.packageDetails(cluster.id, namespace, name),
     [cluster.id, namespace, name, changes],
   );
+  const guarded = usePackageGuard(cluster.id, namespace, name);
   const list = `/clusters/${cluster.id}/packages`;
   const newest = data?.versions[0];
   const state = newest && packageState(newest);
@@ -166,6 +169,11 @@ export function PackageDetail() {
           </p>
         )}
         {newest?.about && <p className="mt-1 text-sm text-muted">{newest.about}</p>}
+        {(guarded.guard || guarded.error) && (
+          <div className="mt-4">
+            <FateNotice guarded={guarded} change="update" />
+          </div>
+        )}
         {state?.help && state.command && (
           <div className="mt-4 flex flex-col gap-3">
             <Notice kind="warning">{state.help}</Notice>
@@ -186,6 +194,7 @@ export function PackageDetail() {
         <GoBackModal
           cluster={cluster}
           to={backTo}
+          guarded={guarded}
           onClose={() => setBackTo(null)}
           onDone={() => {
             setBackTo(null);
@@ -194,7 +203,7 @@ export function PackageDetail() {
         />
       )}
       {removing && (
-        <RemoveModal cluster={cluster} namespace={namespace} name={name} onClose={() => setRemoving(false)} onDone={() => navigate(list)} />
+        <RemoveModal cluster={cluster} namespace={namespace} name={name} guarded={guarded} onClose={() => setRemoving(false)} onDone={() => navigate(list)} />
       )}
     </div>
   );

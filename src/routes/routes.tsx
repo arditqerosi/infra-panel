@@ -37,6 +37,7 @@ import {
   InstallPackage,
   UpdatePackage,
   PackagesFile,
+  GitopsTab,
   PreviewsTab,
   PreviewSetupPage,
   PreviewCreatePage,
@@ -78,6 +79,7 @@ export function Routers() {
         <Route path="packages/file" element={<PackagesFile />} />
         <Route path="packages/:namespace/:name" element={<PackageDetail />} />
         <Route path="packages/:namespace/:name/update" element={<UpdatePackage />} />
+        <Route path="gitops" element={<GitopsTab />} />
         <Route path="previews" element={<PreviewsTab />} />
         <Route path="previews/setup" element={<PreviewSetupPage />} />
         <Route path="previews/new" element={<PreviewCreatePage />} />

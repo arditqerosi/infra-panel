@@ -113,6 +113,11 @@ export function WorkloadsPanel({ scope, snapshot, metrics, readOnly, onChanged =
                   <td className={td}>
                     <span className="font-medium text-ink">{workload.name}</span>
                     <span className="ml-2 text-xs text-muted">{workload.kind}</span>
+                    {workload.managed_by && (
+                      <span className="ml-2 text-xs px-1.5 py-0.5 rounded bg-tag text-tagink" title={`Managed by ${workload.managed_by}`}>
+                        {workload.managed_by}
+                      </span>
+                    )}
                     {workload.autoscaler && (
                       <span
                         className={`ml-2 text-xs px-1.5 py-0.5 rounded ${workload.autoscaler.paused ? "bg-warnbg text-warnink" : "bg-tag text-tagink"}`}

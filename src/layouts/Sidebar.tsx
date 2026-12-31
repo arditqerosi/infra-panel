@@ -2,6 +2,7 @@ import { ReactNode, useEffect } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import { useService } from "@/di";
 import { AppService } from "@/services/app.service";
+import { GitopsService } from "@/services/gitops.service";
 import { ServerService } from "@/services/server.service";
 import { Button } from "@/components/Button";
 import { Icon, IconTile, type Kind } from "@/components/Icon";
@@ -9,7 +10,7 @@ import { Logo } from "@/components/Logo";
 import { useCachedList } from "@/lib/cachedList";
 import { withProjects } from "@/lib/clusterProjects";
 import { isMac } from "@/lib/platform";
-import { CLUSTER_TABS } from "@/pages/cluster/tabs";
+import { clusterTabs } from "@/pages/cluster/tabs";
 import { useStore } from "@/lib/store";
 import type { Cluster } from "@/types";
 
@@ -51,6 +52,7 @@ function Entry({ to, end = false, nested = false, project = false, children }: {
 /** A cluster or one of its projects, with its screens while it is open. */
 function ClusterEntry({ cluster }: { cluster: Cluster }) {
   const { pathname } = useLocation();
+  const tools = useStore(useService(GitopsService).tools);
   const root = `/clusters/${cluster.id}`;
   const open = pathname === root || pathname.startsWith(`${root}/`);
   const nested = !!cluster.part_of;
@@ -67,7 +69,7 @@ function ClusterEntry({ cluster }: { cluster: Cluster }) {
       )}
       {open && (
         <div className={`flex flex-col gap-0.5 ${nested ? "ml-4" : ""}`}>
-          {CLUSTER_TABS.map(([path, name]) => (
+          {clusterTabs(tools[cluster.id]).map(([path, name]) => (
             <Entry key={path} nested end={path === ""} to={path ? `${root}/${path}` : root}>
               {name}
             </Entry>

@@ -1,14 +1,17 @@
 import { useEffect, useMemo, useState } from "react";
 import { useService } from "@/di";
 import { ClusterObjectsService } from "@/services/cluster-objects.service";
+import { GitopsService } from "@/services/gitops.service";
 import { Button, Spinner } from "@/components";
 import { CodeArea } from "@/components/CodeArea";
 import { TextField } from "@/components/TextField";
+import { FateNotice } from "@/components/infra/FateNotice";
 import { DiffLines } from "@/components/infra/DiffLines";
 import { Modal } from "@/components/infra/Modal";
 import { Notice } from "@/components/infra/bits";
 import { formatBytes } from "@/lib/format";
 import { changedLines, lineDiff, type DiffLine } from "@/lib/lineDiff";
+import { useGuard } from "@/lib/useGuard";
 import type { ConfigMapContent } from "@/types";
 
 type Data = Record<string, string>;
@@ -18,6 +21,8 @@ interface Props {
   namespace: string;
   name: string;
   firstKey?: string;
+  /** Argo CD or Flux writes it from git. */
+  managed: boolean;
   readOnly: boolean;
   /** `changed`: something was saved. */
   onClose: (changed: boolean) => void;
@@ -59,8 +64,15 @@ function Differences({ before, after }: { before: Data; after: Data }) {
 }
 
 /** Reads a ConfigMap. An edit is checked by the cluster first and shown as a difference. */
-export function ConfigMapModal({ clusterId, namespace, name, firstKey, readOnly, onClose }: Props) {
+export function ConfigMapModal({ clusterId, namespace, name, firstKey, managed, readOnly, onClose }: Props) {
   const clusterObjectsService = useService(ClusterObjectsService);
+  const gitopsService = useService(GitopsService);
+  const guarded = useGuard(managed ? () => gitopsService.guardObject(clusterId, "ConfigMap", namespace, name) : null, [
+    clusterId,
+    namespace,
+    name,
+    managed,
+  ]);
   const [map, setMap] = useState<ConfigMapContent | null>(null);
   const [draft, setDraft] = useState<Data | null>(null);
   const [checked, setChecked] = useState<Data | null>(null);
@@ -172,6 +184,7 @@ export function ConfigMapModal({ clusterId, namespace, name, firstKey, readOnly,
               new values.
             </Notice>
           )}
+          {draft !== null && <FateNotice guarded={guarded} change="edit" />}
           {saved && draft === null && (
             <Notice>Saved. Restart the workloads that use it (Workloads tab), or they may keep the old values.</Notice>
           )}

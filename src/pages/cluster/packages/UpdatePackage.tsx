@@ -2,6 +2,7 @@ import { useParams } from "react-router-dom";
 import { useService } from "@/di";
 import { PackagesService } from "@/services/packages.service";
 import { Button } from "@/components";
+import { FateNotice } from "@/components/infra/FateNotice";
 import { Notice } from "@/components/infra/bits";
 import { useAction } from "@/lib/useAction";
 import { useCluster } from "@/pages/cluster/ClusterLayout";
@@ -9,6 +10,7 @@ import { Loading, useLoad } from "@/pages/cluster/config/useLoad";
 import { ChangePackage } from "@/pages/cluster/packages/ChangePackage";
 import { PackagePage } from "@/pages/cluster/packages/PackagePage";
 import { SourcesCard } from "@/pages/cluster/packages/SourcesCard";
+import { usePackageGuard } from "@/pages/cluster/packages/usePackageGuard";
 import { useSources } from "@/pages/cluster/packages/useSources";
 import type { HelmDetails } from "@/types";
 
@@ -22,6 +24,7 @@ export function UpdatePackage() {
     () => packagesService.packageDetails(cluster.id, namespace, name),
     [cluster.id, namespace, name],
   );
+  const guarded = usePackageGuard(cluster.id, namespace, name);
   const noted = data?.source;
   const known = noted && sources?.some((one) => one.address === noted.source);
   const newest = data?.versions[0];
@@ -38,6 +41,7 @@ export function UpdatePackage() {
         <Notice kind="error">{`Its settings cannot be read, so an update would lose them. ${data.settings_problem}`}</Notice>
       ) : (
         <>
+          <FateNotice guarded={guarded} change="update" />
           {noted && !known && (
             <div className="flex flex-col gap-3 items-start">
               <Notice kind="warning">{`Somebody noted in the cluster that it comes from ${noted.source}. This address is not in your list, so the app did not ask it. Add it only if you trust it.`}</Notice>

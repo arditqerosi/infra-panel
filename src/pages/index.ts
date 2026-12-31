@@ -35,6 +35,7 @@ export { InstallPackage } from "@/pages/cluster/packages/InstallPackage";
 export { UpdatePackage } from "@/pages/cluster/packages/UpdatePackage";
 export { PackagesFile } from "@/pages/cluster/packages/PackagesFile";
 export { PackageDetail } from "@/pages/cluster/packages/PackageDetail";
+export { GitopsTab } from "@/pages/cluster/gitops/GitopsTab";
 export { PreviewsTab } from "@/pages/cluster/previews/PreviewsTab";
 export { PreviewSetupPage } from "@/pages/cluster/previews/PreviewSetupPage";
 export { PreviewCreatePage } from "@/pages/cluster/previews/PreviewCreatePage";

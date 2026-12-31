@@ -33,6 +33,7 @@ export function ConfigMaps({ clusterId, readOnly }: { clusterId: string; readOnl
             <tr key={`${map.namespace}/${map.name}`} className="border-t border-line">
               <td className={td}>
                 <span className="font-medium">{map.name}</span>
+                {map.managed_by && <span className="ml-2 text-xs text-muted">managed by {map.managed_by}</span>}
                 <span className="block text-xs text-muted">{map.namespace}</span>
               </td>
               <td className={td}>
@@ -64,6 +65,7 @@ export function ConfigMaps({ clusterId, readOnly }: { clusterId: string; readOnl
           namespace={open.map.namespace}
           name={open.map.name}
           firstKey={open.firstKey}
+          managed={!!open.map.managed_by}
           readOnly={readOnly}
           onClose={(changed) => {
             setOpen(null);

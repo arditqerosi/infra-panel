@@ -1,5 +1,7 @@
+import type { GitopsTool } from "@/types";
+
 /** The screens of a cluster: path under `/clusters/:id`, name. */
-export const CLUSTER_TABS = [
+const CLUSTER_TABS = [
   ["", "Overview"],
   ["workloads", "Workloads"],
   ["metrics", "Metrics"],
@@ -11,8 +13,14 @@ export const CLUSTER_TABS = [
   ["tunnels", "Tunnels"],
   ["config", "Config"],
   ["packages", "Packages"],
+  ["gitops", "GitOps"],
   ["previews", "Previews"],
   ["data", "Data"],
   ["terminal", "Terminal"],
   ["audit", "Audit"],
 ] as const;
+
+/** Without the page of tools that the cluster does not have. */
+export function clusterTabs(tools: GitopsTool[] = []) {
+  return CLUSTER_TABS.filter(([path]) => path !== "gitops" || tools.length > 0);
+}

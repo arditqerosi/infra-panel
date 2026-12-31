@@ -1,6 +1,7 @@
 //! Read-only views of configuration: Secrets (key names only), ConfigMaps, who may call whom
 //! (NetworkPolicies), and what is published (Ingresses, certificates).
 
+use crate::k8s::gitops::owner::{self, Tool};
 use k8s_openapi::api::core::v1::{ConfigMap, Secret};
 use k8s_openapi::api::networking::v1::{Ingress, NetworkPolicy, NetworkPolicyPeer, NetworkPolicyPort};
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::LabelSelector;
@@ -30,6 +31,8 @@ pub struct ConfigMapInfo {
     pub name: String,
     pub keys: Vec<KeyInfo>,
     pub created_at: Option<String>,
+    /// Argo CD or Flux, when one of them writes it from git.
+    pub managed_by: Option<Tool>,
 }
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -128,6 +131,7 @@ pub async fn configmaps(client: &Client, namespaces: Option<&[String]>) -> Resul
                 .collect();
             keys.sort_by(|a, b| a.name.cmp(&b.name));
             ConfigMapInfo {
+                managed_by: owner::tool("ConfigMap", &map.metadata),
                 namespace: map.metadata.namespace.unwrap_or_default(),
                 name: map.metadata.name.unwrap_or_default(),
                 keys,

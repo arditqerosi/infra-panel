@@ -90,6 +90,7 @@ Also: terminals, a file browser, cron jobs, jump servers, DNS records at GoDaddy
 - Several projects in one cluster, each with its own repository, deploys, limits and deploy key ([how](docs/new/shared-cluster.md))
 - Quotas and limit ranges per namespace: how much of each quota is used, with the almost full ones marked
 - Helm packages: install Helm itself on a server, then install, update, go back and remove, each with a preview; newer versions; ready choices; save all to a file ([docs/packages.md](docs/packages.md))
+- Argo CD and Flux: see what they manage and deploy, a warning before a change that they undo, sync, pause and resume ([docs/gitops.md](docs/gitops.md))
 - Preview environments: a temporary copy of a project for one branch, at its own address, behind a password, removed after some days ([how](docs/new/previews.md))
 - Data actions defined by the stack (list database dumps, show Kafka topics, and so on)
 - A cluster can be marked read-only
@@ -229,7 +230,7 @@ kubectl apply -f deploy/panel-rbac.yaml
 kubectl -n infra-panel create token infra-panel --duration=720h
 ```
 
-Put the token in a kubeconfig and select that kubeconfig in the app. For a read-only setup, remove the `infra-panel-operate` ClusterRole and its binding from the file before applying it. Seven optional roles, `infra-panel-secrets-reader`, `infra-panel-helm-reader`, `infra-panel-roles-reader`, `infra-panel-nodes`, `infra-panel-gone-servers`, `infra-panel-yaml-editor` and `infra-panel-configmap-editor`, are created but not granted: read their comments before binding them.
+Put the token in a kubeconfig and select that kubeconfig in the app. For a read-only setup, remove the `infra-panel-operate` ClusterRole and its binding from the file before applying it. The optional roles, such as `infra-panel-secrets-reader`, `infra-panel-helm-reader`, `infra-panel-roles-reader`, `infra-panel-nodes`, `infra-panel-gone-servers`, `infra-panel-yaml-editor`, `infra-panel-configmap-editor` and `infra-panel-gitops`, are created but not granted: read their comments before binding them.
 
 After an update of the app, apply the file again: the read role grows with the screens.
 

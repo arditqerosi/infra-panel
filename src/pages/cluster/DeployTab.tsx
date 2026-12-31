@@ -4,6 +4,7 @@ import { VersionPreviewModal } from "@/components/infra/VersionPreviewModal";
 import { useCluster } from "@/pages/cluster/ClusterLayout";
 import { ConfirmRun } from "@/pages/cluster/deploy/ConfirmRun";
 import { DeployLockNotice } from "@/pages/cluster/deploy/DeployLockNotice";
+import { ManagedNotice } from "@/pages/cluster/deploy/ManagedNotice";
 import { PlannedNotice } from "@/pages/cluster/deploy/PlannedNotice";
 import { RunCard } from "@/pages/cluster/deploy/RunCard";
 import { RunHistory } from "@/pages/cluster/deploy/RunHistory";
@@ -12,7 +13,7 @@ import { useDeploy } from "@/pages/cluster/deploy/useDeploy";
 import { VersionsCard } from "@/pages/cluster/deploy/VersionsCard";
 
 export function DeployTab() {
-  const { cluster, profile, profileError } = useCluster();
+  const { cluster, live, profile, profileError } = useCluster();
   const pipeline = profile?.profile.pipeline;
   const deploy = useDeploy(cluster, profile);
   const { ask, detail, running, selected, versions } = deploy;
@@ -29,6 +30,7 @@ export function DeployTab() {
 
   return (
     <div className="flex flex-col gap-10">
+      <ManagedNotice workloads={live.snapshot?.workloads ?? []} />
       {deploy.lock && <DeployLockNotice lock={deploy.lock} canRelease={canWrite && !running} onRelease={() => deploy.setConfirmUnlock(true)} />}
       {deploy.error && <Notice kind="error">{deploy.error}</Notice>}
       {deploy.planned && <PlannedNotice planned={deploy.planned} versions={versions} onCancel={deploy.cancelPlanned} />}

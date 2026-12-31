@@ -68,7 +68,7 @@ pub fn text<'a>(object: &'a Value, path: &str) -> &'a str {
 }
 
 /// Kind and name, and the namespace when it has one of its own.
-fn identity(object: &Value, namespace: &str) -> (String, String, String, String) {
+pub(super) fn identity(object: &Value, namespace: &str) -> (String, String, String, String) {
     let own = text(object, "/metadata/namespace");
     let group = text(object, "/apiVersion").split_once('/').map_or("", |(group, _)| group);
     (group.to_string(), text(object, "/kind").to_string(), if own.is_empty() { namespace } else { own }.to_string(), text(object, "/metadata/name").to_string())

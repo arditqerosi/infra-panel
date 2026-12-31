@@ -1,9 +1,11 @@
 import { useState } from "react";
 import { useService } from "@/di";
+import { GitopsService } from "@/services/gitops.service";
 import { WorkloadService } from "@/services/workload.service";
 import { Button } from "@/components/Button";
 import { ConfirmModal } from "@/components/ConfirmModal";
 import { TextField } from "@/components/TextField";
+import { FateNotice } from "@/components/infra/FateNotice";
 import { LogViewer } from "@/components/infra/LogViewer";
 import { WorkloadLogs } from "@/components/infra/WorkloadLogs";
 import { WorkloadVersions } from "@/components/infra/WorkloadVersions";
@@ -15,7 +17,8 @@ import { ShellModal, type OpenShell } from "@/components/infra/workload/ShellMod
 import { WorkloadActions } from "@/components/infra/workload/WorkloadActions";
 import { confirmText, type Pending } from "@/components/infra/workload/confirmText";
 import { formatAge } from "@/lib/format";
-import type { EventInfo, Instance, InstanceUsage, Scope, Workload } from "@/types";
+import { useGuard } from "@/lib/useGuard";
+import type { EventInfo, GuardedChange, Instance, InstanceUsage, Scope, Workload } from "@/types";
 
 interface Props {
   scope: Scope;
@@ -30,6 +33,7 @@ interface Props {
 
 export function WorkloadDetail({ scope, workload, usage, events, readOnly, onClose, onChanged }: Props) {
   const workloadService = useService(WorkloadService);
+  const gitopsService = useService(GitopsService);
   const [pending, setPending] = useState<Pending | null>(null);
   const [replicas, setReplicas] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -45,6 +49,15 @@ export function WorkloadDetail({ scope, workload, usage, events, readOnly, onClo
   const autoscaler = workload.autoscaler;
   // An autoscaler that is running would undo a manual scale within seconds.
   const scaleMeansPause = !!autoscaler && !autoscaler.paused;
+  const holdChange: GuardedChange = autoscaler?.kind === "KEDA" ? "switch" : "limits";
+  // Git can have the autoscaler and not the workload, so that one is looked at too.
+  const canBeManaged = isCluster && (!!workload.managed_by || !!autoscaler);
+  const guarded = useGuard(
+    canBeManaged ? () => gitopsService.guardObject(scope.id, workload.kind, workload.namespace, workload.name) : null,
+    [scope.id, workload.id, canBeManaged],
+  );
+  const guardedChange: Partial<Record<Pending["kind"], GuardedChange>> = { restart: "restart", suspend: "suspend", resume: holdChange };
+  const asked = pending && guardedChange[pending.kind];
 
   async function run(action: () => Promise<void>) {
     setBusy(true);
@@ -107,6 +120,11 @@ export function WorkloadDetail({ scope, workload, usage, events, readOnly, onClo
 
         {workload.status_detail && <Notice kind="warning">{workload.status_detail}</Notice>}
         {error && <Notice kind="error">{error}</Notice>}
+        {workload.managed_by && (
+          <Notice>
+            {`${workload.managed_by} manages this workload${guarded.guard?.by ? ` through ${guarded.guard.by}` : ""}. A change that should last goes into git.`}
+          </Notice>
+        )}
 
         {autoscaler && (
           <Notice kind={autoscaler.paused ? "warning" : "info"}>
@@ -126,15 +144,18 @@ export function WorkloadDetail({ scope, workload, usage, events, readOnly, onClo
         )}
 
         {replicas !== null && (
-          <div className="flex items-end gap-3">
-            <TextField className="w-28" label="Replicas" type="number" min={0} value={replicas} onChange={setReplicas} />
-            <Button loading={busy} onClick={applyReplicas}>
-              {scaleMeansPause ? "Pause autoscaling and hold" : "Scale"}
-            </Button>
-            <Button variant="secondary" onClick={() => setReplicas(null)}>
-              Cancel
-            </Button>
-          </div>
+          <>
+            <div className="flex items-end gap-3">
+              <TextField className="w-28" label="Replicas" type="number" min={0} value={replicas} onChange={setReplicas} />
+              <Button loading={busy} onClick={applyReplicas}>
+                {scaleMeansPause ? "Pause autoscaling and hold" : "Scale"}
+              </Button>
+              <Button variant="secondary" onClick={() => setReplicas(null)}>
+                Cancel
+              </Button>
+            </div>
+            <FateNotice guarded={guarded} change={scaleMeansPause ? holdChange : "scale"} />
+          </>
         )}
 
         <InstancesTable
@@ -177,7 +198,9 @@ export function WorkloadDetail({ scope, workload, usage, events, readOnly, onClo
           {...confirmText(pending, workload)}
           onConfirm={confirm}
           onCancel={() => setPending(null)}
-        />
+        >
+          {asked && <FateNotice guarded={guarded} change={asked} />}
+        </ConfirmModal>
       )}
 
       {logs && (
@@ -199,13 +222,13 @@ export function WorkloadDetail({ scope, workload, usage, events, readOnly, onClo
 
       {versions && (
         <Modal title={`Versions · ${workload.name}`} onClose={() => setVersions(false)} wide>
-          <WorkloadVersions clusterId={scope.id} workload={workload} readOnly={readOnly} />
+          <WorkloadVersions clusterId={scope.id} workload={workload} guarded={guarded} readOnly={readOnly} />
         </Modal>
       )}
 
       {yaml && (
         <Modal title={`YAML · ${workload.name}`} onClose={() => setYaml(false)} wide>
-          <WorkloadYaml clusterId={scope.id} workloadId={workload.id} readOnly={readOnly} />
+          <WorkloadYaml clusterId={scope.id} workloadId={workload.id} guarded={guarded} readOnly={readOnly} />
         </Modal>
       )}
 

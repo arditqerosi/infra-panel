@@ -3,6 +3,7 @@
 
 use crate::cluster::service::{ensure_writable, SharedClusterManager};
 use crate::db::DbPool;
+use crate::k8s::gitops::owner::writer;
 use crate::k8s::rights::{explain, READ_ROLE};
 use crate::server::model::Server;
 use crate::server::service;
@@ -52,7 +53,7 @@ fn middleware(place: &InCluster) -> serde_json::Value {
 
 /// `known`: the settings of the Middleware with our name, when there is one.
 fn plan_ingress(ingress: &Ingress, domain: &str, known: Option<&serde_json::Value>, place: &InCluster) -> Result<IngressPlan, String> {
-    if let Some(owner) = cluster::owner(&ingress.metadata) {
+    if let Some(owner) = writer("Ingress", &ingress.metadata) {
         return Err(format!("{owner} writes this Ingress, and would write over a change in the cluster. Add the lines to its source."));
     }
     let annotations = ingress.metadata.annotations.clone().unwrap_or_default();

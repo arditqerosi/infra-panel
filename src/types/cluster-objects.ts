@@ -1,3 +1,5 @@
+import type { GitopsTool } from "@/types/gitops";
+
 export interface ClaimInfo {
   namespace: string;
   name: string;
@@ -54,6 +56,8 @@ export interface ConfigMapInfo {
   name: string;
   keys: KeyInfo[];
   created_at?: string | null;
+  /** The tool that writes it from git. */
+  managed_by?: GitopsTool | null;
 }
 
 export interface ConfigMapContent {

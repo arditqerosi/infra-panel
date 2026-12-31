@@ -77,4 +77,32 @@ prometheus:
               storage: 20Gi
 `,
   },
+  {
+    title: "Deploys from git, with a web page",
+    about: "Argo CD keeps the cluster as a git repository says, and has a web page of its own to follow it.",
+    needs: "About 200 MB of memory at first, more with many programs, and a git repository with the files of your programs.",
+    limits:
+      "This app deploys without it. These settings leave out sign-in through others and messages. After the install it needs an Application: an object that says what to deploy.",
+    source: { source: "https://argoproj.github.io/argo-helm", chart: "argo-cd" },
+    namespace: "argocd",
+    settings: "dex:\n  enabled: false\nnotifications:\n  enabled: false\n",
+  },
+  {
+    title: "Deploys from git, without a web page",
+    about: "Flux keeps the cluster as a git repository says. This app shows its state on the page GitOps.",
+    needs: "About 200 MB of memory at first, more with many programs, and a git repository with the files of your programs.",
+    limits:
+      "This app deploys without it. The chart comes from the community around Flux, not from its makers. After the install it needs a source and a Kustomization: objects that say what to deploy.",
+    source: { source: "https://fluxcd-community.github.io/helm-charts", chart: "flux2" },
+    namespace: "flux-system",
+    // Without the note, removing the package deletes the object types, and with them what Flux deployed.
+    settings: `crds:
+  annotations:
+    helm.sh/resource-policy: keep
+imageAutomationController:
+  create: false
+imageReflectionController:
+  create: false
+`,
+  },
 ];

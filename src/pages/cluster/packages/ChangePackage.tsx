@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useService } from "@/di";
+import { GitopsService } from "@/services/gitops.service";
 import { PackagesService } from "@/services/packages.service";
 import { Button } from "@/components";
 import { CodeArea, codeBox, codeColors } from "@/components/CodeArea";
@@ -43,6 +44,7 @@ function Defaults({ text }: { text: string }) {
 /** Chooses, edits, previews and makes a change. The same for a new package and an installed one. */
 export function ChangePackage({ cluster, sources, start, installed }: Props) {
   const packagesService = useService(PackagesService);
+  const gitopsService = useService(GitopsService);
   const { busy, error, run } = useAction();
   const [wanted, setWanted] = useState(start);
   const [preview, setPreview] = useState<PackagePreview | null>(null);
@@ -142,9 +144,11 @@ export function ChangePackage({ cluster, sources, start, installed }: Props) {
             asksWhy
             preview={preview}
             submitText={installed ? `Update to ${wanted.version}` : `Install ${wanted.name}`}
-            onConfirm={async ({ why, confirmed, overwrite }) =>
-              setDone(await packagesService.change(cluster.id, { ...wanted, overwrite }, preview, why, confirmed))
-            }
+            onConfirm={async ({ why, confirmed, overwrite }) => {
+              setDone(await packagesService.change(cluster.id, { ...wanted, overwrite }, preview, why, confirmed));
+              // The package can be Argo CD or Flux, which have a page of their own.
+              gitopsService.lookForTools(cluster.id).catch(() => {});
+            }}
           />
         </>
       )}

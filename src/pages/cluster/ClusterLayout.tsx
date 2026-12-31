@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, Outlet, useLocation, useNavigate, useOutletContext, useParams } from "react-router-dom";
 import { useService } from "@/di";
 import { ClusterService } from "@/services/cluster.service";
+import { GitopsService } from "@/services/gitops.service";
 import { Loading } from "@/components/Loading";
 import { Button, Card, PageHeader, Spinner } from "@/components";
 import { EnvironmentTag, Notice, ReadOnlyTag } from "@/components/infra/bits";
@@ -10,6 +11,8 @@ import { ClusterLive, useClusterLive } from "@/lib/useClusterLive";
 import { OtherWayNotice } from "@/pages/cluster/OtherWayNotice";
 import { StateCard } from "@/pages/cluster/state/StateCard";
 import type { Cluster, LoadedProfile } from "@/types";
+
+const LOOK_AGAIN = 30_000;
 
 export interface ClusterContext {
   cluster: Cluster;
@@ -27,6 +30,7 @@ export function useCluster(): ClusterContext {
 
 export function ClusterLayout() {
   const clusterService = useService(ClusterService);
+  const gitopsService = useService(GitopsService);
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   // The terminal is most needed when the cluster itself does not answer.
@@ -48,6 +52,16 @@ export function ClusterLayout() {
       .then(setProfile)
       .catch((e) => setProfileError(String(e)));
   }, [id]);
+
+  const connected = !!live.snapshot;
+  useEffect(() => {
+    if (!connected) return;
+    let timer: number | undefined;
+    // Its page stays away until the cluster says that it has one of the tools.
+    const look = () => gitopsService.lookForTools(id!).catch(() => (timer = window.setTimeout(look, LOOK_AGAIN)));
+    void look();
+    return () => window.clearTimeout(timer);
+  }, [id, connected]);
 
   function toggleMonitored() {
     if (!cluster) return;

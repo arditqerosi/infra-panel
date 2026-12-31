@@ -7,7 +7,7 @@ use super::source::{self, HelmSource};
 use super::{details, list, HelmDetails, HelmRelease};
 use crate::audit;
 use crate::charts;
-use crate::cluster::service::{ensure_writable, ClusterConn, SharedClusterManager};
+use crate::cluster::service::{ensure_confirmed, ensure_writable, ClusterConn, SharedClusterManager};
 use crate::db::DbPool;
 use crate::error::{map_err, CmdResult};
 use crate::files::{ask_open_path, ask_save_path};
@@ -116,14 +116,6 @@ pub async fn preview_helm_removal(pool: State<'_, DbPool>, clusters: State<'_, S
     change::preview_removal(&conn, &namespace, &name).await
 }
 
-/// A change to production asks for a name to be typed.
-fn confirm(conn: &ClusterConn, name: &str, confirmed: &str) -> Result<(), String> {
-    if conn.cluster.environment == "production" && confirmed != name {
-        return Err(format!("Type {name} to change production"));
-    }
-    Ok(())
-}
-
 /// Runs a change while deploys wait, and writes it down.
 async fn changing(
     pool: &DbPool,
@@ -155,7 +147,7 @@ pub async fn change_helm_package(
     confirmed: String,
 ) -> CmdResult<String> {
     let conn = clusters.get(pool.inner(), &cluster_id).await?;
-    confirm(&conn, &wanted.name, &confirmed)?;
+    ensure_confirmed(&conn.cluster, &wanted.name, &confirmed)?;
     let action = if revision == 0 { "helm install" } else { "helm update" };
     let about = (action, format!("{}/{}", wanted.namespace, wanted.name), format!("{} {} from {}", wanted.source.chart, wanted.version, wanted.source.source));
     changing(pool.inner(), &runs, &conn, about, change::apply(pool.inner(), &conn, &wanted, &why, revision, &digest)).await
@@ -176,7 +168,7 @@ pub async fn rollback_helm_package(
     confirmed: String,
 ) -> CmdResult<String> {
     let conn = clusters.get(pool.inner(), &cluster_id).await?;
-    confirm(&conn, &name, &confirmed)?;
+    ensure_confirmed(&conn.cluster, &name, &confirmed)?;
     let about = ("helm rollback", format!("{namespace}/{name}"), format!("from {revision} to {to}"));
     changing(pool.inner(), &runs, &conn, about, change::go_back(pool.inner(), &conn, &namespace, &name, to, revision, overwrite)).await
 }
@@ -275,7 +267,7 @@ pub async fn install_saved_package(
 ) -> CmdResult<String> {
     let conn = clusters.get(pool.inner(), &cluster_id).await?;
     // Once for the whole file, so it is the name of the cluster.
-    confirm(&conn, &conn.cluster.name, &confirmed)?;
+    ensure_confirmed(&conn.cluster, &conn.cluster.name, &confirmed)?;
     let wanted = saved::wanted(&file, index)?;
     let about = ("helm install", format!("{}/{}", wanted.namespace, wanted.name), format!("{} {} from a file", wanted.source.chart, wanted.version));
     changing(pool.inner(), &runs, &conn, about, saved::install(pool.inner(), &conn, &wanted)).await

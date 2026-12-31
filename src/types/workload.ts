@@ -1,3 +1,5 @@
+import type { GitopsTool } from "@/types/gitops";
+
 export interface Autoscaler {
   kind: string;
   name: string;
@@ -52,6 +54,8 @@ export interface Workload {
   schedule?: string | null;
   owner?: string | null;
   autoscaler?: Autoscaler | null;
+  /** The tool that writes it from git. */
+  managed_by?: GitopsTool | null;
   instances: Instance[];
 }
 

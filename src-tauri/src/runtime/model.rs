@@ -1,5 +1,6 @@
 //! What every runtime reports, whatever runs underneath (Kubernetes, Docker Compose).
 
+use crate::k8s::gitops::owner::Tool;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
@@ -26,6 +27,8 @@ pub struct Workload {
     /// The workload that created this one (a CronJob for its Jobs).
     pub owner: Option<String>,
     pub autoscaler: Option<Autoscaler>,
+    /// Argo CD or Flux, when one of them writes this workload from git.
+    pub managed_by: Option<Tool>,
     pub instances: Vec<Instance>,
 }
 

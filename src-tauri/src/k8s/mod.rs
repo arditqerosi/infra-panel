@@ -5,6 +5,7 @@ pub mod config;
 pub mod configmap;
 pub mod copying;
 pub mod exec;
+pub mod gitops;
 pub mod helm;
 pub mod history;
 pub mod http;

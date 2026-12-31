@@ -1,5 +1,6 @@
 //! One Helm release: its versions, its settings, and where its chart came from.
 
+use super::compare::{identity, objects};
 use super::source::{source, HelmSource};
 use super::{fill_in, hide, latest_first, read, HelmRelease, AT_ONCE, GRANT, SECRET_TYPE};
 use crate::k8s::rights::{shown, within};
@@ -79,6 +80,23 @@ pub async fn details(client: &Client, namespaces: Option<&[String]>, namespace: 
         })
         .collect();
     Ok(HelmDetails { versions, older, settings: own.0, settings_problem, hidden: own.1, source, source_problem })
+}
+
+#[derive(Deserialize)]
+struct Manifest {
+    #[serde(default)]
+    manifest: String,
+}
+
+/// Group, kind, namespace and name of everything in the newest version.
+pub async fn contents(client: &Client, namespace: &str, name: &str) -> Result<Vec<(String, String, String, String)>, String> {
+    let api = Api::<Secret>::namespaced(client.clone(), namespace);
+    let secrets = within("list Helm releases", GRANT, api.list_metadata(&ListParams::default().fields(SECRET_TYPE))).await?;
+    let secrets: Vec<ObjectMeta> = secrets.items.into_iter().map(|secret| secret.metadata).collect();
+    let Some((secret, _)) = latest_first(&secrets, name).into_iter().next() else { return Ok(Vec::new()) };
+    let secret = within("read a Helm release", GRANT, api.get_opt(&secret)).await?;
+    let record = read::<Manifest>(secret.as_ref())?;
+    Ok(objects(&record.manifest)?.iter().map(|object| identity(object, namespace)).collect())
 }
 
 #[cfg(test)]

@@ -1,0 +1,201 @@
+# What tests/feature/k8s/gitops.rs needs, in a throwaway cluster that has Argo CD in `argocd` and
+# Flux in `flux-system`: a git server, and what both tools deploy from it.
+#
+#   kubectl apply -f tests/feature/k8s/gitops.yaml      # once more if a namespace was not there yet
+apiVersion: v1
+kind: Namespace
+metadata: { name: panel-test-gitops }
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: git, namespace: panel-test-gitops }
+data:
+  start.sh: |
+    set -e
+    apk add --no-cache git git-daemon lighttpd >/dev/null
+    git config --global user.email test@example.com
+    git config --global user.name test
+    git config --global init.defaultBranch main
+    git config --global --add safe.directory '*'
+    mkdir -p /srv/git /work && cd /work && git init -q .
+    mkdir -p plain chart/templates
+    cp /files/web.yaml plain/web.yaml
+    printf 'apiVersion: v2\nname: proof\nversion: 1.0.0\n' > chart/Chart.yaml
+    printf 'copies: 1\n' > chart/values.yaml
+    cp /files/chart.yaml chart/templates/all.yaml
+    git add . && git commit -qm first
+    git clone -q --bare /work /srv/git/app.git
+    git remote add origin /srv/git/app.git && git push -q -u origin main
+    chmod -R a+rwX /srv/git
+    cat > /etc/lighttpd/git.conf <<'C'
+    server.modules = ("mod_alias", "mod_setenv", "mod_cgi")
+    server.document-root = "/srv/git"
+    server.port = 80
+    alias.url = ("/git" => "/usr/libexec/git-core/git-http-backend")
+    $HTTP["url"] =~ "^/git" {
+      cgi.assign = ("" => "")
+      setenv.set-environment = ("GIT_PROJECT_ROOT" => "/srv/git", "GIT_HTTP_EXPORT_ALL" => "1", "HOME" => "/root")
+    }
+    C
+    exec lighttpd -D -f /etc/lighttpd/git.conf
+  web.yaml: |
+    apiVersion: apps/v1
+    kind: Deployment
+    metadata: { name: web }
+    spec:
+      replicas: 1
+      selector: { matchLabels: { app: web } }
+      template:
+        metadata: { labels: { app: web } }
+        spec:
+          terminationGracePeriodSeconds: 0
+          containers: [{ name: main, image: "alpine:3.21", command: [sleep, "1000000"] }]
+    ---
+    apiVersion: apps/v1
+    kind: Deployment
+    metadata: { name: free }
+    spec:
+      selector: { matchLabels: { app: free } }
+      template:
+        metadata: { labels: { app: free } }
+        spec:
+          terminationGracePeriodSeconds: 0
+          containers: [{ name: main, image: "alpine:3.21", command: [sleep, "1000000"] }]
+    ---
+    apiVersion: v1
+    kind: ConfigMap
+    metadata: { name: notes }
+    data: { note: first }
+  chart.yaml: |
+    apiVersion: apps/v1
+    kind: Deployment
+    metadata: { name: "{{ .Release.Name }}-web" }
+    spec:
+      replicas: {{ .Values.copies }}
+      selector: { matchLabels: { app: "{{ .Release.Name }}" } }
+      template:
+        metadata: { labels: { app: "{{ .Release.Name }}" } }
+        spec:
+          terminationGracePeriodSeconds: 0
+          containers: [{ name: main, image: "alpine:3.21", command: [sleep, "1000000"] }]
+---
+apiVersion: v1
+kind: Pod
+metadata: { name: git, namespace: panel-test-gitops, labels: { app: git } }
+spec:
+  containers:
+    - name: git
+      image: alpine:3.21
+      command: [sh, /files/start.sh]
+      volumeMounts: [{ name: files, mountPath: /files }]
+      readinessProbe: { tcpSocket: { port: 80 } }
+  volumes: [{ name: files, configMap: { name: git } }]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: git, namespace: panel-test-gitops }
+spec: { selector: { app: git }, ports: [{ port: 80 }] }
+---
+apiVersion: v1
+kind: Namespace
+metadata: { name: lab-flux }
+---
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: GitRepository
+metadata: { name: app, namespace: lab-flux }
+spec: { interval: 1m, url: "http://git.panel-test-gitops/git/app.git", ref: { branch: main } }
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata: { name: app, namespace: lab-flux }
+spec: { interval: 1m, path: ./plain, prune: true, targetNamespace: lab-flux, sourceRef: { kind: GitRepository, name: app } }
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata: { name: drift, namespace: lab-flux }
+spec:
+  interval: 1m
+  driftDetection: { mode: enabled }
+  chart: { spec: { chart: ./chart, sourceRef: { kind: GitRepository, name: app } } }
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata: { name: loose, namespace: lab-flux }
+spec:
+  interval: 1m
+  chart: { spec: { chart: ./chart, sourceRef: { kind: GitRepository, name: app } } }
+---
+apiVersion: v1
+kind: Namespace
+metadata: { name: lab-heal }
+---
+apiVersion: v1
+kind: Namespace
+metadata: { name: lab-hand }
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: { name: heal, namespace: argocd }
+spec:
+  project: default
+  source: { repoURL: "http://git.panel-test-gitops/git/app.git", targetRevision: main, path: plain }
+  destination: { server: "https://kubernetes.default.svc", namespace: lab-heal }
+  syncPolicy: { automated: { selfHeal: true, prune: true } }
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: { name: hand, namespace: argocd }
+spec:
+  project: default
+  source: { repoURL: "http://git.panel-test-gitops/git/app.git", targetRevision: main, path: plain }
+  destination: { server: "https://kubernetes.default.svc", namespace: lab-hand }
+  syncPolicy: { syncOptions: [ApplyOutOfSyncOnly=true] }
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: { name: bad, namespace: argocd }
+spec:
+  project: default
+  source: { repoURL: "http://git.panel-test-gitops/git/app.git", targetRevision: main, path: missing }
+  destination: { name: in-cluster, namespace: lab-hand }
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata: { name: bad, namespace: lab-flux }
+spec: { interval: 1m, path: ./missing, prune: true, sourceRef: { kind: GitRepository, name: app } }
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata: { name: waits, namespace: lab-flux }
+spec: { interval: 1m, path: ./plain, prune: true, dependsOn: [{ name: bad }], sourceRef: { kind: GitRepository, name: app } }
+---
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: GitRepository
+metadata: { name: gone, namespace: lab-flux }
+spec: { interval: 1m, url: "http://git.panel-test-gitops/git/nope.git", ref: { branch: main } }
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata: { name: nosource, namespace: lab-flux }
+spec: { interval: 1m, path: ./plain, prune: true, sourceRef: { kind: GitRepository, name: gone } }
+---
+# A chart that Helm installed first and Argo CD took over: `helm install packed <the same chart> -n lab-heal`.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: { name: packed, namespace: argocd }
+spec:
+  project: default
+  source: { repoURL: "http://git.panel-test-gitops/git/app.git", targetRevision: main, path: chart }
+  destination: { server: "https://kubernetes.default.svc", namespace: lab-heal }
+  syncPolicy: { automated: { selfHeal: true } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: own, namespace: lab-hand }
+spec:
+  selector: { matchLabels: { app: own } }
+  template:
+    metadata: { labels: { app: own } }
+    spec:
+      terminationGracePeriodSeconds: 0
+      containers: [{ name: main, image: "alpine:3.21", command: [sleep, "1000000"] }]

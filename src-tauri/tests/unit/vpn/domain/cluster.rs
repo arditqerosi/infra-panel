@@ -66,10 +66,11 @@ fn what_leads_past_the_rule_is_named() {
 
 #[test]
 fn who_writes_the_ingress() {
-    let of = |more| owner(&ingress("blog", None, more).metadata);
+    let of = |more| writer("Ingress", &ingress("blog", None, more).metadata);
     assert_eq!(of(json!({ "annotations": { "meta.helm.sh/release-name": "blog" } })), Some("Helm"));
     assert_eq!(of(json!({ "labels": { "kustomize.toolkit.fluxcd.io/name": "apps", "app.kubernetes.io/managed-by": "Helm" } })), Some("Flux"));
     assert_eq!(of(json!({ "managedFields": [{ "manager": "argocd-controller" }] })), Some("Argo CD"));
+    assert_eq!(of(json!({ "managedFields": [{ "manager": "argocd-application-controller" }] })), Some("Argo CD"));
     assert_eq!(of(json!({ "managedFields": [{ "manager": "kubectl-client-side-apply" }] })), None);
 }
 

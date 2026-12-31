@@ -3,13 +3,15 @@ import { useNavigate } from "react-router-dom";
 import { useService } from "@/di";
 import { ClusterService } from "@/services/cluster.service";
 import { CommandService } from "@/services/command.service";
+import { GitopsService } from "@/services/gitops.service";
 import { ServerService } from "@/services/server.service";
 import { RunCommandModal } from "@/components/RunCommandModal";
 import { SearchInput } from "@/components/SearchInput";
 import { useCachedList } from "@/lib/cachedList";
 import { knownWorkloads, type KnownWorkload } from "@/lib/knownWorkloads";
 import { isMac } from "@/lib/platform";
-import { CLUSTER_TABS } from "@/pages/cluster/tabs";
+import { useStore } from "@/lib/store";
+import { clusterTabs } from "@/pages/cluster/tabs";
 import type { SavedCommand } from "@/types";
 
 interface Item {
@@ -38,6 +40,7 @@ export function CommandPalette({ open, setOpen, onToggleTheme }: Props) {
   const clusterService = useService(ClusterService);
   const commandService = useService(CommandService);
   const serverService = useService(ServerService);
+  const tools = useStore(useService(GitopsService).tools);
   const navigate = useNavigate();
   const [search, setSearch] = useState("");
   const [active, setActive] = useState(0);
@@ -97,7 +100,7 @@ export function CommandPalette({ open, setOpen, onToggleTheme }: Props) {
       { id: "theme", group: "Action", label: "Switch light and dark mode", run: onToggleTheme },
       ...servers.map((s) => go("Server", s.name, `/servers/${s.id}`)),
       ...clusters.flatMap((c) =>
-        CLUSTER_TABS.map(([path, tab]) => go(c.part_of ? "Project" : "Cluster", `${c.name} · ${tab}`, `/clusters/${c.id}${path && `/${path}`}`)),
+        clusterTabs(tools[c.id]).map(([path, tab]) => go(c.part_of ? "Project" : "Cluster", `${c.name} · ${tab}`, `/clusters/${c.id}${path && `/${path}`}`)),
       ),
       ...workloads
         .filter((w) => clusterName.has(w.clusterId))
@@ -116,7 +119,7 @@ export function CommandPalette({ open, setOpen, onToggleTheme }: Props) {
         run: () => setRunning(saved),
       })),
     ];
-  }, [servers, clusters, workloads, commands, navigate, onToggleTheme]);
+  }, [servers, clusters, tools, workloads, commands, navigate, onToggleTheme]);
 
   if (!open) {
     // Always asks: one Enter too many in the search must not run something on a server.

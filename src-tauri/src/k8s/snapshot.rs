@@ -1,6 +1,6 @@
 //! Turns raw Kubernetes objects into the panel's workload list.
 
-use crate::k8s::quantity;
+use crate::k8s::{gitops, quantity};
 use crate::runtime::model::{
     workload_id, Autoscaler, ContainerInfo, EventInfo, Instance, NodeInfo, Snapshot, Workload,
 };
@@ -390,6 +390,7 @@ fn workload(kind: &str, meta: &ObjectMeta, spec: Option<&PodSpec>, pods: &mut Po
         images: images(spec),
         restarts: instances.iter().map(|i| i.restarts).sum(),
         created_at: time(&meta.creation_timestamp),
+        managed_by: gitops::owner::tool(kind, meta),
         instances,
         id,
         namespace,

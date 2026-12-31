@@ -1,5 +1,6 @@
 //! What leads to a domain that a Kubernetes cluster serves. Changes nothing.
 
+use crate::k8s::gitops::owner::writer;
 use crate::net::Net;
 use crate::server::security::{Finding, Level};
 use crate::ssh::SshSession;
@@ -51,20 +52,6 @@ fn finding(level: Level, title: &str, detail: impl Into<String>, items: Vec<Stri
 
 fn full_name(meta: &ObjectMeta) -> String {
     format!("{}/{}", meta.namespace.as_deref().unwrap_or_default(), meta.name.as_deref().unwrap_or_default())
-}
-
-/// A tool that writes the Ingress again from its own files.
-pub fn owner(meta: &ObjectMeta) -> Option<&'static str> {
-    let label = |key: &str| meta.labels.as_ref().and_then(|all| all.get(key));
-    let annotation = |key: &str| meta.annotations.as_ref().and_then(|all| all.get(key));
-    let manager = |name: &str| meta.managed_fields.iter().flatten().any(|field| field.manager.as_deref().is_some_and(|manager| manager.contains(name)));
-    if annotation("argocd.argoproj.io/tracking-id").is_some() || label("argocd.argoproj.io/instance").is_some() || manager("argocd") {
-        return Some("Argo CD");
-    }
-    if label("kustomize.toolkit.fluxcd.io/name").is_some() || label("helm.toolkit.fluxcd.io/name").is_some() {
-        return Some("Flux");
-    }
-    (annotation("meta.helm.sh/release-name").is_some() || label("app.kubernetes.io/managed-by").is_some_and(|by| by == "Helm")).then_some("Helm")
 }
 
 pub fn class(ingress: &Ingress) -> String {
@@ -217,7 +204,7 @@ fn judge(facts: &Facts, chosen: &Ingress, domain: &str, ways: Vec<Way>, routes: 
         Some(_) => finding(Level::Fine, "Ingress controller", class, vec![]),
         None => finding(Level::Warning, "Ingress controller", format!("{}. Any rule works that refuses everybody but the gateway: the test decides.", if class.is_empty() { "Its kind is not written in the Ingress".to_string() } else { class }), vec![]),
     });
-    if let Some(owner) = owner(&chosen.metadata) {
+    if let Some(owner) = writer("Ingress", &chosen.metadata) {
         findings.push(finding(Level::Fine, "Who writes this Ingress", format!("{owner}. Change its source: what you change in the cluster only, it would write over."), vec![]));
     }
     findings.push(if ways.is_empty() {

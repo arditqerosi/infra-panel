@@ -108,6 +108,14 @@ pub fn ensure_writable(cluster: &Cluster) -> Result<(), String> {
     Ok(())
 }
 
+/// A change to production asks for `name` to be typed.
+pub fn ensure_confirmed(cluster: &Cluster, name: &str, typed: &str) -> Result<(), String> {
+    if cluster.environment == "production" && typed != name {
+        return Err(format!("Type {name} to change production"));
+    }
+    Ok(())
+}
+
 pub fn expand_home(path: &str) -> PathBuf {
     if let Some(rest) = path.strip_prefix("~/") {
         if let Some(home) = dirs::home_dir() {
