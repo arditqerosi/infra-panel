@@ -12,6 +12,7 @@ const CLUSTER_TABS = [
   ["deploy", "Deploy"],
   ["tunnels", "Tunnels"],
   ["config", "Config"],
+  ["secrets", "Secrets"],
   ["packages", "Packages"],
   ["gitops", "GitOps"],
   ["previews", "Previews"],
@@ -20,7 +21,7 @@ const CLUSTER_TABS = [
   ["audit", "Audit"],
 ] as const;
 
-/** Without the page of tools that the cluster does not have. */
-export function clusterTabs(tools: GitopsTool[] = []) {
-  return CLUSTER_TABS.filter(([path]) => path !== "gitops" || tools.length > 0);
+/** Without the page of tools that the cluster does not have, and of secrets that its profile does not name. */
+export function clusterTabs(tools: GitopsTool[] = [], hasSecrets = false) {
+  return CLUSTER_TABS.filter(([path]) => (path !== "gitops" || tools.length > 0) && (path !== "secrets" || hasSecrets));
 }

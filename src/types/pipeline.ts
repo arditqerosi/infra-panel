@@ -69,6 +69,7 @@ export interface Profile {
   } | null;
   data: DataAction[];
   previews?: { branches?: string | null } | null;
+  secrets?: { folder: string } | null;
 }
 
 export interface LoadedProfile {

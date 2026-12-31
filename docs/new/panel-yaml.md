@@ -189,10 +189,32 @@ A button has 2 minutes for `exec`, and shows at most 512 KB. For anything bigger
 
 **Mark every button that changes something with `write: true`.** The app cannot see that by itself.
 
+## secrets: where the passwords are
+
+> **Needs the next version after 0.7.5.** An older app refuses the whole file as soon as it has `secrets:`, also for deploys. Update the app on every computer that uses this project first.
+
+For a project that keeps its passwords in env files, which git ignores, on the machine that deploys. With this part the project gets the page **Secrets**: [Passwords of a project](secrets.md).
+
+```yaml
+secrets:
+  folder: infra/k8s/prod/secrets
+  templates: infra/k8s/dev/secrets
+  create: infra/k8s/prod/create-secrets.sh
+```
+
+| Setting | Means |
+| --- | --- |
+| `folder` | Must be there. The folder with the files. The page shows each `*.env` directly in it |
+| `templates` | A folder with examples. `app.env.example` says which names `app.env` needs. Without it, the page shows only what is there |
+| `create` | Your own script that makes the files. While files are missing, a button writes it into the terminal, and you start it |
+
+Paths start at the repository. An absolute path and `..` are refused.
+
 ## When it does not work
 
 | You see | Mostly because |
 | --- | --- |
+| "The profile does not parse: unknown field `secrets`" | This app is too old for it: update it |
 | "The profile does not parse" | The line it names: a wrong word, or wrong spaces at its start |
 | "This cluster has no repository path" | Fill in **Repository path** in the cluster's **Settings** |
 | "No profile at …" | Another file name, or the project is not on that server |

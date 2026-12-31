@@ -2,6 +2,7 @@ import { ReactNode, useEffect } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import { useService } from "@/di";
 import { AppService } from "@/services/app.service";
+import { EnvFilesService } from "@/services/env-files.service";
 import { GitopsService } from "@/services/gitops.service";
 import { ServerService } from "@/services/server.service";
 import { Button } from "@/components/Button";
@@ -53,6 +54,7 @@ function Entry({ to, end = false, nested = false, project = false, children }: {
 function ClusterEntry({ cluster }: { cluster: Cluster }) {
   const { pathname } = useLocation();
   const tools = useStore(useService(GitopsService).tools);
+  const withSecrets = useStore(useService(EnvFilesService).named);
   const root = `/clusters/${cluster.id}`;
   const open = pathname === root || pathname.startsWith(`${root}/`);
   const nested = !!cluster.part_of;
@@ -69,7 +71,7 @@ function ClusterEntry({ cluster }: { cluster: Cluster }) {
       )}
       {open && (
         <div className={`flex flex-col gap-0.5 ${nested ? "ml-4" : ""}`}>
-          {clusterTabs(tools[cluster.id]).map(([path, name]) => (
+          {clusterTabs(tools[cluster.id], withSecrets[cluster.id]).map(([path, name]) => (
             <Entry key={path} nested end={path === ""} to={path ? `${root}/${path}` : root}>
               {name}
             </Entry>

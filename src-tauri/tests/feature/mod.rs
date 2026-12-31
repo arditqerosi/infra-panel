@@ -8,6 +8,7 @@
 mod backups;
 mod changes;
 mod compose;
+mod env_files;
 mod previews;
 mod projects;
 mod reads;

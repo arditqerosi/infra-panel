@@ -58,6 +58,7 @@ Both are kept in the OS keychain (`src-tauri/src/secrets.rs`), like tokens and k
 | `charts/` | Where Helm charts come from, and the download of one |
 | `k8s/helm/` | Packages: `program` runs Helm, `compare` asks the cluster for the preview, `change` makes the change, `hide` takes out passwords |
 | `k8s/gitops/` | Argo CD and Flux: `owner` says who manages an object, `argo` and `flux` read their objects, `fate` decides what becomes of a change, `guard` asks the cluster for that, `list` and `act` serve the page GitOps |
+| `env_files/` | The page Secrets: `script` runs on the machine that has the files, so that no value leaves it, `service` checks and explains. No text of a command ever becomes an error message there |
 | `k8s/copying.rs` | Databases and volumes with copies on several servers |
 | `backup/state/` | Copies of a cluster's state, and the restore |
 

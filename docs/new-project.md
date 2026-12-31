@@ -194,7 +194,7 @@ spec:
 
 ### Passwords
 
-They stay out of git. Write them in `infra/k8s/secrets.env`, and add that line to `.gitignore`:
+They stay out of git. Add the line `infra/k8s/*.env` to `.gitignore`, and write them in `infra/k8s/secrets.env`:
 
 ```bash
 POSTGRES_USER=shop
@@ -203,7 +203,7 @@ POSTGRES_DB=shop
 DATABASE_URL=postgres://shop:change-me@postgres.shop:5432/shop
 ```
 
-Take a long password of letters and digits: `openssl rand -hex 24`. It must be the same in both lines. Then, once:
+Take a long password of letters and digits: `openssl rand -hex 24`. It must be the same in both lines. When the project has more of them, the page **Secrets** shows what is missing and sets the values for you: [Passwords of a project](new/secrets.md). Then, once:
 
 ```bash
 kubectl create namespace shop
@@ -364,6 +364,7 @@ Following steps 1 to 6 makes most of the app work. The rest needs something of i
 | Known vulnerabilities in images | Step 2 | A server with Docker, saved under **Servers**. The scan runs there |
 | CI runs | Not for clusters | The app shows CI only for Docker Compose projects on a server |
 | Add or remove servers, copies of the cluster's state | Step 1 | A cluster that **this app created** |
+| Secrets: the passwords of the project | Step 5 | [`secrets:` in panel.yaml](new/secrets.md) |
 | Previews: a temporary copy for each branch | Step 5 | [An address for copies and some lines in the file](new/previews.md). With the limited account: an optional role |
 | Go on when a server dies | Step 7 | [3 servers and some changes](new/survive-a-dead-server.md) |
 

@@ -3,6 +3,7 @@ export * from "@/types/cluster";
 export * from "@/types/cluster-objects";
 export * from "@/types/dns";
 export * from "@/types/git";
+export * from "@/types/env-files";
 export * from "@/types/gitops";
 export * from "@/types/monitoring";
 export * from "@/types/outage";

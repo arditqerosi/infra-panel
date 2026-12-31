@@ -21,12 +21,16 @@ interface Props {
   sessionId: string;
   /** Whether this terminal's tab is currently visible. Triggers a refit. */
   active?: boolean;
+  /** Connects by itself and writes this command, without starting it. */
+  typed?: string;
 }
 
 /** Wheel events closer together than this belong to one scroll, momentum included. */
 const SCROLL_GAP_MS = 200;
+/** Time for a shell to show its prompt, where a command is written for the person to start. */
+const TYPE_AFTER_MS = 800;
 
-export function InteractiveTerminal({ serverId, shell, sessionId, active = true }: Props) {
+export function InteractiveTerminal({ serverId, shell, sessionId, active = true, typed }: Props) {
   const backend = useService(IBackend);
   const sessionService = useService(SessionService);
   const terminal = shell ? sessionService.shell : sessionService.pty;
@@ -35,6 +39,7 @@ export function InteractiveTerminal({ serverId, shell, sessionId, active = true 
   const xtermRef = useRef<Terminal | null>(null);
   const fitAddonRef = useRef<FitAddon | null>(null);
   const connectedRef = useRef(false);
+  const typedRef = useRef(typed);
   const [connected, setConnected] = useState(false);
   const [connecting, setConnecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -146,7 +151,9 @@ export function InteractiveTerminal({ serverId, shell, sessionId, active = true 
       }
     };
 
-    setupListener();
+    void setupListener().then(() => {
+      if (!cancelled && typedRef.current) void connect();
+    });
 
     return () => {
       cancelled = true;
@@ -209,6 +216,15 @@ export function InteractiveTerminal({ serverId, shell, sessionId, active = true 
     }
   }, [active, sessionId]);
 
+  function typeOnce() {
+    const command = typedRef.current;
+    if (!command) return;
+    typedRef.current = undefined;
+    window.setTimeout(() => {
+      if (connectedRef.current) void terminal.write(sessionId, Array.from(new TextEncoder().encode(command))).catch(console.error);
+    }, TYPE_AFTER_MS);
+  }
+
   const connect = async () => {
     if (!xtermRef.current || !fitAddonRef.current) return;
 
@@ -224,6 +240,7 @@ export function InteractiveTerminal({ serverId, shell, sessionId, active = true 
       }
       connectedRef.current = true;
       setConnected(true);
+      typeOnce();
       xtermRef.current.focus();
     } catch (e) {
       setError(String(e));

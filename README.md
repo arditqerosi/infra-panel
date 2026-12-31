@@ -88,6 +88,7 @@ Also: terminals, a file browser, cron jobs, jump servers, DNS records at GoDaddy
 - Services: their ports and which pods answer, with the ones that nobody answers for on top
 - View a ConfigMap and edit it: the change is shown as a diff first, and refused when somebody else changed it in between
 - Several projects in one cluster, each with its own repository, deploys, limits and deploy key ([how](docs/new/shared-cluster.md))
+- Secrets of a project: which passwords its env files on the server still need, set or generate one, and look at one, without a terminal and only where git ignores the file ([how](docs/new/secrets.md))
 - Quotas and limit ranges per namespace: how much of each quota is used, with the almost full ones marked
 - Helm packages: install Helm itself on a server, then install, update, go back and remove, each with a preview; newer versions; ready choices; save all to a file ([docs/packages.md](docs/packages.md))
 - Argo CD and Flux: see what they manage and deploy, a warning before a change that they undo, sync, pause and resume ([docs/gitops.md](docs/gitops.md))
@@ -282,6 +283,7 @@ src-tauri/src/        Rust backend, one folder per domain
   server/ project/ deployment/ cron/     SSH servers and Compose deployments
   cluster/ k8s/ runtime/                 Clusters; `runtime` is one interface over Kubernetes and Compose
   pipeline/ profile/                     Deploy pipeline and the stack profile
+  env_files/                             The env files with a project's passwords
   monitoring/ dataops/ tunnel/ audit/    Prometheus and alerts, data actions, tunnels, audit log
   git/ ci/ health/                       Git hosts, their CI, cluster health and notifications
   dns/                                   DNS providers

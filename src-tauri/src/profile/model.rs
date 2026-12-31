@@ -17,6 +17,7 @@ pub struct Profile {
     pub monitoring: Option<Monitoring>,
     pub data: Vec<DataAction>,
     pub previews: Option<Previews>,
+    pub secrets: Option<SecretFolder>,
 }
 
 fn default_source() -> String {
@@ -198,6 +199,18 @@ pub struct Previews {
     pub steps: Vec<Step>,
 }
 
+/// Where the project keeps its passwords: env files that git ignores, on the machine that deploys.
+/// All paths are relative to the repository.
+#[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct SecretFolder {
+    pub folder: String,
+    /// A folder with `*.env.example` files, which say what names are needed.
+    pub templates: Option<String>,
+    /// The project's own script that makes all files.
+    pub create: Option<String>,
+}
+
 /// GB for memory and storage.
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
 #[serde(default, deny_unknown_fields)]
@@ -257,7 +270,28 @@ impl Profile {
             }
             action.validate()?;
         }
-        self.previews.as_ref().map_or(Ok(()), Previews::validate)
+        self.previews.as_ref().map_or(Ok(()), Previews::validate)?;
+        self.secrets.as_ref().map_or(Ok(()), SecretFolder::validate)
+    }
+}
+
+/// A path in the repository, which `create` also puts into a terminal: a line break would start it.
+fn is_inside(path: &str) -> bool {
+    let path = path.strip_suffix('/').unwrap_or(path);
+    !path.starts_with(['~', '-'])
+        && !path.chars().any(|c| c.is_control() || c == '\\')
+        && path.split('/').all(|part| !part.is_empty() && part != ".." && part != ".")
+}
+
+impl SecretFolder {
+    fn validate(&self) -> Result<(), String> {
+        let paths = [("folder", Some(&self.folder)), ("templates", self.templates.as_ref()), ("create", self.create.as_ref())];
+        match paths.into_iter().find(|(_, path)| path.is_some_and(|path| !is_inside(path))) {
+            Some((name, _)) => Err(format!(
+                "secrets.{name} must be a path in the repository, such as infra/k8s/prod/secrets: not empty, without '..', and not starting with / or ~"
+            )),
+            None => Ok(()),
+        }
     }
 }
 

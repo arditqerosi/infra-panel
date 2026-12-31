@@ -8,6 +8,7 @@ mod dataops;
 mod db;
 mod deployment;
 mod dns;
+mod env_files;
 mod error;
 mod events;
 mod expiry;
@@ -311,6 +312,10 @@ fn commands() -> Commands {
         k8s::gitops::managed_packages,
         k8s::gitops::sync_gitops,
         k8s::gitops::pause_gitops,
+        env_files::list_env_files,
+        env_files::show_env_value,
+        env_files::env_value_places,
+        env_files::set_env_value,
         k8s::helm::list_helm_releases,
         k8s::helm::get_helm_release,
         k8s::helm::helm_program,

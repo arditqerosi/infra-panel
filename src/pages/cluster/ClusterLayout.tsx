@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, Outlet, useLocation, useNavigate, useOutletContext, useParams } from "react-router-dom";
 import { useService } from "@/di";
 import { ClusterService } from "@/services/cluster.service";
+import { EnvFilesService } from "@/services/env-files.service";
 import { GitopsService } from "@/services/gitops.service";
 import { Loading } from "@/components/Loading";
 import { Button, Card, PageHeader, Spinner } from "@/components";
@@ -31,6 +32,7 @@ export function useCluster(): ClusterContext {
 export function ClusterLayout() {
   const clusterService = useService(ClusterService);
   const gitopsService = useService(GitopsService);
+  const envFilesService = useService(EnvFilesService);
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   // The terminal is most needed when the cluster itself does not answer.
@@ -49,7 +51,10 @@ export function ClusterLayout() {
     setProfileError(null);
     clusterService
       .getProfile(id!)
-      .then(setProfile)
+      .then((loaded) => {
+        setProfile(loaded);
+        envFilesService.know(id!, !!loaded.profile.secrets);
+      })
       .catch((e) => setProfileError(String(e)));
   }, [id]);
 

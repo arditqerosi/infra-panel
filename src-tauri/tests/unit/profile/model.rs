@@ -94,3 +94,19 @@ fn reads_how_a_copy_is_made() {
     assert!(Profile::parse("previews: { steps: [ { id: a, run: x } ] }").unwrap_err().contains("open"));
     assert!(Profile::parse("previews: { open: [ { path: /, service: web, port: 80 } ] }").unwrap_err().contains("steps"));
 }
+
+#[test]
+fn secrets_are_a_folder_in_the_repository() {
+    let read = |yaml: &str| Profile::parse(&format!("secrets: {{ {yaml} }}"));
+    let secrets = read("folder: infra/secrets/, templates: infra/examples, create: infra/create.sh").unwrap().secrets.unwrap();
+    assert_eq!((secrets.folder.as_str(), secrets.create.as_deref()), ("infra/secrets/", Some("infra/create.sh")));
+    assert_eq!(read("folder: secrets").unwrap().secrets.unwrap().templates, None);
+    assert_eq!(Profile::parse("name: shop").unwrap().secrets, None);
+    for folder in ["''", "/", "/etc", "~/secrets", "../secrets", "infra/../../x", "a//b", "-x", "'a\\b'", "\"a\\nrm\""] {
+        assert!(read(&format!("folder: {folder}")).unwrap_err().contains("secrets.folder"), "{folder}");
+    }
+    assert!(read("folder: a, create: \"x\\n\"").unwrap_err().contains("secrets.create"));
+    assert!(read("folder: a, templates: ../b").unwrap_err().contains("secrets.templates"));
+    assert!(read("templates: a").is_err());
+    assert!(read("folder: a, file: b").is_err());
+}

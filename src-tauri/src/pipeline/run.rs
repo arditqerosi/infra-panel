@@ -18,6 +18,8 @@ use crate::profile::{self, model::Profile};
 use crate::secrets;
 use async_trait::async_trait;
 use chrono::Utc;
+use k8s_openapi::api::core::v1::Namespace;
+use kube::Api;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
@@ -30,7 +32,7 @@ use uuid::Uuid;
 #[derive(Default)]
 pub struct PipelineRegistry {
     pub(super) running: Mutex<HashMap<String, (String, Arc<AtomicBool>)>>,
-    /// Clusters in which a package is being changed.
+    /// Clusters in which a package or a secret is being changed.
     changing: std::sync::Mutex<Vec<String>>,
 }
 
@@ -361,7 +363,7 @@ pub(crate) async fn begin(
         }
         // A package change looks here after it registered itself, so one of the two stops.
         if registry.is_changing(cluster_id) {
-            return Err("A package of this cluster is being changed".to_string());
+            return Err("A package or a secret of this cluster is being changed".to_string());
         }
         // A restore looks here after it took its lock, so one of the two stops.
         if crate::backup::service::is_busy(cluster_id) {
@@ -482,7 +484,7 @@ pub(crate) async fn ensure_no_deploy(pool: &DbPool, conn: &crate::cluster::servi
     Ok(())
 }
 
-/// Keeps deploys away while a package changes: those of this app, and with the lock of each
+/// Keeps deploys away while a package or a secret changes: those of this app, and with the lock of each
 /// project also those of others.
 pub(crate) async fn hold_deploys(pool: &DbPool, conn: &crate::cluster::service::ClusterConn, runs: &SharedPipelineRegistry) -> Result<Changing, String> {
     let entries = crate::cluster::repository::overlapping(pool, &conn.cluster).await?;
@@ -501,6 +503,8 @@ pub(crate) async fn hold_deploys(pool: &DbPool, conn: &crate::cluster::service::
         }
         match lease::acquire(&conn.client, &lock.0, &lock.1, &holder).await {
             Ok(guard) => held.locks.push(guard),
+            // Before the first deploy the namespace is not there, so nobody can hold its lock.
+            Err(_) if matches!(Api::<Namespace>::all(conn.client.clone()).get_opt(&lock.0).await, Ok(None)) => {}
             Err(e) => {
                 held.release().await;
                 return Err(e);

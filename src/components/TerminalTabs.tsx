@@ -6,6 +6,8 @@ interface Props {
   serverId?: string;
   /** A shell that is not the server's own: how each tab starts it. */
   shellFor?: (sessionId: string) => ShellSource;
+  /** Connects the first tab and writes this command there. The person starts it. */
+  typed?: string;
 }
 
 interface Session {
@@ -17,9 +19,10 @@ function newSession(label: string): Session {
   return { id: crypto.randomUUID(), label };
 }
 
-export function TerminalTabs({ serverId, shellFor }: Props) {
+export function TerminalTabs({ serverId, shellFor, typed }: Props) {
   const [sessions, setSessions] = useState<Session[]>(() => [newSession("Session 1")]);
   const [activeId, setActiveId] = useState<string>(() => sessions[0]?.id);
+  const [firstId] = useState(activeId);
   const [counter, setCounter] = useState(1);
 
   function addSession() {
@@ -86,6 +89,7 @@ export function TerminalTabs({ serverId, shellFor }: Props) {
             shell={shellFor?.(s.id)}
             sessionId={s.id}
             active={s.id === activeId}
+            typed={s.id === firstId ? typed : undefined}
           />
         </div>
       ))}
