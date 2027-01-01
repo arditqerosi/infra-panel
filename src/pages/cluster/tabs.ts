@@ -22,19 +22,28 @@ export const CLUSTER_TABS = [
   ["audit", "Audit"],
 ] as const;
 
-/** What a project is opened for most comes first in its menu. */
-const FIRST_IN_PROJECT: readonly string[] = ["", "deploy"];
+/** What each is opened for most, in this order. The other pages are under More in the sidebar. */
+const MAIN_IN_SHARED_CLUSTER: readonly string[] = ["", "deploy", "alerts", "outage", "security", "packages", "data"];
+const MAIN_IN_PROJECT: readonly string[] = ["", "deploy", "workloads", "data", "tunnels", "alerts", "secrets"];
 
 /**
- * The menu of `cluster`, which can be a project. `clusters`: all saved ones. Without the page of tools that the
+ * The pages of `cluster`, which can be a project. `clusters`: all saved ones. Without the page of tools that the
  * cluster does not have, of secrets that its profile does not name, and of deploys that only its projects have.
  */
 export function clusterTabs(cluster: Cluster, clusters: Cluster[], tools: GitopsTool[] = [], hasSecrets = false) {
   const noDeploys = deploysInProjects(cluster, projectsOf(cluster, clusters));
-  const tabs = CLUSTER_TABS.filter(
+  return CLUSTER_TABS.filter(
     ([path]) => (path !== "gitops" || tools.length > 0) && (path !== "secrets" || hasSecrets) && (path !== "deploy" || !noDeploys),
   );
-  if (!cluster.part_of) return tabs;
-  const isFirst = ([path]: (typeof tabs)[number]) => FIRST_IN_PROJECT.includes(path);
-  return [...tabs.filter(isFirst), ...tabs.filter((tab) => !isFirst(tab))];
+}
+
+/** Those pages for the sidebar. A cluster without projects has all of them as main pages: there the cluster is the project. */
+export function clusterMenu(cluster: Cluster, clusters: Cluster[], tools: GitopsTool[] = [], hasSecrets = false) {
+  const tabs = clusterTabs(cluster, clusters, tools, hasSecrets);
+  if (!cluster.part_of && projectsOf(cluster, clusters).length === 0) return { main: tabs, more: [] };
+  const first = cluster.part_of ? MAIN_IN_PROJECT : MAIN_IN_SHARED_CLUSTER;
+  return {
+    main: first.flatMap((path) => tabs.filter((tab) => tab[0] === path)),
+    more: tabs.filter(([path]) => !first.includes(path)),
+  };
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CLUSTER_TABS, clusterTabs } from "@/pages/cluster/tabs";
+import { CLUSTER_TABS, clusterMenu, clusterTabs } from "@/pages/cluster/tabs";
 import type { Cluster } from "@/types";
 
 const entry = (id: string, more: Partial<Cluster> = {}) => ({ id, name: id, ...more }) as Cluster;
@@ -38,12 +38,25 @@ describe("menu of a cluster and its projects", () => {
     expect(menu(entry("servers", { repo_path: "/srv/cluster" }), clusters)).toEqual(EVERY_PAGE);
   });
 
-  it("shows every page for a project, Deploy second", () => {
+  it("shows every page for a project", () => {
     const pages = menu(project, clusters);
     expect(missing(pages)).toEqual([]);
     expect(pages).toHaveLength(EVERY_PAGE.length);
-    expect(pages.slice(0, 3)).toEqual(["", "deploy", "workloads"]);
     expect(menu(entry("shop", { part_of: "servers" }), clusters)).toEqual(pages);
+  });
+
+  it("has each page once in the sidebar, as a main page or under More", () => {
+    for (const cluster of [...clusters, entry("servers", { repo_path: "/srv/cluster" })]) {
+      const { main, more } = clusterMenu(cluster, clusters, ["Flux"], true);
+      expect([...main, ...more].map(([path]) => path as string).sort()).toEqual(menu(cluster, clusters).sort());
+    }
+  });
+
+  it("starts with what a cluster or a project is opened for", () => {
+    const main = (cluster: Cluster) => clusterMenu(cluster, clusters).main.map(([path]) => path as string);
+    expect(main(shared)).toEqual(["", "alerts", "outage", "security", "packages", "data"]);
+    expect(main(project)).toEqual(["", "deploy", "workloads", "data", "tunnels", "alerts"]);
+    expect(clusterMenu(alone, clusters).more).toEqual([]);
   });
 
   it("leaves out pages for tools and secrets that are not known to be there", () => {

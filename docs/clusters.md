@@ -77,7 +77,7 @@ Several repositories can share one cluster. Save the cluster once, then add each
 | Servers, and copies of the cluster's state | Deploys, their lock and history, planned deploys |
 | Alerts that name no namespace, such as a full disk | Alerts of its namespaces, backups, tunnels, data actions |
 
-- **Menu:** a project has the same pages as a cluster, for its own namespaces, with **Deploy** second. A cluster with projects has no **Deploy** in its menu, unless it has a **Repository path** of its own. All its other pages stay, because they also cover what belongs to no project.
+- **Menu:** a project has the same pages as a cluster, for its own namespaces. The menu of each starts with what it is opened for most, and the rest is under **More**: servers, security and packages for the cluster, **Deploy** and workloads for a project. A cluster without projects lists everything. Click the name of what is open to close its menu. A cluster with projects has no **Deploy** in its menu, unless it has a **Repository path** of its own. All its other pages stay, because they also cover what belongs to no project.
 - A project shows only its own namespaces. Two projects of a cluster cannot have the same one.
 - Projects can be deployed at the same time: each has a lock of its own.
 - Only the cluster is watched in the background. That covers its projects, so nothing is told twice.

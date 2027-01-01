@@ -1,4 +1,4 @@
-import { ReactNode, useEffect } from "react";
+import { ReactNode, useEffect, useState } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import { useService } from "@/di";
 import { AppService } from "@/services/app.service";
@@ -11,7 +11,7 @@ import { Logo } from "@/components/Logo";
 import { useCachedList } from "@/lib/cachedList";
 import { withProjects } from "@/lib/clusterProjects";
 import { isMac } from "@/lib/platform";
-import { clusterTabs } from "@/pages/cluster/tabs";
+import { clusterMenu } from "@/pages/cluster/tabs";
 import { useStore } from "@/lib/store";
 import type { Cluster } from "@/types";
 
@@ -50,7 +50,7 @@ function Entry({ to, end = false, nested = false, project = false, children }: {
   );
 }
 
-/** A cluster or one of its projects, with its screens while it is open. */
+/** A cluster or one of its projects, with its screens while it is open. Its name then closes and opens that list. */
 function ClusterEntry({ cluster, clusters }: { cluster: Cluster; clusters: Cluster[] }) {
   const { pathname } = useLocation();
   const tools = useStore(useService(GitopsService).tools);
@@ -58,24 +58,51 @@ function ClusterEntry({ cluster, clusters }: { cluster: Cluster; clusters: Clust
   const root = `/clusters/${cluster.id}`;
   const open = pathname === root || pathname.startsWith(`${root}/`);
   const nested = !!cluster.part_of;
+  const [closed, setClosed] = useState(false);
+  const { main, more } = clusterMenu(cluster, clusters, tools[cluster.id], withSecrets[cluster.id]);
+  const inMore = more.some(([path]) => pathname === `${root}/${path}` || pathname.startsWith(`${root}/${path}/`));
+  const [showMore, setShowMore] = useState(inMore);
+  // Going to another screen, here or elsewhere, shows the list again, and where in it that screen is.
+  useEffect(() => {
+    setClosed(false);
+    if (inMore) setShowMore(true);
+  }, [pathname, inMore]);
+  const entry = ([path, name]: (typeof main)[number]) => (
+    <Entry key={path} nested end={path === ""} to={path ? `${root}/${path}` : root}>
+      {name}
+    </Entry>
+  );
   return (
     <div className={`flex flex-col gap-0.5 ${nested ? "mt-1" : ""}`}>
       {open ? (
-        <p className={`flex min-h-8 items-center pr-3 text-sm font-semibold text-ink ${nested ? "ml-9 pl-4" : "pl-11"}`} title={cluster.name}>
+        <Button
+          variant="plain"
+          onClick={() => setClosed(!closed)}
+          aria-expanded={!closed}
+          title={cluster.name}
+          className={`flex min-h-8 items-center rounded-full pr-3 text-left text-sm transition-colors duration-200 ${nested ? "ml-9 pl-4" : "pl-11"} ${closed ? active : "font-semibold text-ink hover:bg-soft"}`}
+        >
           <span className="truncate">{cluster.name}</span>
-        </p>
+        </Button>
       ) : (
         <Entry nested={nested} project={nested} to={root}>
           {cluster.name}
         </Entry>
       )}
-      {open && (
+      {open && !closed && (
         <div className={`flex flex-col gap-0.5 ${nested ? "ml-4" : ""}`}>
-          {clusterTabs(cluster, clusters, tools[cluster.id], withSecrets[cluster.id]).map(([path, name]) => (
-            <Entry key={path} nested end={path === ""} to={path ? `${root}/${path}` : root}>
-              {name}
-            </Entry>
-          ))}
+          {main.map(entry)}
+          {more.length > 0 && (
+            <Button
+              variant="plain"
+              onClick={() => setShowMore(!showMore)}
+              aria-expanded={showMore}
+              className={`ml-9 flex min-h-8 items-center rounded-full pl-4 pr-3 text-left text-sm transition-colors duration-200 ${inMore && !showMore ? active : "text-muted hover:bg-soft hover:text-softink"}`}
+            >
+              {showMore ? "Less" : "More"}
+            </Button>
+          )}
+          {showMore && more.map(entry)}
         </div>
       )}
     </div>
