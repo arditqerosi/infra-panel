@@ -27,6 +27,9 @@ export class PipelineService {
     runId?: string,
   ) =>
     this.backend.call<PipelineRun>("start_pipeline", { clusterId, version, kind, onlyStep, skipImageCheck, runId });
+  /** Runs the steps that a failed or stopped run did not get done. */
+  readonly continuePipeline = (run: PipelineRun, runId: string) =>
+    this.backend.call<PipelineRun>("start_pipeline", { clusterId: run.cluster_id, version: run.version, kind: run.kind, continueRun: run.id, runId });
   readonly stopPipeline = (runId: string) => this.backend.call<void>("stop_pipeline", { runId });
   readonly listPipelineRuns = (clusterId: string, limit: number, offset: number, search: string) =>
     this.backend.call<RunPage>("list_pipeline_runs", { clusterId, limit, offset, search });

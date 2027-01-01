@@ -83,7 +83,8 @@ Good to know:
 
 - Steps run on your computer, or **on the server** when the cluster is connected through SSH. The programs they use must be there.
 - `kubectl` in a step always talks to this cluster, whatever your own terminal is set to.
-- A failed step can be run again by itself.
+- A failed step can be run again by itself. **Continue from** runs it and all steps after it, as part of the same deploy. So write steps that can run twice.
+- The app continues only the newest deploy, with the same steps, and with `checkout: true` only while the folder is still on that version. Otherwise deploy from the start. It knows the deploys of this app only: after one by CI or a colleague, do not continue an older one.
 - Going back to an older version runs the same steps with that version. It does not restore a database.
 - The **Data** page can make a backup before each deploy: **Before a deploy: on**.
 

@@ -15,16 +15,18 @@ interface RunCardProps {
   onStop: () => void;
   onClose: () => void;
   onRunStep: (stepId: string) => void;
+  onContinue: () => void;
 }
 
 /** The steps and the log of one run. */
-export function RunCard({ detail, running, canWrite, liveLines, openStep, logBox, onOpenStep, onStop, onClose, onRunStep }: RunCardProps) {
+export function RunCard({ detail, running, canWrite, liveLines, openStep, logBox, onOpenStep, onStop, onClose, onRunStep, onContinue }: RunCardProps) {
   const shownLog = (stepId: string) => {
     const step = detail.steps.find((s) => s.step_id === stepId);
     return liveLines[stepId]?.join("\n") ?? step?.log ?? "";
   };
 
   const steps = detail.steps;
+  const next = steps.find((s) => s.step_id === detail.continue_from);
 
   return (
     <Card flat>
@@ -52,13 +54,20 @@ export function RunCard({ detail, running, canWrite, liveLines, openStep, logBox
       <div className="mt-3">
         <StepsLog steps={steps} openStep={openStep} log={shownLog} logBox={logBox} onOpenStep={onOpenStep}>
           {(shown) =>
-            shown.status === "failed" &&
             !running &&
-            canWrite &&
-            !["checkout", "panel-backup"].includes(shown.step_id) && (
-              <Button size="sm" variant="secondary" className="mt-3" onClick={() => onRunStep(shown.step_id)}>
-                Run this step again
-              </Button>
+            canWrite && (
+              <div className="mt-3 flex flex-wrap gap-2">
+                {next && (
+                  <Button size="sm" onClick={onContinue}>
+                    Continue from {next.name}
+                  </Button>
+                )}
+                {shown.status === "failed" && !["checkout", "panel-backup"].includes(shown.step_id) && (
+                  <Button size="sm" variant="secondary" onClick={() => onRunStep(shown.step_id)}>
+                    Run this step again
+                  </Button>
+                )}
+              </div>
             )
           }
         </StepsLog>

@@ -38,6 +38,8 @@ pub struct RunPage {
 pub struct RunDetail {
     pub run: PipelineRun,
     pub steps: Vec<PipelineStep>,
+    /// The step this run can be continued from, when it can be.
+    pub continue_from: Option<String>,
 }
 
 /// Sent as `pipeline:<run id>` while a run is in progress.

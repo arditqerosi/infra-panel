@@ -3,6 +3,7 @@ import { Notice } from "@/components/infra/bits";
 import { VersionPreviewModal } from "@/components/infra/VersionPreviewModal";
 import { deploysInProjects } from "@/lib/clusterProjects";
 import { useCluster } from "@/pages/cluster/ClusterLayout";
+import { ConfirmContinue } from "@/pages/cluster/deploy/ConfirmContinue";
 import { ConfirmRun } from "@/pages/cluster/deploy/ConfirmRun";
 import { DeployLockNotice } from "@/pages/cluster/deploy/DeployLockNotice";
 import { ManagedNotice } from "@/pages/cluster/deploy/ManagedNotice";
@@ -50,6 +51,7 @@ export function DeployTab() {
           onStop={() => deploy.stop(detail.run.id)}
           onClose={() => deploy.setDetail(null)}
           onRunStep={(stepId) => deploy.start(detail.run.version, "step", stepId)}
+          onContinue={() => deploy.setAskContinue(detail)}
         />
       )}
       <VersionsCard
@@ -110,6 +112,17 @@ export function DeployTab() {
             deploy.setAsk(null);
           }}
           onCancel={() => deploy.setAsk(null)}
+        />
+      )}
+      {deploy.askContinue && (
+        <ConfirmContinue
+          detail={deploy.askContinue}
+          cluster={cluster}
+          onConfirm={() => {
+            deploy.continueRun(deploy.askContinue!.run);
+            deploy.setAskContinue(null);
+          }}
+          onCancel={() => deploy.setAskContinue(null)}
         />
       )}
       <ConfirmModal

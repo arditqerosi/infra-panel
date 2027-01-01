@@ -22,7 +22,7 @@ async fn live_80_two_projects_of_one_cluster_deploy_at_the_same_time() {
         let project = Cluster { id: name.into(), name: name.into(), namespaces: Some(name.into()), repo_path: Some(repo.into()), ..owner.clone() }.reached_like(&owner);
         repository::save(&pool, &project).await.unwrap();
         let version = String::from_utf8(std::process::Command::new("git").args(["-C", repo, "rev-parse", "HEAD"]).output().unwrap().stdout).unwrap().trim().to_string();
-        let prepared = run::prepare(&pool, name, &version, None).await.unwrap();
+        let prepared = run::prepare(&pool, name, &version, crate::pipeline::runner::Part::Whole).await.unwrap();
         let run = PipelineRun { id: uuid::Uuid::new_v4().to_string(), cluster_id: name.into(), version, kind: "deploy".into(), status: "running".into(), started_at: String::new(), finished_at: None, error: None };
         sqlx::query("INSERT INTO pipeline_runs (id, cluster_id, version, kind, status, started_at) VALUES (?, ?, ?, 'deploy', 'running', '')")
             .bind(&run.id).bind(name).bind(&run.version).execute(&pool).await.unwrap();

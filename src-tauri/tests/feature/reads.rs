@@ -247,7 +247,7 @@ async fn live_20_reaches_the_cluster_through_an_ssh_tunnel() {
     assert_eq!(loaded.profile.name, "over-ssh");
     assert!(loaded.source.contains("root@127.0.0.1"), "{}", loaded.source);
     let executor = Executor::for_cluster(&pool, &cluster).await.unwrap();
-    let steps = runner::plan(loaded.profile.pipeline.as_ref().unwrap(), &executor, "~/repo", "v1.2.3", None).unwrap();
+    let steps = runner::plan(loaded.profile.pipeline.as_ref().unwrap(), &executor, "~/repo", "v1.2.3", runner::Part::Whole).unwrap();
 
     #[derive(Default)]
     struct Lines(Vec<String>, Vec<String>);

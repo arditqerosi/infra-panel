@@ -120,6 +120,8 @@ export interface PipelineStep {
 export interface RunDetail {
   run: PipelineRun;
   steps: PipelineStep[];
+  /** The step this run can be continued from, when it can be. */
+  continue_from?: string | null;
 }
 
 export interface PipelineEvent {

@@ -27,6 +27,7 @@ export function useDeploy(cluster: Cluster, profile: LoadedProfile | null) {
   const [liveLines, setLiveLines] = useState<Record<string, string[]>>({});
   const [openStep, setOpenStep] = useState<string | null>(null);
   const [ask, setAsk] = useState<Ask | null>(null);
+  const [askContinue, setAskContinue] = useState<RunDetail | null>(null);
   const [preview, setPreview] = useState(false);
   const [planned, setPlanned] = useState<PlannedRun | null>(null);
   const [confirmUnlock, setConfirmUnlock] = useState(false);
@@ -150,14 +151,22 @@ export function useDeploy(cluster: Cluster, profile: LoadedProfile | null) {
     setDetail(await pipelineService.getPipelineRun(runId));
   }
 
-  async function start(version: string, kind: RunKind, onlyStep?: string, skipImageCheck = false) {
+  function start(version: string, kind: RunKind, onlyStep?: string, skipImageCheck = false) {
+    return startWith((runId) => pipelineService.startPipeline(cluster.id, version, kind, onlyStep, skipImageCheck, runId));
+  }
+
+  function continueRun(run: PipelineRun) {
+    return startWith((runId) => pipelineService.continuePipeline(run, runId));
+  }
+
+  async function startWith(begin: (runId: string) => Promise<PipelineRun>) {
     setError(null);
     const runId = crypto.randomUUID();
     try {
       // Listening starts before the run does, so its first line is not missed.
       setDetail(null);
       await subscribe(runId);
-      await pipelineService.startPipeline(cluster.id, version, kind, onlyStep, skipImageCheck, runId);
+      await begin(runId);
       setDetail(await pipelineService.getPipelineRun(runId));
       loadRuns();
       loadLock();
@@ -217,6 +226,8 @@ export function useDeploy(cluster: Cluster, profile: LoadedProfile | null) {
     logBox,
     ask,
     setAsk,
+    askContinue,
+    setAskContinue,
     preview,
     setPreview,
     planned,
@@ -230,6 +241,7 @@ export function useDeploy(cluster: Cluster, profile: LoadedProfile | null) {
     loadPlanned,
     follow,
     start,
+    continueRun,
     searchRuns,
     saveRegistry,
     cancelPlanned,

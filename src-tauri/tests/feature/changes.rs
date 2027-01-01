@@ -405,6 +405,7 @@ data:
 async fn live_13_runs_a_pipeline_with_the_lock_and_records_every_step() {
     use crate::cluster::service::ClusterManager;
     use crate::pipeline::model::PipelineRun;
+    use crate::pipeline::runner::Part;
     use crate::pipeline::{executor::Executor, repository, run, versions};
     use std::sync::atomic::AtomicBool;
 
@@ -424,10 +425,10 @@ async fn live_13_runs_a_pipeline_with_the_lock_and_records_every_step() {
     assert!(list[0].current && list[0].subject.contains("second"));
     let (bad, good) = (list[0].id.clone(), list[1].id.clone());
 
-    let start = |version: String, kind: &str, only: Option<&'static str>| {
+    let start = |version: String, kind: &str, part: Part<'static>| {
         let (pool, clusters, kind) = (pool.clone(), clusters.clone(), kind.to_string());
         async move {
-            let mut prepared = run::prepare(&pool, "live", &version, only).await.unwrap();
+            let mut prepared = run::prepare(&pool, "live", &version, part).await.unwrap();
             if kind == "with-backup" {
                 prepared.backup_to = Some(std::env::temp_dir().join(format!("live-13-{}", uuid::Uuid::new_v4())));
             }
@@ -462,7 +463,7 @@ async fn live_13_runs_a_pipeline_with_the_lock_and_records_every_step() {
     };
 
     // The older commit: its own profile (step two passes) and its own files (marker v1).
-    let (outcome, detail, collector) = start(good.clone(), "rollback", None).await;
+    let (outcome, detail, collector) = start(good.clone(), "rollback", Part::Whole).await;
     assert_eq!(outcome.error, None);
     assert_eq!(statuses(&detail), "checkout=success one=success two=success three=success");
     let one = detail.steps[1].log.clone().unwrap();
@@ -471,7 +472,7 @@ async fn live_13_runs_a_pipeline_with_the_lock_and_records_every_step() {
     assert!(lines.iter().any(|e| e["line"] == "three"));
 
     // The newer commit fails in step two: the rest is skipped, the lock is given back.
-    let (outcome, detail, _) = start(bad.clone(), "deploy", None).await;
+    let (outcome, detail, _) = start(bad.clone(), "deploy", Part::Whole).await;
     assert_eq!(outcome.status, "failed");
     assert_eq!(outcome.error.as_deref(), Some("'two' failed: Command exited with status 4"));
     assert_eq!(statuses(&detail), "checkout=success one=success two=failed three=skipped");
@@ -480,8 +481,16 @@ async fn live_13_runs_a_pipeline_with_the_lock_and_records_every_step() {
     let client = clusters.get(&pool, "live").await.unwrap().client.clone();
     assert_eq!(lease::status(&client, TEST_NAMESPACE, "scratch-deploy").await.unwrap(), None);
 
+    // Going on takes the step that failed and those after it, and only on the same version.
+    let (outcome, detail, _) = start(bad.clone(), "deploy", Part::From("three")).await;
+    assert_eq!((outcome.status, statuses(&detail).as_str()), ("success", "three=success"));
+    let (outcome, detail, _) = start(good.clone(), "deploy", Part::From("two")).await;
+    assert_eq!((outcome.status, statuses(&detail).as_str()), ("failed", "two=failed three=skipped"));
+    assert!(detail.steps[0].log.as_deref().unwrap().contains("no longer on the version"));
+    assert_eq!(lease::status(&client, TEST_NAMESPACE, "scratch-deploy").await.unwrap(), None);
+
     // Databases are backed up first. One that cannot be read stops the deploy before it starts.
-    let (outcome, detail, _) = start(good.clone(), "with-backup", None).await;
+    let (outcome, detail, _) = start(good.clone(), "with-backup", Part::Whole).await;
     assert_eq!(outcome.error, None);
     assert_eq!(statuses(&detail), "panel-backup=success checkout=success one=success two=success three=success");
     let pods = kube::Api::<k8s_openapi::api::core::v1::Pod>::namespaced(client.clone(), TEST_NAMESPACE);
@@ -489,23 +498,23 @@ async fn live_13_runs_a_pipeline_with_the_lock_and_records_every_step() {
         "command": ["sh", "-c", "P=x; exec redis-server --requirepass \"$P$P\""] }] } });
     pods.create(&Default::default(), &serde_json::from_value(closed).unwrap()).await.unwrap();
     until("the closed Redis runs", || async { pods.get("closed-cache").await.is_ok_and(|p| crate::k8s::snapshot::pod_status(&p).1) }).await;
-    let (outcome, detail, _) = start(bad.clone(), "with-backup", None).await;
+    let (outcome, detail, _) = start(bad.clone(), "with-backup", Part::Whole).await;
     pods.delete("closed-cache", &Default::default()).await.unwrap();
     assert!(outcome.error.unwrap().contains("nothing was deployed"));
     assert_eq!(statuses(&detail), "panel-backup=failed checkout=skipped one=skipped two=skipped three=skipped");
     assert!(detail.steps[0].log.as_deref().unwrap().contains("REDIS_PASSWORD"), "{:?}", detail.steps[0].log);
     assert_eq!(lease::status(&client, TEST_NAMESPACE, "scratch-deploy").await.unwrap(), None);
     // The rest of the test goes on from the newer commit.
-    start(bad.clone(), "deploy", None).await;
+    start(bad.clone(), "deploy", Part::Whole).await;
 
     // One step again, on what is checked out.
-    let (outcome, detail, _) = start(bad.clone(), "step", Some("one")).await;
+    let (outcome, detail, _) = start(bad.clone(), "step", Part::Only("one")).await;
     assert_eq!(outcome.status, "success");
     assert_eq!(statuses(&detail), "one=success");
 
     // A changed tracked file stops the checkout before it moves anything.
     std::fs::write(repo.join("marker.txt"), "edited by hand\n").unwrap();
-    let (outcome, detail, _) = start(good.clone(), "deploy", None).await;
+    let (outcome, detail, _) = start(good.clone(), "deploy", Part::Whole).await;
     assert_eq!(outcome.status, "failed");
     assert!(detail.steps[0].log.as_deref().unwrap().contains("uncommitted changes"));
     assert_eq!(std::fs::read_to_string(repo.join("marker.txt")).unwrap(), "edited by hand\n");
@@ -513,7 +522,7 @@ async fn live_13_runs_a_pipeline_with_the_lock_and_records_every_step() {
 
     // Someone else deploying: the run does not start a single step.
     let held = lease::acquire(&client, TEST_NAMESPACE, "scratch-deploy", "ci:run-7").await.unwrap();
-    let (outcome, detail, _) = start(good, "deploy", None).await;
+    let (outcome, detail, _) = start(good, "deploy", Part::Whole).await;
     assert_eq!(outcome.status, "failed");
     assert!(outcome.error.unwrap().contains("ci:run-7"));
     assert!(detail.steps.iter().all(|s| s.status == "skipped"));

@@ -69,10 +69,11 @@ pub async fn start_pipeline(
     version: String,
     kind: String,
     only_step: Option<String>,
+    continue_run: Option<String>,
     skip_image_check: Option<bool>,
     run_id: Option<String>,
 ) -> CmdResult<PipelineRun> {
-    let start = Start { version, kind, only_step, skip_image_check: skip_image_check.unwrap_or(false), run_id };
+    let start = Start { version, kind, only_step, continue_run, skip_image_check: skip_image_check.unwrap_or(false), run_id };
     begin(&app, pool.inner(), clusters.inner(), registry.inner(), &cluster_id, start).await
 }
 

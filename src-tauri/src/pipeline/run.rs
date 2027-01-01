@@ -1,18 +1,19 @@
 //! One deploy of a cluster from start to end: prepared, run step by step, recorded.
 
 use crate::audit;
-use crate::cluster::model::Cluster;
+use crate::cluster::model::{Cluster, ACCESS_SSH_TUNNEL};
 use crate::cluster::repository as cluster_repository;
-use crate::cluster::service::{ensure_writable, SharedClusterManager};
+use crate::cluster::service::{ensure_writable, read_kubeconfig, SharedClusterManager};
 use crate::db::DbPool;
 use crate::error::map_err;
 use crate::notify;
 use crate::events::{emit, Emitter};
 use crate::k8s::lease;
 use crate::pipeline::executor::Executor;
-use crate::pipeline::model::{PipelineEvent, PipelineRun};
+use crate::pipeline::model::{PipelineEvent, PipelineRun, RunDetail};
 use crate::pipeline::registry::{self, ImageCheck};
-use crate::pipeline::runner::{self, Observer, PlannedStep};
+use crate::pipeline::repository::{self, BACKUP_STEP, OWN_STEPS};
+use crate::pipeline::runner::{self, Observer, Part, PlannedStep};
 use crate::pipeline::versions::valid_version;
 use crate::profile::{self, model::Profile};
 use crate::secrets;
@@ -70,9 +71,6 @@ impl PipelineRegistry {
         self.changing.lock().map_or(true, |changing| changing.iter().any(|id| id == cluster_id))
     }
 }
-
-/// The step the app adds itself when the cluster's databases are backed up before a deploy.
-const BACKUP_STEP: &str = "panel-backup";
 
 pub type SharedPipelineRegistry = Arc<PipelineRegistry>;
 
@@ -190,19 +188,19 @@ pub async fn prepare(
     pool: &DbPool,
     cluster_id: &str,
     version: &str,
-    only_step: Option<&str>,
+    part: Part<'_>,
 ) -> Result<Prepared, String> {
     valid_version(version)?;
     let cluster = cluster_repository::find(pool, cluster_id).await?;
     ensure_writable(&cluster)?;
-    // A whole run uses the profile of the version it deploys; one step again uses what is
+    // A run uses the profile of the version it deploys, also when it goes on; one step again uses what is
     // checked out, which is what that step's script is too.
-    let profile = profile::load(pool, &cluster, only_step.is_none().then_some(version))
+    let profile = profile::load(pool, &cluster, (!matches!(part, Part::Only(_))).then_some(version))
         .await?
         .profile;
     let pipeline = profile.pipeline.clone().ok_or("The profile has no pipeline")?;
     let executor = Executor::for_cluster(pool, &cluster).await?;
-    let steps = runner::plan(&pipeline, &executor, repo(&cluster)?, version, only_step)?;
+    let steps = runner::plan(&pipeline, &executor, repo(&cluster)?, version, part)?;
     Ok(Prepared {
         profile,
         executor,
@@ -298,9 +296,50 @@ pub(crate) struct Start {
     /// `deploy`, `rollback` or `step`
     pub kind: String,
     pub only_step: Option<String>,
+    /// The run to go on with. Its version and kind count, not those above.
+    pub continue_run: Option<String>,
     pub skip_image_check: bool,
     /// Chosen by the window, so it can listen for `pipeline:<id>` before the first line is sent.
     pub run_id: Option<String>,
+}
+
+/// Which cluster and folder the commands of this entry reach now. Its id stays the same when the person
+/// changes its connection, or the current context of a kubeconfig.
+fn target(cluster: &Cluster) -> Result<String, String> {
+    let text = |value: &Option<String>| value.clone().unwrap_or_default();
+    let place = if cluster.access_kind == ACCESS_SSH_TUNNEL {
+        vec![text(&cluster.server_id), text(&cluster.remote_kubeconfig_path), text(&cluster.context)]
+    } else {
+        let config = read_kubeconfig(cluster.kubeconfig_path.as_deref())?;
+        let context = cluster.context.clone().filter(|c| !c.is_empty()).or(config.current_context).unwrap_or_default();
+        let named = config.contexts.iter().find(|c| c.name == context).and_then(|c| c.context.as_ref()).map(|c| c.cluster.clone());
+        let server = config.clusters.iter().find(|c| Some(&c.name) == named.as_ref()).and_then(|c| c.cluster.as_ref()).and_then(|c| c.server.clone());
+        vec![context, server.unwrap_or_default()]
+    };
+    serde_json::to_string(&(&cluster.access_kind, place, text(&cluster.repo_path))).map_err(map_err)
+}
+
+/// A run to go on with, and the step to go on from.
+struct Earlier {
+    detail: RunDetail,
+    step: String,
+    position: i64,
+}
+
+async fn earlier(pool: &DbPool, cluster_id: &str, run_id: &str) -> Result<Earlier, String> {
+    let detail = repository::detail(pool, run_id).await?;
+    if detail.run.cluster_id != cluster_id {
+        return Err("That run belongs to another cluster".to_string());
+    }
+    let step = detail.continue_from.clone().ok_or("This run cannot be continued. Deploy from the start instead.")?;
+    let position = detail.steps.iter().find(|s| s.step_id == step).map_or(0, |s| s.position);
+    Ok(Earlier { detail, step, position })
+}
+
+/// What was done before only counts when the steps are still the same ones.
+fn same_steps(earlier: &RunDetail, profile: &Profile) -> bool {
+    let now = profile.pipeline.iter().flat_map(|p| &p.steps).map(|s| s.id.as_str());
+    earlier.steps.iter().map(|s| s.step_id.as_str()).filter(|id| !OWN_STEPS.contains(id)).eq(now)
 }
 
 /// Starts a run and returns as soon as it goes.
@@ -312,7 +351,19 @@ pub(crate) async fn begin(
     cluster_id: &str,
     start: Start,
 ) -> Result<PipelineRun, String> {
-    let Start { version, kind, only_step, skip_image_check, run_id } = start;
+    let Start { mut version, mut kind, only_step, continue_run, skip_image_check, run_id } = start;
+    let target = target(&cluster_repository::find(pool, cluster_id).await?)?;
+    let earlier = match &continue_run {
+        Some(id) => Some(earlier(pool, cluster_id, id).await?),
+        None => None,
+    };
+    if let Some(earlier) = &earlier {
+        if repository::target(pool, &earlier.detail.run.id).await?.as_ref() != Some(&target) {
+            return Err("The connection or the repository path of this cluster has changed since that run. Deploy from the start instead.".to_string());
+        }
+        version = earlier.detail.run.version.clone();
+        kind = earlier.detail.run.kind.clone();
+    }
     let run_id = match run_id {
         Some(id) => Uuid::parse_str(&id).map_err(|_| "The run id is not a UUID")?.to_string(),
         None => Uuid::new_v4().to_string(),
@@ -323,12 +374,21 @@ pub(crate) async fn begin(
     if (kind == "step") != only_step.is_some() {
         return Err("A step run names its step; a deploy or rollback does not".to_string());
     }
-    let mut prepared = prepare(pool, cluster_id, &version, only_step.as_deref()).await?;
-    if kind != "step" && crate::backup::cluster::settings(pool, cluster_id).await?.before_deploy {
+    let part = match (&earlier, &only_step) {
+        (Some(earlier), _) => Part::From(&earlier.step),
+        (None, Some(step)) => Part::Only(step),
+        (None, None) => Part::Whole,
+    };
+    let mut prepared = prepare(pool, cluster_id, &version, part).await?;
+    if earlier.as_ref().is_some_and(|earlier| !same_steps(&earlier.detail, &prepared.profile)) {
+        return Err("The steps of the pipeline have changed since that run. Deploy from the start instead.".to_string());
+    }
+    // A run that goes on has its backup from before its first step.
+    if part == Part::Whole && crate::backup::cluster::settings(pool, cluster_id).await?.before_deploy {
         prepared.backup_to = Some(crate::data_dir(app).join("backups"));
     }
 
-    if kind != "step" && !skip_image_check {
+    if part == Part::Whole && !skip_image_check {
         let missing: Vec<String> = image_checks(cluster_id, &prepared.profile, &version)
             .await
             .into_iter()
@@ -371,35 +431,46 @@ pub(crate) async fn begin(
     }
 
     let inserted = async {
-        sqlx::query("INSERT INTO pipeline_runs (id, cluster_id, version, kind, status, started_at) VALUES (?, ?, ?, ?, ?, ?)")
+        // Again, now that nothing else can start: a newer run may have ended meanwhile.
+        if let Some(id) = &continue_run {
+            self::earlier(pool, cluster_id, id).await?;
+        }
+        // All or nothing: a run without its steps would stay open.
+        let mut tx = pool.begin().await.map_err(map_err)?;
+        sqlx::query("INSERT INTO pipeline_runs (id, cluster_id, version, kind, status, started_at, target) VALUES (?, ?, ?, ?, ?, ?, ?)")
             .bind(&run.id)
             .bind(&run.cluster_id)
             .bind(&run.version)
             .bind(&run.kind)
             .bind(&run.status)
             .bind(&run.started_at)
-            .execute(pool)
+            .bind(&target)
+            .execute(&mut *tx)
             .await
             .map_err(map_err)?;
         if prepared.backup_to.is_some() {
             sqlx::query("INSERT INTO pipeline_steps (run_id, step_id, position, name, status) VALUES (?, ?, -1, 'Back up databases', 'pending')")
                 .bind(&run.id)
                 .bind(BACKUP_STEP)
-                .execute(pool)
+                .execute(&mut *tx)
                 .await
                 .map_err(map_err)?;
         }
+        if let Some(earlier) = &earlier {
+            repository::keep_done(&mut tx, &run.id, &earlier.detail.run.id, earlier.position).await?;
+        }
+        let first = earlier.as_ref().map_or(0, |earlier| earlier.position);
         for (position, step) in prepared.steps.iter().enumerate() {
             sqlx::query("INSERT INTO pipeline_steps (run_id, step_id, position, name, status) VALUES (?, ?, ?, ?, 'pending')")
                 .bind(&run.id)
                 .bind(&step.id)
-                .bind(position as i64)
+                .bind(first + position as i64)
                 .bind(&step.name)
-                .execute(pool)
+                .execute(&mut *tx)
                 .await
                 .map_err(map_err)?;
         }
-        Ok::<(), String>(())
+        tx.commit().await.map_err(map_err)
     }
     .await;
     if let Err(error) = inserted {
@@ -417,7 +488,7 @@ pub(crate) async fn begin(
     tauri::async_runtime::spawn(async move {
         let event = format!("pipeline:{}", run_bg.id);
         let target = format!("{} {}", run_bg.kind, run_bg.version);
-        let detail = only_step.map(|step| format!("step={step}"));
+        let detail = only_step.map(|step| format!("step={step}")).or(earlier.map(|earlier| format!("continued from step={}", earlier.step)));
         let outcome = self::run(
             pool_bg.clone(),
             clusters_bg,
@@ -520,3 +591,7 @@ pub(crate) async fn ensure_not_running(entries: &[Cluster], runs: &PipelineRegis
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/pipeline/run.rs"]
+mod tests;
