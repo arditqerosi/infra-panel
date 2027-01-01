@@ -33,3 +33,13 @@ fn a_lease_without_holder_is_free() {
     let now = Timestamp::now();
     assert_eq!(describe(&lease("", 10, now), now), None);
 }
+
+#[test]
+fn only_a_conflict_says_that_someone_took_the_lock() {
+    let refusal = |code: u16, message: &str| {
+        let status = serde_json::from_value(json!({ "status": "Failure", "code": code, "message": message, "reason": "" })).unwrap();
+        refused(kube::Error::Api(Box::new(status)))
+    };
+    assert_eq!(refusal(409, "already exists"), "Deploy lock was taken by someone else: already exists");
+    assert_eq!(refusal(404, "namespaces \"shop\" not found"), "Deploy lock: namespaces \"shop\" not found");
+}

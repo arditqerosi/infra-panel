@@ -18,8 +18,6 @@ use crate::profile::{self, model::Profile};
 use crate::secrets;
 use async_trait::async_trait;
 use chrono::Utc;
-use k8s_openapi::api::core::v1::Namespace;
-use kube::Api;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
@@ -234,11 +232,11 @@ pub async fn run(
         Some(spec) => {
             let taken = async {
                 let conn = clusters.get(&pool, &run.cluster_id).await?;
-                lease::acquire(&conn.client, &spec.namespace, &spec.name, &holder(&run.id)).await
+                lease::acquire_if_possible(&conn.client, &spec.namespace, &spec.name, &holder(&run.id)).await
             }
             .await;
             match taken {
-                Ok(guard) => Some(guard),
+                Ok(guard) => guard,
                 Err(error) => {
                     for step in &prepared.steps {
                         observer.step_finished(&step.id, "skipped", "").await;
@@ -501,10 +499,8 @@ pub(crate) async fn hold_deploys(pool: &DbPool, conn: &crate::cluster::service::
         if taken.contains(&lock) {
             continue;
         }
-        match lease::acquire(&conn.client, &lock.0, &lock.1, &holder).await {
-            Ok(guard) => held.locks.push(guard),
-            // Before the first deploy the namespace is not there, so nobody can hold its lock.
-            Err(_) if matches!(Api::<Namespace>::all(conn.client.clone()).get_opt(&lock.0).await, Ok(None)) => {}
+        match lease::acquire_if_possible(&conn.client, &lock.0, &lock.1, &holder).await {
+            Ok(guard) => held.locks.extend(guard),
             Err(e) => {
                 held.release().await;
                 return Err(e);

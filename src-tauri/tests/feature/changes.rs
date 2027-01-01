@@ -330,6 +330,13 @@ async fn live_09_deploy_lock_excludes_a_second_deployer() {
         .unwrap()
         .release()
         .await;
+
+    // The first deploy makes the namespace itself: no lock, and no error either.
+    assert!(lease::acquire_if_possible(&client, "panel-test-not-there", "panel-deploy", "panel:alice").await.unwrap().is_none());
+    let guard = lease::acquire_if_possible(&client, TEST_NAMESPACE, "panel-deploy", "panel:alice").await.unwrap().unwrap();
+    let refused = lease::acquire_if_possible(&client, TEST_NAMESPACE, "panel-deploy", "ci:run-42").await.err().expect("a held lock must still refuse");
+    assert!(refused.contains("panel:alice"), "{refused}");
+    guard.release().await;
 }
 
 #[tokio::test]

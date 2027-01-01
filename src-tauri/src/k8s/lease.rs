@@ -3,6 +3,7 @@
 //! it renews it, and a holder that died loses it when the lease runs out.
 
 use k8s_openapi::api::coordination::v1::{Lease, LeaseSpec};
+use k8s_openapi::api::core::v1::Namespace;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::{MicroTime, ObjectMeta};
 use k8s_openapi::jiff::Timestamp;
 use kube::api::{DeleteParams, Patch, PatchParams, PostParams};
@@ -62,6 +63,24 @@ fn spec(holder: &str, acquired: Timestamp) -> LeaseSpec {
     }
 }
 
+/// Only a conflict means that somebody else was faster.
+fn refused(error: kube::Error) -> String {
+    match error {
+        kube::Error::Api(status) if status.code == 409 => format!("Deploy lock was taken by someone else: {}", status.message),
+        kube::Error::Api(status) => format!("Deploy lock: {}", status.message),
+        other => format!("Deploy lock: {other}"),
+    }
+}
+
+/// Without a lock when its namespace is not there: the first deploy makes it, so nobody can hold the lock yet.
+pub async fn acquire_if_possible(client: &Client, namespace: &str, name: &str, holder: &str) -> Result<Option<LeaseGuard>, String> {
+    match acquire(client, namespace, name, holder).await {
+        Ok(guard) => Ok(Some(guard)),
+        Err(_) if matches!(Api::<Namespace>::all(client.clone()).get_opt(namespace).await, Ok(None)) => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
 pub async fn acquire(client: &Client, namespace: &str, name: &str, holder: &str) -> Result<LeaseGuard, String> {
     let api = Api::<Lease>::namespaced(client.clone(), namespace);
     let now = Timestamp::now();
@@ -82,7 +101,7 @@ pub async fn acquire(client: &Client, namespace: &str, name: &str, holder: &str)
             lease.spec = Some(spec(holder, now));
             api.replace(name, &PostParams::default(), &lease)
                 .await
-                .map_err(|e| format!("Deploy lock was taken by someone else: {e}"))?;
+                .map_err(refused)?;
         }
         None => {
             let lease = Lease {
@@ -95,7 +114,7 @@ pub async fn acquire(client: &Client, namespace: &str, name: &str, holder: &str)
             };
             api.create(&PostParams::default(), &lease)
                 .await
-                .map_err(|e| format!("Deploy lock was taken by someone else: {e}"))?;
+                .map_err(refused)?;
         }
     }
 
