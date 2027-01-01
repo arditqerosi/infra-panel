@@ -269,6 +269,33 @@ async fn live_20_reaches_the_cluster_through_an_ssh_tunnel() {
     println!("through SSH: {} workloads; step said: {:?}", snapshot.workloads.len(), lines.0);
 }
 
+/// A step that says nothing for longer than five minutes, as one that waits for a Job does. Needs a
+/// throwaway server: SILENT_HOST, SILENT_KEY = a private key file for root. SILENT_SECONDS: how long.
+#[tokio::test]
+#[ignore]
+async fn live_122_a_silent_step_runs_to_its_end_over_ssh() {
+    let env = |name: &str| std::env::var(name).unwrap_or_default();
+    if env("SILENT_HOST").is_empty() {
+        return println!("skipped: SILENT_HOST is not set");
+    }
+    let pool = pool().await;
+    sqlx::query("INSERT INTO servers (id, name, host, port, username, auth_type, ssh_key_encrypted, created_at) VALUES ('s1', 'sshd', ?, 22, 'root', 'key', ?, '')")
+        .bind(env("SILENT_HOST"))
+        .bind(std::fs::read(env("SILENT_KEY")).unwrap())
+        .execute(&pool)
+        .await
+        .unwrap();
+    let mut cluster = cluster();
+    cluster.access_kind = crate::cluster::model::ACCESS_SSH_TUNNEL.to_string();
+    cluster.server_id = Some("s1".to_string());
+    cluster.remote_kubeconfig_path = Some("/root/kubeconfig".to_string());
+    let executor = crate::pipeline::executor::Executor::for_cluster(&pool, &cluster).await.unwrap();
+    let mut said = String::new();
+    let command = format!("sleep {}; echo done", env("SILENT_SECONDS"));
+    executor.stream(&command, |chunk| said.push_str(&chunk)).await.unwrap();
+    assert_eq!(said.trim(), "done");
+}
+
 #[tokio::test]
 #[ignore]
 async fn live_18_a_local_terminal_uses_this_clusters_context() {

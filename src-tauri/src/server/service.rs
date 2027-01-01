@@ -211,8 +211,10 @@ async fn connect(server: &Server, long_lived: bool, depth: usize) -> Result<SshS
         .map_err(|e| e.to_string())
 }
 
+/// For commands that run to their end. They may say nothing for a long time (a build, a migration),
+/// so silence must not end the connection: it keeps itself alive.
 pub async fn ssh_connect(server: &Server) -> Result<SshConnection, String> {
-    connect(server, false, 0).await.map(SshConnection::from)
+    connect(server, true, 0).await.map(SshConnection::from)
 }
 
 pub async fn ssh_session(server: &Server) -> Result<SshSession, String> {
