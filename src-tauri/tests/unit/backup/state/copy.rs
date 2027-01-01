@@ -38,3 +38,22 @@ async fn a_change_that_goes_on_has_its_copy_already() {
     assert!(Place::Local(root.clone()).list("x").await.unwrap().is_empty(), "not among the backups of the databases");
     std::fs::remove_dir_all(root).unwrap();
 }
+
+/// Made with age 0.11.3 and an invented key: an update must not make the copies useless.
+#[test]
+fn a_copy_of_an_older_version_still_opens() {
+    use base64::Engine;
+    let key: Identity = "AGE-SECRET-KEY-1F8XS7QVS2LNUUCQETRYF33F5VM5WAN0A7C8XW0S2K89ZLQSCTS6S0NQ0H6".parse().unwrap();
+    let file = base64::engine::general_purpose::STANDARD
+        .decode(concat!(
+            "YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBQTkYxMEJFNmlCS01YNXROSGJOQTlMbDJ0SW80dkROTVNKaEhTQVpWQ3pN",
+            "CjIvaDJrK3RPelFrL0FTYW1qSUF0QUNkREZreHJscUdGR3dUNUFjUlNYN2cKLT4gIlBUb11lWC1ncmVhc2UgVCItR1kzJD4gZHEv",
+            "VTJvbiwgNWcKcXZXK09YN3UrVWE0bzNaWEJ6bldtTFRqcklyRkFzQjIyajBwZW5zdlJsbmxnY3ZBU2lsTzFUNURTOElBYTFuLwp4",
+            "R2w3YTA3LzRDaVk4TWg0Q2RxdG0wNVNBaVZxeHozNDhnZWxUM1pmamlFNXBpOAotLS0gVmFPeGxzVDZMVWpXRmNUL0w0QUU2enU2",
+            "dU1LSDlmMlZMakZkdW05SGdMSQqfxR9CZUuPvoiJsTaMJnWhoZazKxIXiOKbKti/ZudIweiA29j0i17eQkengjDf22G9njFopTsf",
+            "RXkqZLgkWUWXn6F0qbKHecWOxVydM0ax4O81dWQ9RJqmT3jyZhGA1kUgnh7nBaxLt+XUymLmxLU6bb5T5ApPulYefzFvgA==",
+        ))
+        .unwrap();
+    let (about, state) = unseal(&file, &key).unwrap();
+    assert_eq!((about.token.as_str(), about.nodes[0].address.as_str(), state.as_slice()), ("invented", "10.0.0.1", b"the state".as_slice()));
+}

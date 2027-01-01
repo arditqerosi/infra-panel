@@ -31,7 +31,7 @@ ssh-key = "0.6"
 async-trait = "0.1"
 
 # Encryption for stored credentials
-age = "0.11"
+age = "0.12"
 
 # Utilities
 uuid = { version = "1", features = ["v4", "serde"] }

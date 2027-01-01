@@ -117,3 +117,18 @@ async fn a_vpn_gateway_arrives_with_its_devices_and_domains_but_never_without_it
     vpn::set_status(&old, &gateway().id, GatewayStatus::Removing, None).await.unwrap();
     assert!(collect(&old, false).await.is_err_and(|e| e.contains("being installed or removed")));
 }
+
+/// Made with age 0.11.3 and an invented passphrase: an update must not lock people out of their files.
+#[test]
+fn a_file_of_an_older_version_still_opens() {
+    use base64::Engine;
+    let file = base64::engine::general_purpose::STANDARD
+        .decode(concat!(
+            "YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IHNjcnlwdCBoVm1CT0lrNDJMSERkSnBMWHBRYXd3IDEwCk5rS3pPWE9PVHNSUll0WW4w",
+            "aWNnZjBpL3M5eFdLajkrNTh3T1JGRlYyOVUKLS0tIGdsdHpsbUYwWVdBS09EVCtzN2ZKZGIvOHN0WDBpbk5VcGZha0Y4QVU2UkEK",
+            "vrNBugRtgWkeSSiDCLuqSNxqhKujJeNXcd0lwhFdUcmPno518PmsMwjfgdB13v58Q+U4rQUodTYTdPYERal1yRllD2OC6bpn7808",
+        ))
+        .unwrap();
+    let contents: Contents = unlock(&file, "an invented passphrase".into()).unwrap();
+    assert_eq!((contents.version, contents.sites), (3, vec![("old.example".to_string(), 443)]));
+}
