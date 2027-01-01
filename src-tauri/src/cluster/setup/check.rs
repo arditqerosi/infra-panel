@@ -7,6 +7,7 @@ mod together;
 use server::judge_server;
 use together::judge_together;
 
+use crate::cluster::setup::config::K3S_VERSION;
 use crate::cluster::setup::firewall::Firewall;
 use crate::cluster::setup::repository::ClusterSetup;
 use crate::cluster::setup::network::{self, Kind, Role};
@@ -72,6 +73,8 @@ struct Facts {
     hostname: String,
     /// What of Kubernetes is there already.
     kubernetes: Vec<String>,
+    /// Such as `v1.36.8+k3s1`, empty without k3s.
+    k3s: String,
     containers: u32,
     listening: Vec<u16>,
     synchronised: Option<bool>,
@@ -99,6 +102,7 @@ echo "disk=$(df -Pk "$d" | awk 'NR==2 {{print $4}}')"
 echo "hostname=$(hostname)"
 for p in k3s kubelet kubeadm microk8s rke2 k0s; do command -v $p >/dev/null 2>&1 && echo "kubernetes=$p"; done
 for f in /etc/rancher/k3s /var/lib/rancher /etc/kubernetes /var/lib/kubelet /var/lib/etcd; do [ -e $f ] && echo "kubernetes=$f"; done
+[ -x /usr/local/bin/k3s ] && echo "k3s=$(/usr/local/bin/k3s --version 2>/dev/null | awk 'NR==1 {{print $3}}')"
 command -v docker >/dev/null 2>&1 && echo "containers=$({{ docker ps -q 2>/dev/null || root docker ps -q 2>/dev/null; }} | wc -l)"
 ss -Hltn 2>/dev/null | awk '{{n=split($4,a,":"); print "port=" a[n]}}' | sort -u
 command -v timedatectl >/dev/null 2>&1 && echo "synchronised=$(timedatectl show -p NTPSynchronized --value 2>/dev/null)"
@@ -134,6 +138,7 @@ fn read_facts(text: &str) -> Facts {
             "disk" => facts.free_disk = value.parse::<u64>().unwrap_or(0) * 1024,
             "hostname" => facts.hostname = value.to_lowercase(),
             "kubernetes" => facts.kubernetes.push(value.to_string()),
+            "k3s" => facts.k3s = value.to_string(),
             "containers" => facts.containers = value.parse().unwrap_or(0),
             "port" => facts.listening.extend(value.parse::<u16>()),
             "synchronised" => facts.synchronised = Some(value == "yes"),
@@ -159,6 +164,22 @@ fn read_facts(text: &str) -> Facts {
 
 fn finding(level: Level, title: &str, detail: impl Into<String>, items: Vec<String>) -> Finding {
     Finding { level, title: title.to_string(), detail: detail.into(), items }
+}
+
+/// `v1.36.8+k3s1` is (1, 36).
+fn minor_version(version: &str) -> Option<(u32, u32)> {
+    let mut parts = version.strip_prefix('v')?.split('.');
+    Some((parts.next()?.parse().ok()?, parts.next()?.parse().ok()?))
+}
+
+/// A new server gets the k3s this app brings. Kubernetes does not support one that is newer than
+/// the control servers.
+fn judge_member(facts: &Facts) -> Vec<Finding> {
+    if facts.k3s.is_empty() || minor_version(&facts.k3s) >= minor_version(K3S_VERSION) {
+        return Vec::new();
+    }
+    let detail = format!("It runs {}, and a new server would get {K3S_VERSION}. Update k3s on the servers of this cluster first, then check again.", facts.k3s);
+    vec![finding(Level::Bad, "Its k3s is too old to add servers", detail, vec![])]
 }
 
 fn gb(bytes: u64) -> String {
@@ -238,9 +259,7 @@ async fn check_with(chosen: Vec<(Server, Role)>, cluster: Option<&ClusterSetup>)
         match looked {
             Err(error) => checked.findings.push(finding(Level::Bad, "The app cannot look at it", error, vec![])),
             Ok((session, facts)) => {
-                if member(&server.id).is_none() {
-                    checked.findings = judge_server(&facts, *role, &server.username);
-                }
+                checked.findings = if member(&server.id).is_none() { judge_server(&facts, *role, &server.username) } else { judge_member(&facts) };
                 checked.system = Some(facts.system.clone());
                 checked.cores = Some(facts.cores);
                 checked.memory = Some(facts.memory);

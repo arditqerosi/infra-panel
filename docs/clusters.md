@@ -60,7 +60,7 @@ Port 6443 is not open to the internet. The app comes in through SSH.
 
 ### What is left on the servers
 
-- k3s in the version this app brings, `K3S_VERSION` in `src-tauri/src/cluster/setup/config.rs`. The install script is part of the app
+- k3s in the version this app brings, `K3S_VERSION` in `src-tauri/src/cluster/setup/config.rs`. The install script is part of the app. To a cluster with an older minor version the app adds no servers: update k3s there first
 - Its settings in `/etc/rancher/k3s/config.yaml`, with the key for joining. Only root can read it
 - The group `k3s-admin`, which may read the kubeconfig. The SSH user is in it, and so can control the cluster
 - The firewall table and the service `deployment-cluster-firewall`

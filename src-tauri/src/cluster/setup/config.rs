@@ -4,9 +4,9 @@
 use crate::cluster::setup::network::{Kind, Role, CLUSTER_PORTS};
 use std::net::Ipv4Addr;
 
-pub const K3S_VERSION: &str = "v1.35.5+k3s1";
-pub const K3S_AMD64: &str = "267d18da7b3c837d82283f0588fb9031a8a6ff3c0dac772c260c40852ce515f6";
-pub const K3S_ARM64: &str = "aced90bea6a4e025abef4cf6db7d8cc316a7d20a2b963f809852a37f2b9dbc03";
+pub const K3S_VERSION: &str = "v1.36.8+k3s1";
+pub const K3S_AMD64: &str = "6f549a6b19f92a3626de9490ac63ae5286504e42de05aca58de85a7d95ac0ae8";
+pub const K3S_ARM64: &str = "dff6dde891bb7f08b23b78380e000514688c02253843a3790e3ea917ddb1c233";
 pub const INSTALLER: &str = include_str!("k3s/install.sh");
 /// Its members may read the kubeconfig on the control servers.
 pub const GROUP: &str = "k3s-admin";

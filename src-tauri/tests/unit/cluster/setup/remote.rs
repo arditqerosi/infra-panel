@@ -31,7 +31,7 @@ fn the_scripts_are_valid_shell() {
         is_valid_shell(&script);
         assert_eq!(script.contains("usermod"), role == Role::Control);
         assert!(script.contains(if role == Role::Control { "install.sh server" } else { "install.sh agent" }));
-        assert!(script.contains("download/v1.35.5%2Bk3s1/$file"));
+        assert!(script.contains("download/v1.36.8%2Bk3s1/$file"));
     }
     is_valid_shell(UNINSTALL);
 }

@@ -44,6 +44,16 @@ fn a_good_server_has_no_findings() {
 }
 
 #[test]
+fn servers_are_only_added_to_a_cluster_whose_k3s_is_not_older() {
+    let found = |version: &str| judge_member(&read_facts(&format!("{GOOD}\nk3s={version}")));
+    assert_eq!(titles(&found("v1.35.5+k3s1")), ["Its k3s is too old to add servers"]);
+    assert_eq!(found("v1.35.5+k3s1")[0].level, Level::Bad);
+    for fine in [K3S_VERSION, "v1.36.1+k3s1", "v1.100.0+k3s1", ""] {
+        assert!(found(fine).is_empty(), "{fine}");
+    }
+}
+
+#[test]
 fn an_empty_answer_never_passes() {
     assert!(judged("", Role::Worker).iter().any(|f| f.level == Level::Bad));
 }
