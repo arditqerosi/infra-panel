@@ -38,6 +38,7 @@ fn remote_paths_keep_home_expandable() {
     assert_eq!(ssh.describe(), "deploy@h");
 }
 
+#[cfg(unix)]
 fn local_cluster(kubeconfig: &str, context: Option<&str>) -> Cluster {
     Cluster {
         id: "c".into(),

@@ -1,6 +1,9 @@
+#[cfg(unix)]
 use super::*;
+#[cfg(unix)]
 use crate::vpn::model::tests::gateway;
 
+#[cfg(unix)]
 fn remote() -> Remote {
     Remote::new(
         Server {

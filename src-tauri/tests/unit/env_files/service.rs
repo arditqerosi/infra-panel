@@ -1,12 +1,15 @@
 use super::*;
+#[cfg(unix)]
 use std::path::PathBuf;
 
 fn secrets() -> SecretFolder {
     SecretFolder { folder: "infra/secrets".into(), templates: Some("infra/examples".into()), create: Some("infra/create.sh".into()) }
 }
 
+#[cfg(unix)]
 const APP: &str = "# The shop's own settings\nDB_USER=shop\n\nDB_PASSWORD=old-pass-1\n  DATABASE_URL=postgres://shop:old-pass-1@db/shop?a=b\nnot a line\nMAIL_KEY=\n";
 
+#[cfg(unix)]
 /// The invented project `shop`, in a git repository of its own.
 struct Shop {
     dir: PathBuf,
@@ -14,12 +17,14 @@ struct Shop {
     secrets: SecretFolder,
 }
 
+#[cfg(unix)]
 impl Drop for Shop {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.dir);
     }
 }
 
+#[cfg(unix)]
 impl Shop {
     fn new() -> Self {
         let dir = std::env::temp_dir().join(format!("deployment-shop-{}", Uuid::new_v4().simple()));
@@ -77,6 +82,7 @@ impl Shop {
     }
 }
 
+#[cfg(unix)]
 fn states(file: &EnvFile) -> Vec<(&str, NameState)> {
     file.names.iter().map(|name| (name.name.as_str(), name.state)).collect()
 }
