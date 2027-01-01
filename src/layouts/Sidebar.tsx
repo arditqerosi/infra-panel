@@ -51,7 +51,7 @@ function Entry({ to, end = false, nested = false, project = false, children }: {
 }
 
 /** A cluster or one of its projects, with its screens while it is open. */
-function ClusterEntry({ cluster }: { cluster: Cluster }) {
+function ClusterEntry({ cluster, clusters }: { cluster: Cluster; clusters: Cluster[] }) {
   const { pathname } = useLocation();
   const tools = useStore(useService(GitopsService).tools);
   const withSecrets = useStore(useService(EnvFilesService).named);
@@ -71,7 +71,7 @@ function ClusterEntry({ cluster }: { cluster: Cluster }) {
       )}
       {open && (
         <div className={`flex flex-col gap-0.5 ${nested ? "ml-4" : ""}`}>
-          {clusterTabs(tools[cluster.id], withSecrets[cluster.id]).map(([path, name]) => (
+          {clusterTabs(cluster, clusters, tools[cluster.id], withSecrets[cluster.id]).map(([path, name]) => (
             <Entry key={path} nested end={path === ""} to={path ? `${root}/${path}` : root}>
               {name}
             </Entry>
@@ -127,7 +127,7 @@ export function Sidebar({ clusters, dark, onToggleTheme, onSearch }: Props) {
           {withProjects(clusters)
             .flatMap(({ cluster, projects }) => [cluster, ...projects])
             .map((entry) => (
-              <ClusterEntry key={entry.id} cluster={entry} />
+              <ClusterEntry key={entry.id} cluster={entry} clusters={clusters} />
             ))}
         </div>
         <div className="flex flex-col gap-0.5">

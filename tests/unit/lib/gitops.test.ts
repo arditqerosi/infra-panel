@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { fateText, NOT_GUARDED, shortRevision } from "@/lib/gitops";
 import { clusterTabs } from "@/pages/cluster/tabs";
-import type { Guard } from "@/types";
+import type { Cluster, Guard } from "@/types";
 
 const COMMIT = "5e20c613965c127efd6a53ee26a00d8ee1e677a7";
 const guard: Guard = { tool: "Flux", by: "Kustomization a/b", answers: { scale: { fate: "undone", text: "comes back" }, restart: { fate: "kept", text: "stays" } }, problem: null };
@@ -32,8 +32,9 @@ describe("fateText", () => {
 
 describe("clusterTabs", () => {
   it("has the page only with one of the tools", () => {
+    const cluster = { id: "c1", name: "c1" } as Cluster;
     const has = (tabs: ReturnType<typeof clusterTabs>) => tabs.some(([path]) => path === "gitops");
-    expect(has(clusterTabs())).toBe(false);
-    expect(has(clusterTabs(["Flux"]))).toBe(true);
+    expect(has(clusterTabs(cluster, [cluster]))).toBe(false);
+    expect(has(clusterTabs(cluster, [cluster], ["Flux"]))).toBe(true);
   });
 });

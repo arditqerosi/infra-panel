@@ -102,7 +102,7 @@ export function CommandPalette({ open, setOpen, onToggleTheme }: Props) {
       { id: "theme", group: "Action", label: "Switch light and dark mode", run: onToggleTheme },
       ...servers.map((s) => go("Server", s.name, `/servers/${s.id}`)),
       ...clusters.flatMap((c) =>
-        clusterTabs(tools[c.id], withSecrets[c.id]).map(([path, tab]) => go(c.part_of ? "Project" : "Cluster", `${c.name} · ${tab}`, `/clusters/${c.id}${path && `/${path}`}`)),
+        clusterTabs(c, clusters, tools[c.id], withSecrets[c.id]).map(([path, tab]) => go(c.part_of ? "Project" : "Cluster", `${c.name} · ${tab}`, `/clusters/${c.id}${path && `/${path}`}`)),
       ),
       ...workloads
         .filter((w) => clusterName.has(w.clusterId))

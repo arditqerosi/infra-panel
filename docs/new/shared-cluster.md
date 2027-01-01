@@ -27,7 +27,7 @@ Install what is on the left once, with files that belong to no project. A small 
 
 The namespace is then created together with its limits. In a namespace that the app creates, Kubernetes also refuses pods that could take over their server.
 
-If you added `shop` as a cluster before, add it as a project too, with the namespace `shop`. Then remove its namespace and repository from the cluster's own **Settings**. Its deploy history and backup settings do not move to the new entry. Backups that were made stay where they are, under the cluster.
+If you added `shop` as a cluster before, add it as a project too, with the namespace `shop`. Then remove its namespace and repository from the cluster's own **Settings**. Its deploy history and backup settings do not move to the new entry. Backups that were made stay where they are, under the cluster. Without a repository, **Deploy** leaves the cluster's menu: each project has its own.
 
 ## 2. Choose the limits
 

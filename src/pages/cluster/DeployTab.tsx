@@ -1,11 +1,13 @@
 import { ConfirmModal, Spinner } from "@/components";
 import { Notice } from "@/components/infra/bits";
 import { VersionPreviewModal } from "@/components/infra/VersionPreviewModal";
+import { deploysInProjects } from "@/lib/clusterProjects";
 import { useCluster } from "@/pages/cluster/ClusterLayout";
 import { ConfirmRun } from "@/pages/cluster/deploy/ConfirmRun";
 import { DeployLockNotice } from "@/pages/cluster/deploy/DeployLockNotice";
 import { ManagedNotice } from "@/pages/cluster/deploy/ManagedNotice";
 import { PlannedNotice } from "@/pages/cluster/deploy/PlannedNotice";
+import { ProjectDeploys } from "@/pages/cluster/deploy/ProjectDeploys";
 import { RunCard } from "@/pages/cluster/deploy/RunCard";
 import { RunHistory } from "@/pages/cluster/deploy/RunHistory";
 import { SelectedVersion } from "@/pages/cluster/deploy/SelectedVersion";
@@ -13,11 +15,13 @@ import { useDeploy } from "@/pages/cluster/deploy/useDeploy";
 import { VersionsCard } from "@/pages/cluster/deploy/VersionsCard";
 
 export function DeployTab() {
-  const { cluster, live, profile, profileError } = useCluster();
+  const { cluster, projects, live, profile, profileError } = useCluster();
   const pipeline = profile?.profile.pipeline;
   const deploy = useDeploy(cluster, profile);
   const { ask, detail, running, selected, versions } = deploy;
 
+  // The menu leaves this page out then, but the menu bar and an old link still lead here.
+  if (deploysInProjects(cluster, projects)) return <ProjectDeploys projects={projects} />;
   if (profileError) return <Notice kind="warning">Deploys need the stack's profile: {profileError}</Notice>;
   if (!profile) return <Spinner />;
   if (!pipeline) return <Notice>The profile has no pipeline, so there is nothing to deploy from here.</Notice>;

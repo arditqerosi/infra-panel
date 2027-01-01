@@ -12,7 +12,7 @@ React + TypeScript SPA served by Tauri's webview.
 | `/servers/:id/projects/:projectId/edit` | Edit a project |
 | `/clusters`, `/clusters/add`, `/clusters/:id/edit` | Clusters, and connecting one |
 | `/clusters/create`, `/clusters/setup/:id` | Create a cluster, and its progress |
-| `/clusters/:id/…` | One cluster. Its tabs: overview, `workloads`, `metrics`, `volumes`, `alerts`, `outage`, `security`, `deploy`, `tunnels`, `config`, `secrets` (only when the profile names their folder), `packages`, `gitops` (only with Argo CD or Flux), `previews`, `data`, `terminal`, `audit` |
+| `/clusters/:id/…` | One cluster. Its tabs: overview, `workloads`, `metrics`, `volumes`, `alerts`, `outage`, `security`, `deploy` (not for a cluster that has projects and no repository path), `tunnels`, `config`, `secrets` (only when the profile names their folder), `packages`, `gitops` (only with Argo CD or Flux), `previews`, `data`, `terminal`, `audit`. `clusterTabs()` in `src/pages/cluster/tabs.ts` makes the menu for the sidebar and the command palette |
 | `/dns`, `/dns/:domain` | Domains and records |
 | `/git`, `/websites`, `/expiry`, `/settings` | Git accounts, watched websites, expiry dates, settings |
 
